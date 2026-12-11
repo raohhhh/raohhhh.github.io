@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>移动网络中的EIR安全：IMEI检查、设备阻断及设备寄存器无法证明的事项 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+        <div class="stats">
+            <div class="stat"><div class="num">373</div><div class="label">总文章</div></div>
+            <div class="stat"><div class="num">373</div><div class="label">已匹配</div></div>
+            <div class="stat"><div class="num">951</div><div class="label">已分析</div></div>
+        </div>
+    </div>
+<div class="detail">
+    <a class="back-link" href="index.html">← 返回列表</a>
+    <h1>移动网络中的EIR安全：IMEI检查、设备阻断及设备寄存器无法证明的事项</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：EIR security in mobile networks: IMEI checks, device blocking and what the equipment register cannot prove</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">p1sec</span>
+        发布日期：2026-12-10
+ · <a href="https://www.p1sec.com/blog/eir-security-equipment-identity-register-imei-check-5g-eir" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">Research</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <span class="card-tag" style="padding:4px 12px;border-radius:12px;font-size:.8em;background:#e3f2fd;color:#1565c0;">信令攻击</span>
+        <span class="card-tag" style="padding:4px 12px;border-radius:12px;font-size:.8em;background:#e3f2fd;color:#1565c0;">5G安全</span>
+        <span class="card-tag" style="padding:4px 12px;border-radius:12px;font-size:.8em;background:#e3f2fd;color:#1565c0;">4G安全</span>
+        <span class="card-tag" style="padding:4px 12px;border-radius:12px;font-size:.8em;background:#e3f2fd;color:#1565c0;">3G安全</span>
+        <span class="card-tag" style="padding:4px 12px;border-radius:12px;font-size:.8em;background:#e3f2fd;color:#1565c0;">2G安全</span>
+        <span class="card-tag" style="padding:4px 12px;border-radius:12px;font-size:.8em;background:#e3f2fd;color:#1565c0;">核心网网元</span>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">- 攻击事件背景
+本文探讨了移动网络中设备身份寄存器（EIR）的安全机制及其局限性。EIR是核心网中的重要网元，用于在设备附着或注册时检查其IMEI（或5G中的PEI）状态，以实现对被盗设备的阻断、可疑设备追踪及基于设备的策略控制。然而，由于IMEI本质上只是设备单方面声明的标识符，网络侧无法进行密码学验证，这衍生出了一系列安全风险与攻击场景。
+
+- 时间线
+文章发布于2026年12月10日，系统性回顾了从2G、3G、4G到5G网络中EIR检查机制的历史演进，并针对当前多代并存的网络现状提出了安全加固建议。
+
+- 攻击原理
+核心攻击原理在于“IMEI是一个声明，而非证明”。与基于SIM卡密钥的订阅身份（IMSI）双向认证不同，IMEI背后没有网络侧的密钥支撑。设备只需将身份写入NAS消息中，网络无法验证其真实性。因此，任何未合规设计或经过修改的设备（如SDR、修改过的调制解调器、低成本物联网模块等）都可以通过配置命令伪造IMEI，从而绕过仅依赖IMEI的网络控制策略。
+
+- 攻击详情
+1. 伪造与规避：攻击者重写被盗手机的IMEI以绕过黑名单检查；或伪造TAC（型号分配码）冒充其他型号设备，以绕过物联网资费限制、网络共享检测等基于设备类型的策略。
+2. 绕过SIM卡绑定：针对物联网场景，攻击者读取合法模块上的IMEI并写入其他调制解调器，破解SIM卡与设备的绑定，使被盗用的物联网SIM卡能在手机中正常使用。
+3. 信令层面的身份窃取：IMEI/PEI会在信令中传输（如4G MME通过Diameter S6a接口向HSS发送的Update Location Request，或SS7中的MAP Provide Subscriber Information操作）。未经授权的攻击者可通过SS7等互联信令查询目标用户的IMEI，结合TAC分析设备型号和操作系统，用于精准侦察和用户画像。
+4. 拒绝服务与可用性攻击：若服务节点（MME/AMF）配置为EIR超时“失败开放”，攻击者可通过DDoS攻击使EIR不可达，从而全网禁用设备阻断功能；此外，攻击者若入侵EIR的配置接口或利用未鉴权的批量导入接口，可篡改黑白名单，导致合法用户被大规模阻断或恶意设备被洗白。
+
+- 攻击特征
+1. 跨代际普遍性：攻击逻辑在2G（MAP F/Gf接口）、3G、4G（Diameter S13/S6a接口）和5G（HTTP/2 N17接口）中均存在，尽管协议不同，但身份伪造的弱点一致。
+2. 隐私泄露风险：IMEI与IMSI或MSISDN结合可精准识别个人设备，属于隐私数据，极易在漫游互联和信令交互中泄露，被用于跟踪或冒充订阅者。
+3. 检测规避性：在SIM Swap等账户接管攻击中，攻击者可伪造受害者的常用IMEI，使网络侧基于“IMEI与IMSI配对变更”的异常检测信号失效，从而隐蔽攻击行为。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-10T17:20:08</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>EIR security in mobile networks: IMEI checks, device blocking and what the equipment register cannot prove</p>
+    <div class="analysis" style="white-space:pre-wrap;">The Equipment Identity Register (EIR) is the network database that answers one question during attach or registration: is this device, identified by its IMEI, allowed on the network? It lets an operator block handsets reported stolen, track suspect equipment and apply device based policy. EIR security has two sides. The first is protecting the register and its signalling interfaces. The second, which matters more, is understanding that the IMEI is a value the device declares about itself. The network checks it against a list but cannot cryptographically prove it, so any control built on the IMEI alone can be bypassed by equipment that lies.
+That limit does not make the EIR useless. It remains the main tool against handset theft, a requirement in many national regulations and a useful input for fraud and IoT controls. It does mean operators should know exactly what the check proves, where the device identity travels in signalling, and how the register behaves under failure. This article covers the equipment check in 2G, 3G, 4G and 5G, the weaknesses of the IMEI as an identifier, the risks around the EIR itself and practical hardening and testing steps.
+What the EIR is and what it checks
+The EIR stores equipment identities and the status the operator has assigned to them. In 2G, 3G and 4G the identity is the International Mobile Equipment Identity (IMEI) or its extension with a software version, the IMEISV. In 5G the generic term is the Permanent Equipment Identifier (PEI), which 3GPP TS 23.003 allows to be an IMEI, an IMEISV or, for some devices that access the core without a 3GPP radio, a MAC address or EUI-64.
+TS 23.003 defines the IMEI as 15 digits. The first eight are the Type Allocation Code (TAC), which identifies the device model and is allocated by the GSMA under its TS.06 process. The next six are the serial number, and the last is a check digit computed with the Luhn algorithm. The check digit protects against typing errors when a number is entered by hand. It is not a security feature, since anyone can compute it.
+The register classically holds three lists, historically called white, grey and black: equipment that is permitted, equipment that is permitted but tracked, and equipment that is barred. Newer documents tend to use terms such as allow list and block list. The EIR returns the status of the queried identity, and the serving node decides what to do with it according to operator policy. Unlike the IMSI , which identifies a subscription and is authenticated with a key stored in the SIM, the IMEI identifies hardware and has no secret behind it on the network side.
+How the equipment check works in 2G, 3G, 4G and 5G
+Each generation queries the EIR with a different protocol, but the logic is the same: the serving node obtains the device identity, asks the register, and applies policy to the answer. The check is optional in the 3GPP procedures, so whether and when it runs is an operator decision.
+2G and 3G. The MSC queries the EIR over 
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：enea · p1sec · citizenlab · crowdstrike    </footer>
+</body>
+</html>

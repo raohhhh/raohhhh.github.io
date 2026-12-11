@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SRI-SM 然后 PSI：使用 TelcoSec AI 处理 SS7 位置跟踪告警 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+        <div class="stats">
+            <div class="stat"><div class="num">373</div><div class="label">总文章</div></div>
+            <div class="stat"><div class="num">373</div><div class="label">已匹配</div></div>
+            <div class="stat"><div class="num">951</div><div class="label">已分析</div></div>
+        </div>
+    </div>
+<div class="detail">
+    <a class="back-link" href="index.html">← 返回列表</a>
+    <h1>SRI-SM 然后 PSI：使用 TelcoSec AI 处理 SS7 位置跟踪告警</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：SRI-SM then PSI: working an SS7 location tracking alert with TelcoSec AI</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">p1sec</span>
+        发布日期：2026-11-26
+ · <a href="https://www.p1sec.com/blog/ss7-sri-sm-psi-location-tracking-alert-telcosec-ai" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">Research</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <span class="card-tag" style="padding:4px 12px;border-radius:12px;font-size:.8em;background:#e3f2fd;color:#1565c0;">信令攻击</span>
+        <span class="card-tag" style="padding:4px 12px;border-radius:12px;font-size:.8em;background:#e3f2fd;color:#1565c0;">核心网网元</span>
+        <span class="card-tag" style="padding:4px 12px;border-radius:12px;font-size:.8em;background:#e3f2fd;color:#1565c0;">AI Agent安全</span>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">- 攻击事件背景：文章介绍了一起典型的 SS7 信令网络位置跟踪攻击告警事件。某 SOC 团队在夜间发现异常信令流量：一个国外全球标题（GT）向其网络发送了大量 SendRoutingInfoForSM (SRI-SM) 请求，随后针对相同的 IMSI 发送了 ProvideSubscriberInfo (PSI) 请求，且没有实际的短消息（MT-ForwardSM）跟随。P1 Security 推出的电信安全 AI 助手 TelcoSec AI 协助分析了该事件。
+- 时间线：攻击分为两个阶段：第一阶段，攻击者发送 SRI-SM 突发请求进行侦察；第二阶段，利用第一阶段获取的信息发送 PSI 请求获取目标位置。
+- 攻击原理：攻击利用了 SS7 MAP 协议中两个操作的特性。SRI-SM 本用于 SMS 服务中心获取路由信息（IMSI 和服务 MSC/VLR 地址），攻击者发送 SRI-SM 但不发送后续的 MT-ForwardSM，从而获取目标的关键标识符和服务节点地址。随后，攻击者利用获取的 IMSI 和 VLR 地址，直接向 VLR 发送 PSI 请求。VLR 响应后会返回精确到小区级别的位置信息以及用户状态（忙、闲或分离）。
+- 攻击详情：
+  - 侦察阶段：发送 SRI-SM 请求，无后续 MT-ForwardSM，表明目的是获取 IMSI 和 VLR 地址而非发送短信。
+  - 定位阶段：发送 PSI 请求至目标 VLR，获取精确位置和状态信息。对一系列 IMSI 重复此操作即可形成跟踪数据流。
+  - 暴露条件：如果入站 PSI 未在边界拦截、缺少 SMS home routing（导致 SRI-SM 返回真实 IMSI）、或 SCCP 筛选仅检查 GT 而忽略子系统号（SSN），则网络存在暴露风险。
+- 攻击特征：
+  - 流量特征：短时间内来自单一外部 GT 的 SRI-SM 突发请求，且无对应 MT-ForwardSM。
+  - 关联特征：针对同一 IMSI 的多阶段信令序列（SRI-SM 随后 PSI）。
+  - 隐蔽性：单独看每条信令消息类似于普通漫游流量，只有将序列关联起来才能识别攻击。
+- AI Agent 应用与安全：文章强调了在安全运营中使用 AI Agent (TelcoSec AI) 的价值与规范。AI 能够快速诊断、提供基于文档的拦截和监控建议，并明确区分基于已知漏洞的建议和基于经验推断的建议。这体现了在关键安全运营中，AI Agent 的可解释性、来源溯源能力以及对自身能力边界（如无法直接连接网络给出结论）的清晰认知的重要性。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-10T17:20:51</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>SRI-SM then PSI: working an SS7 location tracking alert with TelcoSec AI</p>
+    <div class="analysis" style="white-space:pre-wrap;">The alert arrives in the early hours. One foreign global title (GT) has sent bursts of SendRoutingInfoForSM (SRI-SM) towards your network, and shortly afterwards ProvideSubscriberInfo (PSI) requests for the same IMSIs. No SMS follows. The analyst on shift has to decide quickly whether this is a roaming partner&#39;s misconfiguration or someone mapping where your subscribers are.
+Last week we launched TelcoSec AI , P1 Security&#39;s AI assistant for telecom security. Rather than describe it again, this post works through one of the recorded answers on its page, end to end: the question a SOC team asked, what the answer says and why, the follow-up about exposure, and what the analyst still has to do once the answer is on screen. It doubles as a practical guide to one of the oldest location tracking patterns on the SS7 interconnect.
+The question as the SOC asked it
+The team put the alert to TelcoSec AI in plain words: overnight we see bursts of SRI-SM from one foreign GT, then ProvideSubscriberInfo for the same IMSIs. What is happening, and what should our SOC block or monitor?
+The recorded answer consulted 53 documents and rests on 8 cited points. It opens with a one-line diagnosis, a two-stage reconnaissance and location tracking pattern, then splits into what is happening, what to block and what to monitor. Each cited point carries its source type: a P1 vulnerability entry or an industry guideline. Two recommendations carry no source at all and are labelled as general practice. That split matters later in this post.
+Reading the pattern: reconnaissance first, location second
+The two MAP operations in the alert do very different jobs, and the attack works because the first one feeds the second.
+SRI-SM exists so that an SMS service centre can deliver a short message. The home network&#39;s HLR answers with what delivery needs: the subscriber&#39;s IMSI and the address of the serving MSC/VLR. Used legitimately, an SRI-SM is followed by an MT-ForwardSM carrying the message itself. The answer&#39;s second cited point is the key observation for the analyst: SRI-SM with no MT-ForwardSM afterwards points to reconnaissance, not SMS delivery. Someone wanted the identifiers and the serving node, not to deliver anything.
+PSI is the second stage. In normal operation it is how the HLR asks the serving VLR for a subscriber&#39;s current state and location. An attacker who already holds the IMSI and the VLR address from step one can send PSI directly to that VLR and ask the same question. A VLR that answers returns location information down to cell level, plus whether the subscriber is busy, idle or detached. Repeat this for a list of IMSIs and you have a tracking feed.
+The broader family of these techniques, and how they extend to Diameter and 5G, is covered in our overview of location tracking attacks in mobile networks . For readers newer to SS7 itself, understanding SS7 attacks is a good starting point.
+What the answer says to block
+The block section has three items, and they are wo
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：enea · p1sec · citizenlab · crowdstrike    </footer>
+</body>
+</html>
