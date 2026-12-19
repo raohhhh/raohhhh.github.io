@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CLI欺骗（主叫线路识别欺骗） - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+        <div class="stats">
+            <div class="stat"><div class="num">414</div><div class="label">总文章</div></div>
+            <div class="stat"><div class="num">414</div><div class="label">已匹配</div></div>
+            <div class="stat"><div class="num">1050</div><div class="label">已分析</div></div>
+        </div>
+    </div>
+<div class="detail">
+    <a class="back-link" href="index.html">← 返回列表</a>
+    <h1>CLI欺骗（主叫线路识别欺骗）</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：CLI Spoofing</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">cellusys</span>
+        发布日期：2025-01-20
+ · 作者：Cellusys · <a href="https://cellusys.com/telecoms-conversation/cli-spoofing" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">Insights, Analysis, Opinion</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <span class="card-tag" style="padding:4px 12px;border-radius:12px;font-size:.8em;background:#e3f2fd;color:#1565c0;">信令攻击</span>
+        <span class="card-tag" style="padding:4px 12px;border-radius:12px;font-size:.8em;background:#e3f2fd;color:#1565c0;">核心网网元</span>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">- 攻击事件背景
+CLI欺骗是移动网络欺诈中的一种常见技术，攻击者通过故意伪造接收方设备上显示的电话号码或来电显示信息来隐藏真实身份或冒充可信实体。文章指出，随着移动网络从传统的SS7信令向基于IP的SIP协议演进，协议操纵门槛降低且全球IP标准监管有限，导致此类欺诈日益泛滥。CLI欺骗常被用作网络钓鱼、社会工程学攻击以及国际收入分成欺诈（IRSF）的先导攻击向量。
+
+- 时间线
+2021年至2022年期间：ispoof.cc网站被广泛用于进行未授权的CLI欺骗电话，高峰期每分钟有20人成为目标，波及158个国家的受害者。
+2022年11月：由英国伦敦警察厅、荷兰警方、美国FBI、欧洲刑警组织等多国机构联合开展的“Operation Elaborate”行动成功关闭该网站。
+近期（文章发布前一年）：某东欧国家一家拥有800万用户的移动网络运营商遭遇了超过5000万次CLI欺骗实例，表明该问题依然严峻。
+
+- 攻击原理
+攻击者通过操纵呼叫建立时传输到接收方手机的数据来伪造主叫号码。由于现代移动网络语音和信令广泛采用基于IP的SIP协议，相较于传统专用的SS7协议，其底层操纵更易实现且监管较弱。攻击者利用网络互联环节缺乏统一保护标准的漏洞，篡改路由和源信息实施欺骗。为逃避欺诈管理系统（FMS）的检测，攻击者还会不断动态变换伪造的号码。
+
+- 攻击详情
+1. 本地呼叫欺骗：伪造的CLI显示为本地号码，或模仿受害者熟知的真实公司/个人（如本地银行）。攻击者常结合数据泄露获取的受害者信息（如姓名、地址）来提升攻击可信度，诱导受害者泄露敏感信息。
+2. 国际呼叫欺骗：伪造国际格式的CLI。常用于Wangiri（响一声挂断）诈骗，诱导受害者回拨高成本目的地号码从而实施IRSF攻击；或采用Call refiling（呼叫重新归档）操纵呼叫路由，篡改发端信息以绕过合法资费。
+
+- 攻击特征
+1. 隐藏真实身份：通过伪造号码掩盖真实的电话号码和物理位置。
+2. 冒充信任实体：伪装成银行、服务提供商等机构实施社会工程学或欺诈活动。
+3. 动态规避检测：使用不断变化的伪造号码进行机器人呼叫和闪呼，以规避反欺诈系统的检测。
+4. 涉及核心网与信令交互：攻击的实施与检测涉及核心网网元（如HLR）及信令协议（如MAP、Diameter、CAMEL、INAP、ISUP、SIP），攻击者利用互联协议漏洞，而防御方需通过信令防火墙查询网元状态（如漫游状态检查）来识别异常。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T14:45:41</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>CLI Spoofing</p>
+    <div class="analysis" style="white-space:pre-wrap;">What is Spoofing?
+Calling Line Identification (CLI) spoofing, is a technique used in mobile network fraud where the caller deliberately falsifies the phone number or the caller ID information that appears on the recipient’s device. There are two types of call spoofing: local and international.
+Local call spoofing is used by a fraudster to lend credibility to an attack. In spoofing generally, fraudsters change the CLI in order to disguise their identity or location. Typically, these attacks are used to mislead subscribers into subsequently disclosing sensitive information using phishing techniques.
+In local call spoofing in particular, the CLI appears as a local number, or mimics the actual number of a real company or person, often expected to be known to the called party (e.g., the number of a local bank). Perpetrators often leverage victim information from data breaches to enhance the authenticity of their attacks, such as knowing the victim’s name or address before initiating a call.
+Similar to the local call spoofing case, in international call spoofing the CLI is changed to disguise identity, but in this case the CLI takes on an international format. Generally, with spoofing:
+●  Fraudsters may use constantly changing spoofed numbers to attempt to evade detection by a fraud management system (FMS). This technique is often seen with many robocalls and flash calls.
+●  In Wangiri calls, fraudsters may also spoof numbers from high-cost destinations to induce IRSF calls back to the expensive destinations. Call refiling can also be employed, where fraudsters manipulate call routing to alter originating information, disguising the true source of the call and bypassing legitimate tariffs.
+Why is Spoofing Performed by Fraudsters?
+The spoofing is typically done by manipulating the data that is transmitted to the recipient’s phone when a call is made. Across both local and international attacks, the goal of CLI spoofing can vary, but common motivations include:
+● Hiding the real identity : The caller might want to conceal their true phone number, often for privacy reasons.
+● Impersonation : In some cases, attackers use CLI spoofing to impersonate a trusted entity, such as a bank, a service provider, or a company, to carry out social engineering or phishing attacks or fraudulent activities.
+As outlined in our last Cellusys Blog on IRSF, CLI spoofing can be used as a vector to then subsequently carry out an IRSF attack and this could of course, involve both revenue bypass and call destination falsification.
+A Snapshot of the Regulatory Reaction
+Mobile phone networks used to traditionally use SS7 signalling which while certainly not infallible was more specialised than IP-based protocols. For voice calls and signalling, mobile networks now use the SIP protocol which is based on IP. This is more common globally but while it represents a unification of protocols across telecoms services, it also requires less knowledge of underlying specialised protocols to m
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：enea · p1sec · citizenlab · crowdstrike · ptsecurity · checkpoint · cellusys    </footer>
+</body>
+</html>
