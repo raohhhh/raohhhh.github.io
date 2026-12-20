@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>「幻核-3」向Linux程序注入代码而文件大小不变 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>「幻核-3」向Linux程序注入代码而文件大小不变</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-05-23
+ · 作者：野指针 · <a href="https://xz.aliyun.com/news/92167" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：防御规避、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+本文并非针对特定真实攻击事件的分析，而是一篇系统性的 ELF 二进制寄生技术深度教程。该技术路径源自 Silvio Cesare 于 1998 年提出的 TEXT 段填充感染法，作者在此基础上进行了现代化适配（x86_64 架构、PT_NOTE 段头篡改强化），核心目标是实现&#34;共生式&#34;感染——被感染程序对用户功能完好、行为正常，所有变化隐藏在二进制层面，且感染前后文件大小完全不变。
+
+二、时间线
+- 1998年：Silvio Cesare 提出经典的 TEXT 段填充感染法（TEXT Segment Padding Infection）
+- 2026-05-23：本文发布，对经典技术进行现代化改造，适配现代 x86_64 Linux 系统与 ELF 规范
+
+三、攻击原理
+该攻击利用了 ELF 文件格式的三个结构性特性：
+1. 代码洞利用：PT_LOAD 段按页对齐（p_align=0x1000），TEXT 段实际代码结束位置与下一个页边界之间存在对齐填充区域。该区域&#34;已存在于文件中、天然可执行（继承 R-X 权限）、内容为零&#34;，写入载荷既不增加文件大小也不影响原有代码逻辑。
+2. PT_NOTE→PT_LOAD 篡改：PT_NOTE 段仅承载构建元数据（ABI-tag、build-id），内核加载器处理该段仅用于信息记录，跳过无副作用。将其段头改写为 PT_LOAD 并指向载荷区域，确保载荷在进程地址空间中被独立映射并获得明确可执行权限，兼容各类符合规范的加载器实现。
+3. 入口点劫持：修改 ELF Header 的 e_entry 字段指向载荷虚拟地址，使 execve() 后直接跳转至载荷代码；载荷尾部通过 mov rax + jmp rax（规避 ±2GB 相对跳转限制）跳回原始入口点（OEP），恢复宿主正常执行流。
+
+四、攻击详情
+感染流程分三步原子操作：
+- 第一步：解析 Program Header Table 定位 TEXT 段（PT_LOAD 且含 PF_X），计算代码洞大小 = ALIGN_UP(p_offset+p_filesz, p_align) - (p_offset+p_filesz)
+- 第二步：将 shellcode 写入代码洞，同时改写 PT_NOTE 条目的全部字段（p_type→PT_LOAD、p_flags→PF_R|PF_X、p_offset/p_vaddr→载荷位置、p_align→0x1000）
+- 第三步：修改 e_entry 劫持入口点
+载荷工程方面：作者实现了一个仅 79 字节的最小化 x86_64 标记载荷，包含寄存器保存/恢复（防止 syscall 破坏 rcx/r11 导致 glibc 初始化崩溃）、write 系统调用输出感染标记、RIP 相对寻址保证位置无关性、以及 8 字节 OEP 哨兵占位符（0xAAAAAAAAAAAAAAAA）供感染器运行时修补。感染器为完整 C 实现，包含 ELF 魔数/64位/ET_EXEC 校验、代码洞非零数据检测（防重复感染或段重叠）、OEP 修补验证、mmap/msync 内存映射文件操作等工程细节。
+
+五、攻击特征
+1. 防御规避特征显著：文件大小不变（载荷写入已有对齐填充零字节区域，无追加数据）；文件功能不变（载荷执行后跳回 OEP，对上层应用透明）；文件权限/时间戳可通过 stat()/utimensat() 选择性恢复；所有变化藏在二进制层面，可有效绕过基于文件大小异常、时间戳异常的行为检测，仅文件哈希会改变。
+2. 持久化特征：载荷嵌入宿主二进制文件内部，目标程序每次运行时均先执行载荷再运行原有逻辑，无需额外驻留机制即可实现跨重启、跨执行的持续载荷运行，属于典型的二进制级持久化手段（对应 MITRE ATT&amp;CK T1554 软件二进制妥协类技术）。
+3. 适用条件与限制：仅支持非 PIE 编译（ET_EXEC）的 64 位 ELF 可执行文件；代码洞需足够容纳载荷（典型数百至数千字节，79 字节载荷几乎可感染任意非 PIE 程序）；代码洞区域必须为零填充。
+4. 检测启示：由于节头表与段描述可不一致且不影响运行，基于 Section 的静态分析可能失效；有效的检测方向包括文件哈希基线比对、PT_NOTE 段异常缺失、TEXT 段填充区非零数据扫描、入口点指向段末尾对齐区域的异常模式等。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T21:45:40</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">一、引言
+ELF（Executable and Linkable Format）是 Linux 系统上可执行文件、共享库与核心转储的标准格式。
+二进制寄生（Binary Parasiting）要做的事情一句话就能说清：
+在不搞坏宿主程序的前提下，把自己的代码&#34;寄生&#34;进去，让目标每次运行时先跑一遍载荷，再正常执行原有逻辑。
+跟传统的代码注入不一样，寄生追求的是&#34;共生&#34;——被感染的程序对用户来说功能完好、行为正常，所有变化都藏在二进制层面。本文走的技术路径源自 Silvio Cesare 在 1998 年提出的 TEXT 段填充感染法，在此基础上做了现代化适配：利用 ELF 段对齐机制天然产生的代码洞注入载荷，同时篡改
+PT_NOTE
+段头为
+PT_LOAD
+，确保载荷在进程地址空间中被正确映射并执行。
+这条路径有一个关键优势——感染前后文件大小完全不变，因为载荷写入的位置本来就是对齐填充的零字节区域，没有往文件里追加任何东西。
+二、前置知识：ELF 文件格式精要
+要读懂 ELF 寄生技术，必须先对 ELF 文件格式的内部结构有足够精确的认知。下面不做全面铺陈，只提炼与感染路径直接相关的核心概念。
+2.1 两套视图：Section vs Segment
+ELF 文件同时维护两套组织结构：
+节（Section）
+：面向链接器。
+.text
+存放机器码，
+.data
+存放已初始化数据，
+.bss
+存放未初始化数据，
+.note.*
+存放构建元信息等。节头表（Section Header Table）位于文件末尾，描述每个节的名称、类型、偏移和大小。
+段（Segment）
+：面向加载器。内核在
+execve()
+时只关心程序头表（Program Header Table）中的段描述，将对应的文件区域映射到进程地址空间。运行时根本不需要节头表——
+strip
+命令可以完全删除它而不影响程序执行。
+这种分离带来的直接后果是：
+攻击者只要操纵 Program Header，就能控制加载器的行为。节头表即使和段描述对不上，也不影响程序正常运行。
+2.2 关键数据结构
+ELF Header（64 字节，x86_64）核心字段：
+e_entry    : 程序入口点虚拟地址，内核加载后跳转到此地址
+ e_phoff    : Program Header Table 在文件中的偏移
+ e_phentsize: 每个 Program Header 条目的大小（56 字节）
+ e_phnum    : Program Header 条目数量
+Program Header（56 字节）核心字段：
+p_type   : 段类型 (PT_LOAD=1, PT_NOTE=4, PT_DYNAMIC=2, ...)
+ p_flags  : 段权限 (PF_X=1, PF_W=2, PF_R=4)
+ p_offset : 段在文件中的偏移
+ p_vaddr  : 段的虚拟地址
+ p_paddr  : 段的物理地址（用户空间通常与 p_vaddr 相同）
+ p_filesz : 段在文件中的大小
+ p_memsz  : 段在内存中的大小
+ p_align  : 段的对齐要求
+2.3 段对齐与代码洞
+这是整个攻击的物理基础。
+PT_LOAD
+段的
+p_align
+通常为
+0x1000
+（4096 字节，即一个内存页）。加载器在映射段时，会将段的起始地址对齐到页边界。
+这意味着：如果 TEXT 段的实际代码在文件偏移
+0x1234
+处结束，而下一个段需要从
+0x2000
+的页边界开始，那么
+0x1234
+到
+0x1FFF
+之间的
+0xDCC
+字节就是对齐填充——文件中存在、被映射到进程地址空间、拥有与 TEXT 段相同的可执行权限，但内容全是零。
+这片区域就是代码洞（Code Cave）。
+代码洞的三个关键特性：
+已存在于文件中
+— 写入载荷不会增加文件大小
+天然可执行
+— 位于 TEXT 段内，继承
+R-X
+权限
+内容为零
+— 不影响原有代码逻辑
+计算代码洞大小的公式：
+cave_size = ALIGN(text_segment.p_offset + text_segment.p_filesz, text_segment.p_align)
+           - (text_segment.p_offset + text_segment.p_filesz)
+典型的非 PIE 编译的 C 程序，代码洞大小通常在 几百到数千字节 之间——足以容纳大多数实用载荷。
+2.4 PT_NOTE 段
+PT_NOTE
+段在 ELF 文件中承载构建元数据，包括：
+.note.ABI-tag
+：声明目标操作系统和最低内核版本
+.note.gnu.build-id
+：20 字节的构建唯一标识（SHA1）
+PT_NOTE
+段对程序运行完全不必要。 内核加载器
+load_elf_binary()
+中处理
+PT_NOTE
+的逻辑只用于信息记录，跳过它不会引发任何错误。
+也就是说，我们可以放心地把
+PT_NOTE
+的 Program Header 条目改写成
+PT_LOAD
+，让加载器按我们指定的参数映射文件区域——原来的 NOTE 数据丢了就丢了，没有任何副作用。
+三、攻击原理：三步完成寄生
+整个感染可以拆成三个原子操作，每一步都对应 ELF 文件中特定字段的修改。
+3.1 第一步：定位代码洞
+打开目标 ELF 文件，解析 ELF Header 获取 Program Header Table 的位置，遍历所有 Program Header 找到 TEXT 段（类型为
+PT_LOAD
+，权限包含
+PF_X
+）。计算其末尾到下一个对齐边界的距离，这就是可用的代码洞空间。
+TEXT 段文件范围: [p_offset, p_offset + p_filesz)
+ 代码洞起始:      p_offset + p_filesz
+ 代码洞结束:      ALIGN_UP(p_offset + p_filesz, p_align)
+ 可用空间:        代码洞结束 - 代码洞起始
+如果可用空间小于载荷大小，感染应中止——强行写入会覆盖下一个段的数据。
+3.2 第二步：注入载荷并篡改 PT_NOTE
+将编写好的 shellcode 写入代码洞位置。然后遍历 Program Header Table，找到类型为
+PT_NOTE
+的条目，将其字段全部改写：
+字段
+原始值（PT_NOTE）
+改写值（PT_LOAD）
+p_type
+PT_NOTE (4)
+PT_LOAD (1)
+p_flags
+PF_R (0x4)
+PF_R \| PF_X (0x5)
+p_offset
+NOTE 段的文件偏移
+载荷在文件中的偏移
+p_vaddr
+NOTE 段的虚拟地址
+载荷的虚拟地址
+p_paddr
+同
+p_vaddr
+同
+p_vaddr
+p_filesz
+NOTE 段大小
+载荷大小
+p_memsz
+NOTE 段大小
+载荷大小
+p_align
+0x4
+0x1000
+（页对齐）
+为什么要篡改 PT_NOTE？
+代码洞虽然在 TEXT 段的文件范围之内，但部分加载器实现中，TEXT 段的
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

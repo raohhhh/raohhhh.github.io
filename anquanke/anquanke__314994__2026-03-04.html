@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chrome Gemini 漏洞可被攻击者利用远程访问用户摄像头与麦克风 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>Chrome Gemini 漏洞可被攻击者利用远程访问用户摄像头与麦克风</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：Chrome Gemini漏洞可被攻击者远程访问用户摄像头与麦克风</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">anquanke</span>
+        发布日期：2026-03-04
+ · 作者：安全客 · <a href="https://www.anquanke.com/post/id/314994" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">安全资讯</span>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">网络攻击</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【标签匹配依据】本文核心议题是 Gemini 作为 AI Agent（智能代理）深度集成进浏览器并被赋予深层高权限后所引发的集成安全风险，属于典型的 AI Agent 安全范畴：文章明确讨论「智能代理浏览器」（Agentic Browser）这一 AI Agent 形态如何从根本上改变浏览器安全格局，以及 AI 助手高权限环境被劫持后权限被窃取的新型攻击面问题。
+
+【攻击事件背景】谷歌将 Gemini Live AI 助手集成进 Chrome 浏览器侧边栏，形成所谓的智能代理浏览器。为支持实时内容总结、自动化执行等复杂 AI 任务，Chrome 为该面板赋予了远高于普通标签页的深层权限（如读取本地文件、访问摄像头与麦克风等多媒体设备）。Palo Alto Networks Unit 42 研究人员发现高危漏洞 CVE-2026-0628：恶意浏览器扩展可劫持 Gemini 侧边栏，窃取面板高权限，实现对用户摄像头、麦克风、本地文件及屏幕截图的未授权访问。AI 能够「看见用户所见」的多模态能力显著扩大了攻击面，高权限 AI 组件中的漏洞可绕过传统浏览器安全模型。
+
+【时间线】2025年10月：Unit 42 向谷歌进行合规漏洞上报；2026年1月初：谷歌发布修复补丁（漏洞状态为已修复）；2026年3月4日：文章发布并公开漏洞技术分析。
+
+【攻击原理】(1) Chrome 在侧边栏中加载 Gemini Web 应用（https://gemini.google.com/app）时，采用与普通标签页不同的安全处理机制——侧边栏面板因需支持复杂 AI 任务而被赋予更高权限；(2) 使用 declarativeNetRequests API 的浏览器扩展（广告拦截工具普遍具备该能力）可拦截并修改 HTTPS 请求；(3) 在普通标签页向 Gemini 应用注入 JavaScript 并不会获得特殊权限，但注入到 Gemini 面板中则极为危险——攻击者通过在面板中劫持应用即可窃取这些高权限，进而在面板的高权限环境内执行任意代码。
+
+【攻击详情】成功利用该漏洞后，攻击者可在 Gemini 面板的高权限环境内执行任意代码，具体影响包括：未经用户同意开启摄像头与麦克风；访问操作系统中的本地文件与目录；对任意 HTTPS 网站截取屏幕；借助可被信任的 Gemini 面板界面实施高隐蔽性钓鱼攻击。攻击的交互门槛极低，用户仅需打开 Gemini 面板就可能被利用。
+
+【攻击特征】(1) 攻击目标为 AI Agent 的高权限浏览器集成环境，本质是 AI Agent 权限被劫持窃取，体现了 AI Agent 集成带来的新型攻击面；(2) 攻击通道滥用合法浏览器扩展 API（declarativeNetRequests）的请求拦截与修改能力，隐蔽性强；(3) 利用侧边栏面板与普通标签页安全模型不一致的设计缺陷，在浏览器层面实现权限窃取；(4) 后续钓鱼攻击借助受信任的 Gemini 原生界面实施，具有极高欺骗性；(5) 用户交互门槛极低，仅需打开面板即可触发；(6) 影响覆盖隐私（摄像头/麦克风）、数据（本地文件）与凭据（HTTPS 网站截图、钓鱼）多个维度。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T02:22:37</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>Chrome Gemini漏洞可被攻击者远程访问用户摄像头与麦克风</p>
+    <div class="analysis" style="white-space:pre-wrap;">谷歌浏览器
+Gemini Live
+集成组件中发现一处
+高危漏洞
+，编号为
+CVE-2026-0628
+，该漏洞将用户置于严重的隐私与安全风险之下。
+研究人员发现，该漏洞可被
+恶意浏览器扩展
+利用，从而
+劫持 Gemini 侧边栏
+，实现对用户
+摄像头、麦克风及本地文件的未授权访问
+。
+将 AI 助手集成进网页浏览器，形成所谓的
+智能代理浏览器
+，从根本上改变了浏览器的安全格局。
+Chrome 中的 Gemini Live 等功能，需要对浏览器环境拥有
+深层高权限访问
+，才能完成实时内容总结、自动化执行等任务。
+CVE ID
+严重级别
+受影响组件
+利用机制
+影响
+状态
+CVE-2026-0628
+高危
+Google Chrome Gemini Live 面板
+基于
+declarativeNetRequests
+API 注入 JavaScript
+未授权访问摄像头、麦克风、文件及屏幕截图
+已修复（2026 年 1 月）
+AI 能够 “看见用户所见” 的这种多模态能力，
+显著扩大了攻击面
+。
+这类 AI 组件本身具备高权限，意味着其中的漏洞
+可绕过传统浏览器安全模型
+。
+针对 Gemini 面板的利用方式
+Palo Alto Networks Unit 42 研究人员指出，
+CVE-2026-0628
+的核心问题在于：Chrome 在
+侧边栏
+中加载 Gemini Web 应用（
+https://gemini.google.com/app
+）与在普通标签页加载时，采用的安全处理机制不同。
+按照设计，使用
+declarativeNetRequests
+API
+的浏览器扩展可以拦截并修改 HTTPS 请求，广告拦截工具普遍使用该能力。
+在普通标签页的 Gemini 应用中注入 JavaScript 并不会获得特殊权限，但在
+Gemini 面板
+中注入则极为危险。
+为支持复杂的 AI 任务，Chrome 为该面板赋予了
+更高权限
+，例如读取本地文件、访问多媒体设备等。
+攻击者通过在面板中劫持应用，即可
+窃取这些高权限
+。
+潜在影响与缓解措施
+成功利用该漏洞后，攻击者可在
+Gemini 面板的高权限环境
+内执行任意代码，可能导致严重后果：
+未经用户同意
+开启摄像头与麦克风
+访问操作系统中的
+本地文件与目录
+对任意 HTTPS 网站
+截取屏幕
+借助可被信任的 Gemini 面板界面
+实施高隐蔽钓鱼攻击
+上述行为仅需极低的用户交互即可完成，
+用户只需打开 Gemini 面板
+就可能被利用。
+Unit 42 已于 2025 年 10 月向谷歌进行了
+合规漏洞上报
+，官方在 2026 年 1 月初发布了修复补丁。
+该事件凸显了
+AI 与浏览器集成
+带来的全新安全挑战，也说明随着这类技术发展，持续安全监控至关重要。</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：anquanke    </footer>
+</body>
+</html>

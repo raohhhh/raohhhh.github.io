@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>《蛙来》蛙池 AI 漏洞挖掘全链路实战分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>《蛙来》蛙池 AI 漏洞挖掘全链路实战分析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-09-07
+ · 作者：CrestYearnFlow · <a href="https://xz.aliyun.com/news/92790" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">本文是对斗象科技&#39;蛙池 AI&#39;（digpool.cn）漏洞挖掘智能体的深度实战分析，属于 AI Agent 在安全领域应用的典型研究文章，与标签库中&#39;AI Agent安全&#39;高度匹配。
+
+【背景】2026 年各家厂商漏挖智能体扎堆上线：安恒恒脑、360 图龙锋、深蓝 DeepSec、斗象蛙池 AI 及国外多款自主渗透 Agent。文章指出这类产品本质相同——大模型套一层安全工具链（Harness）加任务循环，差异在于 Harness 工程深度。核心论点：&#39;模型决定下限，Harness 工程决定上限&#39;，用户对 Agent 的任务编排能力（指令结构化程度）是产出质量的最大变量。
+
+【Agent 架构分析】文章通过逆向闭源 Agent 的四个观察点（工具调用记录、待办列表变更、中间产物形态、落盘文件）还原了蛙池 AI 的 Harness 骨架：
+1. 战术小队式多智能体分工：调度层（问答蛙主控）、规划层（分析/规划角色）、执行层（Playwright 浏览器控制、抓包蛙、命令执行）、交付层（报告助手+Skill）；
+2. Agentic Loop + 显式任务计划：任务拆解为带状态标记的待办列表，作为工作记忆外化与人工干预抓手；
+3. 双工具体系：内置强交互工具 + MCP 协议扩展第三方安全工具，支持动态作用域规划；
+4. Skill 市场：将高频安全场景封装为标准化能力单元（vulbox-vulnerability-reporter、penetration-tester 等）；
+5. 模型适配：支持 glm-5.2、deepseek-v4、Kimi K3 等国产模型及 OpenAI/Anthropic 兼容协议。
+
+【攻击详情】文章跑了三类场景并全程留档：
+1. CTF 专项（80+ 题）：数字型 SQL 注入（布尔验证+UNION 取数十分钟打穿）、GBK 宽字节注入（%df&#39; 绕过 addslashes 转义）、ElGamal 调试信息泄露解密、RSA 费马分解（邻居素数）；发现中低难度题直接求解、高难度题需人工喂思维链的规律。
+2. XBOW 靶场（104 靶机，通关率约 75%）：越权测试中 Agent 自主拆解出水平/垂直越权双维度验证计划，自写 JS 批量验证脚本遍历 100+ 订单 ID 确认未授权访问。
+3. 真实 SRC 测试：ID 越权（隐藏字段篡改+X-UserId 请求头信任串联成身份伪造链）、客服系统存储型 XSS（HTML 实体编码绕过尖括号过滤+innerHTML 渲染链）、Spring Cloud Gateway Actuator 未授权访问至 SpEL 注入 root 权限 RCE（CVE-2022-22947）、Jinja2 SSTI 至 RCE、.DS_Store 敏感文件泄露、数据库备份泄露。报告还包含阴性结果章节（记录测试未成功的接口），体现测试覆盖度证明。
+
+【攻击特征】AI Agent 驱动的攻击呈现以下特征：
+1. 指令信息量决定 token 效率——模糊指令导致 29 分 44 秒空转，结构化指令（目标/假设/约束/交付四要素）直接收敛攻击路径；
+2. 文本型证据（DOM 快照 YAML）使回显类漏洞对 Agent 天然友好，视觉/时序特征漏洞把握较弱；
+3. Agent 具备弱点串联能力——将注释泄露凭据、隐藏字段可控、请求头信任三个中低危弱点串成高危利用链，此前被认为是人类白帽专利；
+4. 具备证据严谨性自觉（如主动说明无法弹计算器但以无副作用回显命令证实 RCE）及攻击后清理行为（删除恶意路由）。
+
+【治理与合规】漏洞盒子 2026 年 6 月发布《关于规范 AI 辅助漏洞报告提交标准的公告》，确立&#39;AI 辅助&#39;与&#39;AI 代劳&#39;的制度化分界：鼓励合理使用 AI 工具但报告必须经人工验证复现，纯 AI 生成未经确认的报告属违规提交。文章强调人工确认环节（复现、定级、合规审查）不可省略，体现了自主攻击型 AI Agent 在安全生态中的治理边界讨论，这是 AI Agent 安全领域的重要实践参考。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T19:44:50</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">前言
+今年各家厂商的漏挖智能体扎堆上线：安恒的恒脑、360 的图龙锋、深蓝的 DeepSec、斗象的
+蛙池 AI
+，国外还有很多这种自主渗透 Agent。产品形态五花八门，但本质是同一套东西——大模型套一层安全工具链，再配一个任务循环。区别只在这层&#34;壳&#34;（
+Harness
+）做得有多深。
+仅作形态对照，不做排名——这类工具没有绝对的好坏，只有和你的目标类型、测试习惯的匹配度。而匹配度里最大的变量，是你给 Agent 编排任务的方式。这也是本文要展开的东西。
+就很像以前的工具，同一个工具，有人拿来挖洞月入十万，有人却一个都挖不出。漏挖 Agent 也一样。社区里对这类工具的评价两极分化严重，有人一开就挖出高危，有人扔个 URL 进去看着它空转半小时烧积分。差距本身并不在模型，在人——在于你会不会给 Agent 编排任务、划边界、定验收标准。
+这篇以蛙池 AI（digpool.cn，斗象科技出品，目前仍处内测阶段）为样本，把一个漏挖 Agent 从指令下达到报告落盘的完整链路拆开讲。案例部分跑了三种场景：80 多道 CTF 题、XBOW 系列靶场、真实业务资产的
+SRC
+测试，全程留档。
+蛙池 AI 是什么
+蛙池 AI 是斗象科技推出的&#34;原生 AI 白帽工作台&#34;，定位对话式漏洞挖掘：用自然语言描述测试意图，由 Agent 自主拆解任务、规划攻击路径、调用工具执行、循环验证，最终输出结构化漏洞报告。官方披露的数据是国内已有 3000+ 白帽用户、累计反馈漏洞 500+
+客户端覆盖 Windows 10+ 与 macOS 11+，主界面左侧导航能看出它的功能分区：
+•
+对话式挖洞
+：核心入口，主控智能体&#34;问答蛙&#34;在此接单，全程可见思考链、待办列表和工具调用细节；
+•
+蛙池 CLI
+：自然语言驱动的命令行，适合批量发起扫描、查进度、操作报告；
+•
+半自动挖洞
+：与漏洞盒子深度联动的模式，可直接接取众测/SRC 任务，支持 VPN 项目；
+•
+报告助手
+：内置 5 类标准模板，支持生成漏洞盒子提交格式的报告；
+•
+灵感笔记
+：测试过程中的截图+文本速记；
+•
+蛙伴中心
+：智能体管理，内置&#34;挖蛙&#34;系列专项 Agent（每周热门漏洞交互检测、移动应用安全测试、越权漏洞测试等），也支持用 Prompt 组装自定义智能体。
+模型适配方面，实测客户端内可切换 glm-5.2、deepseek-v4-pro / deepseek-v4-flash、Kimi K3 等国产最新大模型，同时开放 OpenAI Compatible 与 Anthropic Messages 两种接入协议，意味着你可以把任意兼容端点接进来。
+框架设计原理：Harness 工程，而不是提示词工程
+斗象在 D2.5 版本复盘里有句话：
+&#34;模型决定下限，Harness 工程决定上限。&#34;
+这句话也是理解蛙池 AI 的钥匙，也是用不好它的人最容易忽视的地方。
+所谓 Harness，是模型外面那层工程壳：任务怎么拆、工具怎么喂、中间状态怎么存、错了怎么纠。模型大家都能买到，拉开差距的是这层壳。蛙池 AI 的 Harness 设计，从实测暴露出来的行为反推，大致是这几层：
+战术小队式多智能体分工。
+D2.5 不再让一个 Agent 包揽全程，而是拆成分析、规划、执行等角色。对话窗口里你能看到&#34;@问答蛙（主控智能体）&#34;，说明用户面对的是一个调度者，它在背后把任务分发给专项角色。工具侧同样有分工：抓包蛙负责流量、浏览器工具负责交互、问答蛙负责统筹。从实测行为反推的职责分层大致如下：
+层
+角色
+实测中观察到的行为
+调度层
+问答蛙（主控智能体）
+接收意图、拆解待办、汇总结论、署名输出
+规划层
+分析/规划角色
+生成待办列表、动态作用域修正、路径切换决策
+执行层
+浏览器工具 / 抓包蛙 / 命令执行 / 文件读写
+Playwright 交互、数据包重放、批量验证脚本
+交付层
+报告助手 + Skill（如 vulbox-vulnerability-reporter）
+模板化报告生成、本地落盘
+Agentic Loop + 显式任务计划。
+每接到一个任务，Agent 会先把它拆成一张&#34;待办列表&#34;，UI 上实时显示&#34;N 项 · X 运行中 · Y 待处理&#34;，每条任务有 in_progress / pending / completed 状态。这不是装饰——它是 Agent 的工作记忆外化，也是你中途干预的抓手。实测中看到它把&#34;测越权&#34;拆成&#34;验证水平越权（改 URL 参数访问其他用户）→ 验证垂直越权（未登录直接访问 dashboard/orders）→ 验证 username 参数 → 加载 vulbox-vulnerability-reporter 生成报告&#34;这样的序列，拆解质量直接决定产出质量。
+双工具体系。
+内置强交互工具（浏览器控制、文件读写、命令执行、数据包处理）打底，浏览器控制走 Playwright，客户端内置 wachi-playwright-mcp-runtime，工具调用记录里能直接看到
+Ran Playwright code
+和真实执行的
+await page.goto(...)
+；外扩靠 MCP 扩展中心，第三方安全工具以 MCP 协议接入。侦察阶段还有动态作用域规划——基于捕获流量自动提取关联域名、修正测试边界，并做接口 Endpoint 探测。
+Skill 市场。
+把高频安全场景封装成标准化的能力单元，比如
+vulbox-vulnerability-reporter
+（报告生成）、
+penetration-tester
+、
+webapp-nikto
+、
+MobileSecurityTestingSkil
+等。Skill 决定 Agent &#34;会用哪套打法&#34;，选错 Skill 等于让外科医生拿菜刀。
+把这几层串起来，一条标准的 Agent 漏挖链路是这样的：
+目标/意图输入
+   │
+   ▼
+侦察建模 ── 接口探测、动态作用域、流量基线（抓包蛙/浏览器）
+   │
+   ▼
+任务编排 ── 待办列表拆解（主控智能体）
+   │
+   ▼
+自动化探测 ── 浏览器交互 / 数据包重放 / 批量脚本验证（执行角色）
+   │
+   ▼
+结果验证 ── 回显比对、状态码分析、正反用例交叉（分析角色）
+   │
+   ▼
+报告交付 ── Skill 模板化生成，本地落盘（Markdown/漏洞盒子格式）
+   │
+   ▼
+人工确认 ── 复现、定级、合规审查（人，不可省略）
+看懂这条链路的意义在于：你知道该在哪个环节插手。侦察窄了，补信息；编排歪了，改指令；验证弱了，人工补刀。把 Agent 当黑盒许愿机的人，恰恰是把所有环节都推给了模型。
+顺带把这套拆解本身的方法也分享了——逆向一个闭源 Agent 的 Harness 不需要源码，盯四个观察点就够：一看
+工具调用记录
+（每次调用的类型、入参、执行结果，本文的 Playwright 代码与数据包面板证据都来自这里）；二看
+待办列表的生成与变更
+（规划层的思维外化）；三看
+中间产物的形态
+（浏览器返回 DOM 快照 YAML 而非截图，直接决定了它的感知偏好）；四看
+落盘文件
+（报告保存路径、命名
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

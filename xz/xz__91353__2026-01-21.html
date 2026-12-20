@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>渗透测试实战回忆录：三次系统崩溃事件的技术复盘与攻防启示录 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>渗透测试实战回忆录：三次系统崩溃事件的技术复盘与攻防启示录</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：渗透测试实战回忆录: 三次系统崩溃事件的技术复盘与攻防启示录</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-21
+ · 作者：Endlessparadox · <a href="https://xz.aliyun.com/news/91353" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">渗透测试</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：防御规避        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：本文是作者对多年合法授权渗透测试项目的技术复盘回忆录，聚焦三次打崩目标系统的实战失误事件。文章围绕红队工具链（冰蝎Behinder、Cobalt Strike）、Webshell免杀、JNI shellcode注入、IIS web.config利用展开，其中绕过杀毒软件（360、微软Defender）查杀的防御规避技术是贯穿多次事件的核心动机与技术主线，属于主机安全攻防范畴。
+
+时间线：
+1. 约2022年（作者刚毕业入职）：第一次崩溃。使用冰蝎一键上线CS功能（可绕过国内主流杀软）在本机64位环境测试成功，但在同事Arui的32位Java+Windows环境上每次崩溃，因当时知识局限得出技术不稳定的错误结论。
+2. 数年后：作者掌握二进制知识，翻阅Behinder更新日志定位根因——4.1版本之前内存马shellcode注入缺少CPU架构判断，向32位Java进程强制注入64位DLL导致JVM崩溃。
+3. 多年前某渗透项目：第二次崩溃。通过弱口令获取后台权限及aspx文件上传点，常规aspx webshell被360拦截，改用免杀性强的web.config webshell；上传后webshell无法正常工作，随后通过路径穿越（../web.config）覆盖站点根目录真实web.config，导致IIS全站500崩溃，最终向客户坦白并恢复系统。
+
+攻击原理：
+1. JNI shellcode注入架构不匹配：冰蝎一键上线CS通过JNI（本质为LoadLibrary调用）向Java进程注入DLL并执行shellcode实现CS Beacon上线。经作者验证：Windows系统层面对架构不匹配容错性高（仅返回ERROR_BAD_EXE_FORMAT 193错误码，不会带崩进程）；OpenJDK的os::dll_load会解析DLL PE头架构字段（IMAGE_FILE_MACHINE_AMD64/ARM64）并抛出异常。真正崩溃原因是旧版冰蝎未正确处理java.lang.UnsatisfiedLinkError异常，异常上抛带崩整个JVM。4.1版修复仅以arch字段是否含64区分x86/x64，对ARM、RISC-V等架构仍会误注入32位DLL导致崩溃。
+2. web.config免杀Webshell：利用IIS handlers配置将*.config映射至asp.dll执行，配合移除fileExtensions限制与hiddenSegments隐藏段，将ASP恶意代码嵌入XML注释实现免杀。但buildProviders不能在子目录web.config配置（仅站点根目录生效），且覆盖真实web.config会破坏IIS配置引发全站500。
+
+攻击详情：
+- 第一次事件：作者深入分析OpenJDK os::dll_load源码，自编译JNI native库（JNIEXPORT导出Java_com_endlessparadox_NativeApi_demo函数）实测验证：正确捕获UnsatisfiedLinkError后进程可继续执行，证明JNI注入shellcode本身稳定；并引用《Java内存攻击技术漫谈》中泄露JVM基地址、定位RWX内存区域直接写入原生shellcode以绕过RASP等高级防御的内存攻击技术。
+- 第二次事件：web.config webshell免杀原理在于.config后缀不在杀软查杀范围、XML注释内嵌ASP代码形态隐蔽；DLL投递路径为c:/windows/temp/随机名.log。路径穿越覆盖根目录web.config后IIS配置解析失败导致全站不可用。
+
+攻击特征：
+- 防御规避特征显著：冰蝎一键上线可绕过360、微软Defender等主流杀软实现隐蔽上线；web.config webshell利用非可执行后缀与配置文件形态规避360查杀实现免杀驻留；文中还涉及绕过RASP的内存shellcode技术讨论。
+- 攻击工具链：冰蝎（Behinder）、Cobalt Strike、JNI DLL（JavaNative_x64/x32.dll）、web.config webshell、路径穿越上传。
+- 失败/崩溃特征：JVM进程崩溃（架构不匹配+UnsatisfiedLinkError未处理）、IIS全站500（web.config覆盖破坏配置），体现红队操作失误对业务连续性的影响，以及免杀技术条件苛刻、非一把梭的实战教训。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T00:03:42</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>渗透测试实战回忆录: 三次系统崩溃事件的技术复盘与攻防启示录</p>
+    <div class="analysis" style="white-space:pre-wrap;">回忆我这几年的失误和技术误解，并且分享有趣的故事----几次打崩系统的故事，并且从中总结失败的教训，回忆稍显繁琐。本人已经没有参加任何比赛性质的攻防演练，均直接服务于项目，如有雷同，纯属巧合，所有渗透行为均合法授权，请不要瞎溯源。
+第一次崩溃
+大概是刚毕业出来工作的时候，在那个时候我还是个新手菜鸟，摆弄着各种大佬写的工具，那个时候，我开始熟悉冰蝎和Cobaltstirke，我发现了一个震惊我的功能，冰蝎居然能”一键上线CS“，对于不懂jni、汇编、架构和系统的那个时候的我，我震惊的，本地搭建环境测试了还成功了，轻松吊打360微软DF，一个webshell 怎么可能打入EXE在内部执行？
+但是测试过程出了一个问题，在我的本机搭建的环境测试非常顺利，一键上线绕过了我们国内主流的杀毒，上线执行命令一切正常，而我朋友Arui的机器上测试，每次都会崩溃，我们开始争辩，但是你懂的，讨论不出什么结论，因为我们那个时候知识有限，我们当时不得不得出这个技术不稳定的错误结论，哈哈哈。
+那么到底为什么？
+我和周边的朋友都是web出身的，基本上搞二进制的凤毛麟角，同时懂web和二进制这两个就更少了，22年当初问了一圈都没人能回答这个问题，过了几年，我开始掌握二进制的知识，然后翻阅了更新日志，看到了下面一条。
+https://github.com/rebeyond/Behinder/releases
+内存马shellcode注入前增加了CPU架构判断
+4.1版本之前内存马shellcode居然没有CPU架构判断，所以答案已经很明晓，强制给32位的java塞一个64位的dll，架构都不一样肯定崩溃，也就是我同事的环境，可能还在用32位的java+windows测试环境，这要是实战，我们只能得出对面关闭了网站
+我们再看一下源代码，这个是之前的64位和32位的判定：
+https://github.com/MountCloud/BehinderClientSource/blob/d146e76ec90dbb5f1454dd77ec8e2368b4eadf6f/src/main/java/net/rebeyond/behinder/ui/controller/ReverseViewController.java#L181
+选择随机保存dll到如下目录
+String remoteUploadPath = &#34;c:/windows/temp/&#34; + Utils.getRandomString((new Random()).nextInt(10)) + &#34;.log&#34;;
+判定架构进入分支
+(String)this.basicInfoMap.get(&#34;arch&#34;)).toString().indexOf(&#34;64&#34;) &gt;= 0
+是64位直接打入JavaNative_x64.dll，否则打入JavaNative_x32.dll
+if os == 64:
+    inject JavaNative_x64.dll and shellcode
+else:
+    inject JavaNative_x32.dll and shellcode
+这样写修复了x86-64的问题，但是很明显，全世界有大量不同的架构，比方说ARM架构和RISC-V，这样就会直接进入inject JavaNative_x32.dll and shellcode打崩JVM
+深入解释原因
+等等，刚刚的就是正确的答案吗，崩溃的含义是什么？刚刚我们并没有解释清楚哪里崩了，对吧？已经是3年前的事情了，如果有dumpcrash的文件，我瞄一眼就能定位，但现在我只能尝试推测还原，让我们把问题分解开来，其实就是三部分：windows的问题、java自己的问题、载入的dll的问题：
+首先，先理解JNI的本质只是调用LoadLibrary，一个64位的java.exe PE调用LoadLibrary加载32位的DLL是不会导致崩溃的，你可以编译一个64位的PE验证这一观点，它只会返回一个错误code回来，这可不会带崩进程和后续代码的执行逻辑：
+// demo.cpp : This file contains the &#39;main&#39; function. Program execution begins and ends there.
+//
+
+#include &lt;iostream&gt;
+#include &lt;Windows.h&gt;
+
+int main()
+{
+    std::cout &lt;&lt; &#34;SysWOW64 is 32 bit PE!\n&#34;;
+    LoadLibraryA(&#34;C:\\Windows\\SysWOW64\\ntdll.dll&#34;);
+    std::cout &lt;&lt; &#34;the lasterror is &#34; &lt;&lt; GetLastError() &lt;&lt; std::endl;
+    std::cout &lt;&lt; &#34;It is ok the countine execute code\n&#34;;
+}
+执行结果如下：
+只是位数不对，windows会返回错误代码：ERROR_BAD_EXE_FORMAT 193 (0xC1)，这是EXE架构不匹配，排除系统的问题，系统容错是很高的。
+我虽然不懂java，但还算比较熟悉windows系统和c++，java本身也是c++写的，直接源码分析看看java它自己是怎么处理异常的，它会自杀退出吗？
+void * os::dll_load的函数实现：
+https://github.com/openjdk/jdk/blob/78c2d57259ad829a2cfc1370efbb2a5913df4661/src/hotspot/os/windows/os_windows.cpp#L1716
+：
+void * os::dll_load(const char *name, char *ebuf, int ebuflen) {
+  log_info(os)(&#34;attempting shared library load of %s&#34;, name);
+  Events::log_dll_message(nullptr, &#34;Attempting to load shared library %s&#34;, name);
+
+  void* result;
+  JFR_ONLY(NativeLibraryLoadEvent load_event(name, &amp;result);)
+  result = LoadLibrary(name);
+  if (result != nullptr) {
+    Events::log_dll_message(nullptr, &#34;Loaded shared library %s&#34;, name);
+    // Recalculate pdb search path if a DLL was loaded successfully.
+    SymbolEngine::recalc_search_path();
+    log_info(os)(&#34;shared library load of %s was successful&#34;, name);
+    r
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

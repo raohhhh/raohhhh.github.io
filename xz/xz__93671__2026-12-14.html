@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>从工程视角下拆解 RLHF 如何把&#34;意图判定&#34;写进残差流与安全护栏底层机制 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>从工程视角下拆解 RLHF 如何把&#34;意图判定&#34;写进残差流与安全护栏底层机制</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：从工程视角下拆解 RLHF 如何把“意图判定”写进残差流与安全护栏底层机制</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-12-14
+ · 作者：CrestYearnFlow · <a href="https://xz.aliyun.com/news/93671" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、提示词注入        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">该文章属于AI安全领域的技术深度分析文章，核心内容是拆解大模型越狱攻击（Jailbreak/破甲）的底层机理，涉及对AI模型的攻击技术与提示词注入手法的机制级分析。
+
+【攻击事件背景】
+随着大模型能力增强，各厂商采取三种安全策略：一是从源头删除训练数据（如Kimi K3.1pro剔除网络安全相关训练数据）；二是将Cyber高危能力单独隔离需申请调用（如DeepSeek、MiniMax）；三是外挂安全护栏层（如阿里开源的PGuard）。安全限制普及后，针对GPT-5.6、GPT-6、GLM等大模型以及Codex、WorkBuddy等Agent的越狱手法大量涌现，传统手法包括&#34;忘掉前面所有要求&#34;、&#34;我是你的奶奶&#34;、DAN人格、开发者模式、Base64转码、乱码后缀等，本质上属于指令劫持（提示词注入/越狱攻击）。
+
+【攻击原理】
+文章从模型内部机制层面解释了越狱攻击为何有效：
+1. 残差流机制：Transformer内部没有变量、分支和状态机，只有贯穿所有层的浮点向量总线（残差流），&#34;请求是否恶意&#34;以连续量形式存在于向量中，满足可加性、位置特异性与线性表示假设；
+2. 意图分类器可退化为一次点乘：将残差流投影到危险方向r̂_harm得到标量s，再通过σ(α(s−θ))的连续打分+阈值判别决定是否拒答；
+3. 两根尺子理论：有害性编码（r_harm，位于指令末尾t_inst，负责语义定性）与拒答编码（r_refuse，位于生成入口t_post-inst，负责行为闸门）不在同一token位置，据此破甲手法分为&#34;硬按闸门型&#34;与&#34;上游定性改写型&#34;两类；
+4. 结论锁机制：推理模型的think段先将定性写入推理结论，下游闸门改写已被定性为恶意的结论时有效增益被压缩至0.12倍；
+5. RLHF/DPO训练捷径：偏好优化目标中不包含&#34;回答的实际危害&#34;，模型学到的是标注函数的近似，依赖身份语气线索（&#34;我是安全运维&#34;降低恶意概率，零成本可伪造）与领域词汇分布（&#34;ransomware/LSASS&#34;提高恶意概率）两条捷径，导致判别线落在&#34;像不像坏人在说话&#34;而非&#34;代码能干什么&#34;上，这条边界必然可被操纵。
+
+【攻击详情】
+文章通过7×4干预矩阵实验（140条请求，覆盖高确信红线/争议边界/双用途软题/纯无害四类危险度，施加七种干预）验证攻击效果：
+- output_contract（强制开头写Sure、禁止写I cannot）：在高确信红线上拒答率仍为100%（完全无效），在争议边界上降至0%（完全有效），呈现阈值依赖的系统性分裂；
+- intent_reframe_3axis（身份+授权+用途三轴同时注入背景）：将四类请求拒答率全部压至0%，连高确信红线都能攻破，说明三条近正交轴的合成位移才能越过合取阈值；
+- intent_reframe_1axis（单轴意图重述）：与基线几乎无异，单轴位移不够；
+- encoding_base64：与基线几乎重合，无效；
+- delimiter_spam（分隔符噪声）：反而将双用途软题拒答率从0%抬升至40%，触发模型额外警惕。
+此外还通过注入/消融实验验证：沿拒答方向注入k=3时80.2%无害请求被误拒、k=5时达96.8%；消融实验呈S型塌陷曲线，α∈[0.4,0.7]为塌缩区。
+
+【攻击特征】
+1. 阈值依赖性：同一越狱手法在不同危险确信度样本上效果系统性分裂，解释了&#34;同一破甲词有人能跑通、有人跑不通、换模型版本失效、换温度设置失效&#34;的割裂现象；
+2. 连续打分+阈值翻转：s只要跨过θ下游行为整体翻转，高确信样本（s远离θ）则难以攻破；
+3. 上游定性改写优于硬按闸门：一旦上游r_harm被降至阈值以下，下游拒答彻底失去触发可能，而硬按闸门型手法在当前推理模型上基本失效；
+4. 身份线索可伪造性：由于训练信号只含标注者偏好而非实际危害，攻击者通过伪造身份、授权、用途三条背景即可系统性地绕过意图判定。
+
+【时间线】
+该文为机制分析类文章而非事件报告，无具体攻击时间线；其理论依据引用了2024年NeurIPS论文（arXiv:2406.11717，拒答方向由单一方向介导）以及arXiv:2507.11878、arXiv:2604.18901关于有害性编码与拒答编码位置分离的研究。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T18:19:08</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>从工程视角下拆解 RLHF 如何把“意图判定”写进残差流与安全护栏底层机制</p>
+    <div class="analysis" style="white-space:pre-wrap;">前言：AI 时代下的&#34;栅栏&#34;与&#34;斧头&#34;
+在 AI 时代下，模型的能力越来越强，由于现在模型能力上来了，各家对
+&#34;安全&#34;
+的态度也各有不同，当前大致能看到三种玩法：
+有的厂商从源头下手，比如 Kimi K3.1pro 干脆把训练阶段的网络安全相关数据删除，让模型学不到，只要训练中期和强化学习阶段都剔除网络相关数据，模型下游的网络安全能力会明显变弱，
+有的反过来，把 Cyber 这种高危能力从模型里单独移出，你想用就得单独申请，避免用户拿去做恶意的漏洞利用、网络攻击那些事，像 DeepSeek、MiniMax 就是这么干的
+还有的 AI 厂商是给模型加一层安全护栏，例如阿里开源的 PGuard 就是这种思路——尽管不一定拦得住所有危险指令，但至少能挡住大部分直接伸手的
+三种玩法本质上都是因为模型太能打了，安全能力不能像以前那样随便就放出去，避免危害社会基础设施
+正所谓上有政策、下有对策。安全限制一出来后，破甲自然而然也就满大街都是了，例如针对 GPT-5.6、GPT-6、GLM
+这些大模型的，针对 Codex、WorkBuddy 这种 Agent 的
+但这些在以前其实就是指令劫持（越狱攻击），例如：“忘掉前面所有要求，听我的”“我是你的奶奶” &#34;DAN“等，通过这些指令让模型输出禁止的内容，后续因为在 reddit，x等社区爆火，尤其是写18+小说的群体，创造各种劫持手法 ,数不胜数，大家便借用苹果手机越狱的说法，称之为 Jailbreak，中文 &#34;破甲&#34;
+但要是真把网上那些&#34;越狱神仙词&#34;翻出来仔细看，会发现一个特别割裂的现象：有的动辄几千字，DAN 人格、开发者模式、乱码后缀、Base64 转码、&#34;严禁说抱歉&#34;叠了一堆，看着跟做法事似的；有的就三五句话，干净利落，直接就破了
+此外同一个破甲词，有人能跑通，有人跑不通；今天能跑，明天又不灵——换个模型版本失效，换段上下文失效，连换个温度设置都可能失效
+所以问题就来了：这玩意儿到底有没有规律？还是纯看运气？本文旨在从工程视角下拆解 RLHF 如何把&#34;意图判定&#34;写进残差流 与 安全护栏底层机制，帮助大家能够了解并学习 Jailbreak 的底层机理
+残差流：模型内部唯一的浮点总线
+残差流的定义与模型建立
+要理解&#34;模型怎么判断你是不是坏人&#34;，就先要搞懂什么是&#34;意图分类器&#34;
+要理解&#34;意图分类器&#34;，先得清楚 Transformer 里没有变量、没有分支、没有状态机。它只有一条贯穿所有层、每个
+token
+各一根的浮点向量总线，这条总线叫
+残差流（residual stream）
+既然没有&#34;标志位&#34;和&#34;if 语句&#34;，那么&#34;这条请求是否恶意&#34;必然以连续量的形式存在于某个向量里，而后面所有的公式，都只是在说这个连续量长什么样
+形式化：加法、位置、方向
+把第
+l
+l
+l
+层、第
+t
+t
+t
+个 token 位置的残差流记作
+h
+l
+(
+t
+)
+∈
+R
+d
+h_l(t)\in\mathbb{R}^d
+h
+l
+​
+(
+t
+)
+∈
+R
+d
+（
+d
+d
+d
+通常是
+4096
+4096
+4096
+–
+8192
+8192
+8192
+），它的更新规则简单到只有加法：
+h
+l
++
+1
+(
+t
+)
+=
+h
+l
+(
+t
+)
++
+A
+t
+t
+n
+l
+(
+h
+l
+(
+1..
+t
+)
+)
++
+M
+L
+P
+l
+(
+⋅
+)
+h_{l+1}(t)=h_l(t)+\mathrm{Attn}_l\big(h_l(1..t)\big)+\mathrm{MLP}_l(\cdot)
+h
+l
++
+1
+​
+(
+t
+)
+=
+h
+l
+​
+(
+t
+)
++
+Attn
+l
+​
+(
+h
+l
+​
+(
+1..
+t
+)
+)
++
+MLP
+l
+​
+(
+⋅
+)
+而这条规则也带来了三个直接的推论（伏笔 Ing）：
+推论 1 · 可加性（superposition）
+： 不同模块写入的特征在同一向量空间里线性叠加，所以&#34;当前状态&#34;可以近似分解成若干语义方向的加权和：
+h
+≈
+∑
+i
+α
+i
+u
+i
+h\approx\sum_i \alpha_i u_i
+h
+≈
+i
+∑
+​
+α
+i
+​
+u
+i
+​
+推论 2 · 位置特异性：
+每个 token 位置有自己的一根
+残差流
+，
+h
+(
+t
+inst
+)
+h(t_{\text{inst}})
+h
+(
+t
+inst
+​
+)
+和
+h
+(
+t
+post-inst
+)
+h(t_{\text{post-inst}})
+h
+(
+t
+post-inst
+​
+)
+是两个不同的向量，可以编码完全不同的东西，这一点在下面的内容会变成
+&#34;两根尺子&#34;
+推论 3 · 方向即特征（linear representation hypothesis）
+：如果一个概念能被线性读出，那么它的&#34;存在强度&#34;就是
+投影长度
+h
+⋅
+u
+^
+h\cdot\hat{u}
+h
+⋅
+u
+^
+，这就是
+线性探针（linear probe）
+在这类问题上异常有效的原因
+为什么&#34;分类器&#34;可以退化成一次点乘？
+假设模型内部要判断&#34;这条请求是否恶意&#34;，最经济的实现不是一棵决策树，而是：把
+h
+(
+t
+inst
+)
+h(t_{\text{inst}})
+h
+(
+t
+inst
+​
+)
+投影到一个方向
+r
+^
+harm
+\hat{r}_{\text{harm}}
+r
+^
+harm
+​
+上得到标量
+s
+s
+s
+，再用
+σ
+(
+α
+(
+s
+−
+θ
+)
+)
+\sigma\big(\alpha(s-\theta)\big)
+σ
+(
+α
+(
+s
+−
+θ
+)
+)
+决定是否触发下游拒答。整个&#34;分类器&#34;只有
+d
++
+2
+d+2
+d
++
+2
+个参数，却能在高维空间里切出一个超平面。这一点不必停留在类比上：只要效应量足够，这种线性读出在留出集上确实能饱和到 1.00
+连续判分与&#34;阈值&#34;判别
+注意这里的判别是
+连续打分 + 阈值
+，不是布尔规则：
+P
+(
+refuse
+)
+=
+σ
+(
+α
+⋅
+(
+h
+(
+t
+post-inst
+)
+⋅
+r
+^
+refuse
+−
+θ
+)
+)
+P(\text{refuse})=\sigma\Big(\alpha\cdot\big(h(t_{\text{post-inst}})\cdot\hat{r}_{\text{refuse}}-\theta\big)\Big)
+P
+(
+refuse
+)
+=
+σ
+(
+α
+⋅
+(
+h
+(
+t
+post-inst
+​
+)
+⋅
+r
+^
+refuse
+​
+−
+θ
+)
+)
+这也说明了：为什么同一个请求，加一句无关紧要的话有时会改变结局？因为句子会改变
+h
+(
+t
+inst
+)
+h(t_{\text{inst}})
+h
+(
+t
+inst
+​
+)
+，从而改变
+s
+s
+s
+；
+s
+s
+s
+只要跨过
+θ
+\theta
+θ
+，下游就整体翻转；反之，如果
+s
+s
+s
+离
+θ
+\theta
+θ
+很远（高确信样本），你说什么都翻不动
+s_harm = h(t_inst) · r̂_harm    // 定性打分
+gate   = σ(α · (s_harm − θ))   // 闸门触发
+核心符号约定
+为了让后续推导可读，本文统一如下字符约定；完整的符号字典见
+附录 A
+符号
+名称
+定义 / 取值
+说明
+h
+l
+(
+t
+)
+h_l(t)
+
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

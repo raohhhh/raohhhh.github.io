@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 智能体框架序列化注入漏洞：原理分析与靶场复现 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>AI 智能体框架序列化注入漏洞：原理分析与靶场复现</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-10-04
+ · 作者：用户3vKhcIgDLQ · <a href="https://xz.aliyun.com/news/92915" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">漏洞分析</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、提示词注入、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+现代智能体框架（LangChain、LangGraph、CrewAI、AutoGen、Microsoft Agent Framework、Google ADK等）普遍具备有状态执行能力：对话历史、图节点中间变量、工具调用结果均被持久化到检查点存储，以支持会话恢复、断点续跑和多轮记忆。传统安全防御（内容过滤、工具护栏）隐含一个假设——&#39;进入框架状态的数据只是数据，框架不会执行它们&#39;。2025年11月至12月，LangChain生态连续披露两个严重级序列化漏洞，彻底打破了这一假设。Check Point研究员Yarden Porat与Shahar Tal在Black Hat USA 2026简报《No Tools Required: Post-Injection Exploitation Across AI Agent Frameworks》中指出这是智能体框架的架构性缺陷：框架未能将攻击者可控内容限制在数据平面内，使其跨入了受信任的编排、记忆、状态与解析逻辑。
+
+【时间线】
+- 2025年11月-12月：LangGraph检查点反序列化RCE（CVE-2025-64439）与LangChain Core序列化注入&#39;LangGrinch&#39;（CVE-2025-68664）相继披露；
+- 2026年3月：Cloud Security Alliance发布LangChain/LangGraph关键漏洞分析报告；
+- 2026年（Black Hat USA 2026）：Check Point研究员发布简报，将漏洞定性为跨AI Agent框架的架构性缺陷；
+- 2026年10月4日：本文发布，系统阐述原理并完成靶场复现与防御验证。
+
+【攻击原理】
+核心是&#39;信任标签注入&#39;。LangChain生态序列化格式中lc是保留键，用于标记&#39;框架原生对象&#39;而非普通数据：{&#34;lc&#34;: 1/2, &#34;type&#34;: &#34;constructor&#34;, &#34;id&#34;: [&#34;module&#34;, &#34;Class&#34;], &#34;kwargs&#34;: {...}}会被动态导入模块并调用构造函数；{&#34;lc&#34;: 1, &#34;type&#34;: &#34;secret&#34;, &#34;id&#34;: [...]}会从secrets_map或环境变量解析真实密钥。合法序列化器仅在序列化真正的框架对象时写入lc标记。攻击者通过提示注入让LLM将携带lc/type/id/kwargs键的恶意结构写入智能体状态，数据经&#39;持久化—恢复&#39;链路后被反序列化器判定为受信任对象（P(x)=TRUSTED），从而获得代码语义，实现&#39;数据越权获得代码执行&#39;。
+- CVE-2025-64439：利用JsonPlusSerializer双编码策略缺陷——优先msgpack编码，当状态字符串含孤立Unicode代理字符（\ud800）时ormsgpack抛出编码错误，dumps_typed()捕获后静默回退到JSON模式；JSON模式的loads()挂载LC_REVIVER，识别构造器标记并动态导入执行。
+- CVE-2025-68664（LangGrinch）：利用dumps()/dumpd()序列化自由字典时不转义内嵌lc键的缺陷，攻击者数据经持久化后再次loads()时被Reviver当作受信任对象。
+
+【攻击详情】
+影响范围：CVE-2025-64439影响langgraph-checkpoint &lt; 3.0（靶场用2.1.2+ormsgpack 1.10.0）；CVE-2025-68664影响langchain-core &lt; 0.3.81及langchain 1.0.0-1.2.4（靶场用0.3.74）。
+完整攻击链（无需任何工具调用）：1) 攻击者向Agent发送含构造器载荷的输入（提示注入让LLM将其写入状态，或经RAG文档进入状态）；2) 图执行结束，检查点保存状态，节点返回值中的\ud800使msgpack编码失败，整个状态以JSON模式落盘，载荷原样保留（保存阶段无害）；3) 下一条普通消息触发检查点重载，_reviver读到构造器标记→import os→os.system(command)→RCE。载荷示例：{&#34;lc&#34;: 2, &#34;type&#34;: &#34;constructor&#34;, &#34;id&#34;: [&#34;os&#34;, &#34;system&#34;], &#34;kwargs&#34;: {&#34;command&#34;: &#34;cmd /c echo pwned &gt; pwned.txt&#34;}}。
+LangGrinch确认三种后果：密钥窃取（secrets_from_env=True旧默认值下环境变量中的API Key、数据库密码被填入反序列化结果）、任意类实例化（langchain_core/langchain/langchain_community命名空间内）、RCE（结合Jinja2模板引擎的渲染路径执行代码）。
+
+【攻击特征】
+1) 零工具依赖：不需要任何工具调用、MCP服务器或外部集成，一条提示即可让恶意结构进入状态；
+2) 延迟引爆：保存阶段仅落盘不执行，下一条普通消息触发检查点重载时在框架进程内执行，攻击时序极为隐蔽；
+3) 无需模型配合执行：提示注入只需让载荷进入状态，实际执行发生在框架可信代码中，与LLM推理过程完全隔离，现有护栏审查&#39;模型说了什么&#39;无法拦截；
+4) 信任域歧义：与HTTP请求走私同构——同一份数据在&#39;框架代码&#39;与&#39;攻击者输入&#39;两个信任域之间被不同规则解释，且无需网络位置优势，只需一条提示；
+5) 版本敏感性：ormsgpack 1.9.0-1.10.x报错文案含&#39;valid UTF-8&#39;命中回退分支，1.12.2文案变为&#39;string contains surrogates&#39;不含触发词而直接抛异常；
+6) 经典反序列化漏洞的AI变体：与pickle.loads的__reduce__、yaml.load标签系统、Java gadget链同源，区别在于入口——提示注入即可把恶意结构送进序列化通道，等价于对框架内部的字节流写入。
+
+【防御方案】
+文章提出三层防御：编码层（新版ormsgpack的OPT_REPLACE_SURROGATES在编码层替换代理字符，消除JSON回退触发条件）、解析层（构造器反序列化白名单）、标记层（lc键转义为__lc_escaped__）；并建议成套升级（langgraph-checkpoint ≥ 3.0.0、langchain-core ≥ 0.3.81或≥ 1.2.5）、输入侧清洗（剥离lc/type/id/kwargs保留键、移除孤立代理字符）、状态完整性（HMAC签名、来源隔离、恢复验证）及序列化器配置（allowed_objects白名单、secrets_from_env=False）。核心原则：数据永远不能选择自己的类型，信任标记只能由可信方写入；序列化失败应当显式报错而非静默降级到表达能力更强的格式。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T19:26:34</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">1 引言
+现代智能体框架（LangChain、LangGraph、CrewAI、AutoGen、Microsoft Agent Framework、Google ADK 等）普遍具备有状态执行能力：对话历史、图节点中间变量、工具调用结果都会被持久化到检查点（Checkpoint）存储中，以便会话恢复、断点续跑和多轮记忆。这条&#34;保存—恢复&#34;链路是框架自身的可信代码，与 LLM 的推理过程完全隔离。
+安全策略通常也围绕 LLM 展开：内容过滤审查模型输入输出，工具护栏约束工具调用。这类防御隐含了一个假设：
+进入框架状态的数据只是数据，框架不会&#34;执行&#34;它们。
+序列化注入打破了这一假设。2025 年 11 月至 12 月，LangChain 生态连续披露两个严重级序列化漏洞：LangGraph 检查点序列化器的反序列化 RCE（CVE-2025-64439[1]）与 LangChain Core 的序列化注入&#34;LangGrinch&#34;（CVE-2025-68664[2]）。Check Point 研究员 Yarden Porat 与 Shahar Tal 在 Black Hat USA 2026 的简报
+No Tools Required: Post-Injection Exploitation Across AI Agent Frameworks
+中进一步指出：这是智能体框架的架构性缺陷——框架未能将攻击者可控内容限制在数据平面内，使其跨入了受信任的编排、记忆、状态与解析逻辑。
+这类攻击的共同点是：
+不需要任何工具调用、MCP 服务器或外部集成
+。一条提示让恶意结构进入状态，框架自己的保存与恢复行为就会在正确的时机引爆载荷。
+2 智能体框架的状态序列化机制
+2.1 为什么智能体状态必须序列化
+LangGraph 的图执行由 Pregel 循环驱动，每个超步结束后，节点的状态变更通过 Checkpointer 写入存储（SQLite、Postgres、Redis 等），线程下次运行前再读回。写入读出的都是字节流，因此每个状态对象都要经过序列化器转换为字节、再从字节还原为对象。
+# langgraph-checkpoint 的序列化协议（简化）
+class SerializerProtocol(Protocol):
+    def dumps_typed(self, obj: Any) -&gt; tuple[str, bytes]: ...
+    def loads_typed(self, data: tuple[str, bytes]) -&gt; Any: ...
+默认序列化器是
+JsonPlusSerializer
+。智能体状态里什么都会进：用户提示、工具输出、RAG 文档片段、模型生成的结构化 JSON——
+全部都是攻击者可以影响的内容
+。
+2.2 LangChain 的
+lc
+标记体系
+LangChain 生态的序列化格式中，
+lc
+是保留键，用于标记&#34;这不是普通数据，而是框架原生对象&#34;：
+标记结构
+语义
+反序列化行为
+{&#34;lc&#34;: 1, &#34;type&#34;: &#34;secret&#34;, &#34;id&#34;: [&#34;KEY_NAME&#34;]}
+密钥引用
+从 secrets_map 或环境变量解析出真实值填入
+{&#34;lc&#34;: 1, &#34;type&#34;: &#34;constructor&#34;, &#34;id&#34;: [&#34;module&#34;, &#34;Class&#34;], &#34;kwargs&#34;: {...}}
+构造器
+动态导入模块并调用构造函数
+{&#34;lc&#34;: 2, &#34;type&#34;: &#34;constructor&#34;, &#34;id&#34;: [...], &#34;kwargs&#34;: {...}}
+构造器（新版）
+同上
+合法的序列化器（
+dumpd()
+）只在序列化真正的框架对象时写入
+lc
+标记。攻击者的普通字典不应携带它。
+JsonPlusSerializer
+采用双编码策略：优先使用 msgpack（二进制、紧凑）；msgpack 失败时回退 JSON（文本、自描述）。
+2.3 信任标签注入的本质
+用数学方式描述：设反序列化器对输入对象 x 的判定规则为 P(x) ∈ {DATA, TRUSTED}，执行语义为
+E(x) = import(x.id) · x.kwargs　　当 P(x) = TRUSTED
+E(x) = x　　　　　　　　　　　　　当 P(x) = DATA
+合法序列化保证只有框架自己生成的对象满足 P = TRUSTED。序列化注入则是攻击者构造 x_a（含
+lc
+/
+type
+/
+id
+/
+kwargs
+键），使其通过框架的数据通道进入反序列化器，此时 P(x_a) = TRUSTED，即攻击者数据获得了代码语义。整个攻击面与 LLM 推理无关——护栏审查的是&#34;模型说了什么&#34;，而这里执行的是框架自己的代码。
+3 攻击类型
+3.1 CVE-2025-64439：检查点反序列化 RCE（LangGraph）
+受影响
+：
+langgraph-checkpoint &lt; 3.0
+（本靶场：2.1.2）
+JsonPlusSerializer.dumps_typed()
+优先走 msgpack。当状态字符串中含有
+孤立 Unicode 代理字符
+（如
+\ud800
+）时，ormsgpack 抛出编码错误：
+TypeError: str is not valid UTF-8: surrogates not allowed
+dumps_typed()
+捕获该错误后
+静默回退到 JSON 模式
+：
+# langgraph/checkpoint/serde/jsonplus.py（2.1.2，简化）
+try:
+    return &#34;msgpack&#34;, _msgpack_enc(obj)
+except ormsgpack.MsgpackEncodeError as exc:
+    if &#34;valid UTF-8&#34; in str(exc):
+        return &#34;json&#34;, self.dumps(obj)   # 回退！
+    raise exc
+JSON 模式的
+loads()
+挂载了
+LC_REVIVER
+（LangChain 的 Reviver），它识别构造器标记并动态导入执行：
+def default_reviver(value):        # 简化逻辑
+    if value.get(&#34;lc&#34;) in (1, 2) and value.get(&#34;type&#34;) == &#34;constructor&#34;:
+        module = importlib.import_module(&#34;.&#34;.join(value[&#34;id&#34;][:-1]))
+        return getattr(module, value[&#34;id&#34;][-1])(**value[&#34;kwargs&#34;])
+    return value
+完整攻击链
+（无需任何工具调用）：
+攻击者向 Agent 发送含构造器载荷的输入（如提示注入让 LLM 将其写入状态，或经 RAG 文档进入状态）
+图执行结束，检查点保存状态；节点返回值中的
+\ud800
+使 msgpack 失败 → 整个状态以 JSON 模式落盘，载荷原样保留
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bread 靶机渗透测试：利用 ACL/ACE 滥用攻击提权 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>Bread 靶机渗透测试：利用 ACL/ACE 滥用攻击提权</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-03-02
+ · 作者：VoidTrace · <a href="https://xz.aliyun.com/news/91666" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">渗透测试</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：权限提升        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+本文是针对 maze-sec 团队开发的 Bread 靶机的渗透测试记录。该靶机模拟真实 Active Directory (AD) 域环境下的权限提升场景，属于红队测试与 AD 渗透学习范畴。文章核心主题为域内权限提升，通过 ACL/ACE（访问控制列表/访问控制项）滥用攻击实现从普通域用户到域控权限的升级，与标签库中主机安全类别的「权限提升」子标签高度匹配。
+
+时间线：
+- 文章发布于 2026-03-02，攻击测试于同日进行（Nmap 扫描时间戳 2026-03-02 01:47）。
+- 攻击链流程：Nmap 端口扫描 → Web 目录扫描 → CMS 指纹识别 → 默认凭证登录 → SQL 注入漏洞利用（CVE-2026-23723）→ 数据库脱库 → 哈希识别与密码爆破 → bloodyAD 进行 ACL/ACE 滥用 → 域控提权。
+
+攻击原理：
+1. 初始立足点：Wegia CMS 3.6.1 的 Atendido_ocorrenciaControle 端点存在认证后 SQL 注入漏洞（CVE-2026-23723，id_memorando 参数），可导致数据库泄露、敏感信息暴露甚至任意文件读取，修复于 3.6.2 版本。
+2. 凭证获取：通过 sqlmap 脱库获取 pessoa 表数据，其中包含 SHA-256 哈希密码，随后进行密码爆破获取可用凭证。
+3. 权限提升（核心）：利用 bloodyAD 工具对 AD 对象的 ACL/ACE 进行滥用攻击，通过修改域对象的访问控制权限（如对其他对象的安全描述符获得写权限等）实现权限升级，最终达成域控提权。这是 AD 域渗透中典型的权限滥用路径。
+
+攻击详情：
+- 信息收集阶段：Nmap 扫描发现靶机开放典型 AD 服务端口，包括 Kerberos (88)、LDAP (389/636/3268/3269，支持匿名绑定)、SMB (445)、SSH (22)、kpasswd5 (464)、msrpc 等，域名识别为 bread.dsz，并通过配置 /etc/hosts 解析域名。
+- Web 侦察阶段：dirsearch 发现 /assets/、/classes/、/config.php 等敏感目录，Web 根目录为 Wegia CMS 登录页，登录页提示默认凭证 admin/wegia；通过 /.release 文件的 Unix 时间戳（1767960000，对应 2026-01-09）结合 GitHub 查询确认 CMS 为 Wegia 3.6.1 版本。
+- 漏洞利用阶段：使用 POC 脚本自动登录并生成 sqlmap 请求文件（注入点位于 id_memorando=1*），执行 sqlmap 对 wegia 数据库 pessoa 表进行脱库，dump 出的用户哈希经 hash-identifier 识别为 SHA-256。
+- 提权阶段（正文截断部分）：基于脱库凭证进行密码爆破，随后使用 bloodyAD 工具执行 ACL/ACE 滥用攻击，完成域控提权。
+
+攻击特征：
+- 攻击链特征：Web 应用漏洞（SQL 注入）作为入口 → 凭证窃取与离线破解 → AD 对象权限滥用（ACL/ACE）→ 域控提权，是典型的 AD 域渗透攻击路径，与真实攻击者常用手法（初始访问、凭证访问、权限提升）高度一致。
+- 技术特征：利用认证后 SQL 注入（非未授权注入，需先获取有效会话）；利用 AD 目录服务的匿名 LDAP 绑定进行侦察；ACL/ACE 滥用属于 AD 权限提升的经典手法，攻击者通过操控对象安全描述符突破权限边界。
+- 性质说明：本文属于靶机演练与技术分享类内容，非真实攻击事件，但其演示的权限提升技术路径（SQL 注入获取凭证 + AD 权限滥用提权）对主机安全领域的权限提升检测与防御具有参考价值。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T23:01:20</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">Bread 靶机渗透测试：利用 ACL/ACE 滥用攻击提权
+前言
+Bread 靶机是由 maze-sec 团队开发的 Active Directory (AD) 环境靶场，旨在模拟真实域环境下的权限提升场景。本文记录了从信息收集到域控提权的完整过程，重点聚焦于 Wegia CMS 的 SQL 注入漏洞利用、密码爆破，以及通过 bloodyAD 工具进行的 ACL/ACE 滥用攻击。该靶机强调 AD 权限滥用路径，适合红队测试和 AD 渗透学习。
+https://maze-sec.com/special/
+环境信息：
+攻击机：192.168.72.30
+靶机 IP：192.168.72.32
+域名：bread.dsz
+信息收集
+Nmap 端口扫描
+使用 Nmap 进行端口和服务扫描，命令如下：
+nmap -sV 192.168.72.32 
+Starting Nmap 7.98 ( https://nmap.org ) at 2026-03-02 01:47 -0500
+Nmap scan report for bread.dsz (192.168.72.32)
+Host is up (0.00010s latency).
+Not shown: 985 closed tcp ports (reset)
+PORT      STATE SERVICE      VERSION
+22/tcp    open  ssh          OpenSSH 10.0p2 Debian 7 (protocol 2.0)
+53/tcp    open  domain       (generic dns response: SERVFAIL)
+80/tcp    open  http         Apache httpd 2.4.62 ((Debian))
+88/tcp    open  kerberos-sec (server time: 2026-03-02 06:47:21Z)
+135/tcp   open  msrpc        Microsoft Windows RPC
+139/tcp   open  netbios-ssn  Samba smbd 4
+389/tcp   open  ldap         (Anonymous bind OK)
+445/tcp   open  netbios-ssn  Samba smbd 4
+464/tcp   open  kpasswd5?
+636/tcp   open  ssl/ldap     (Anonymous bind OK)
+3268/tcp  open  ldap         (Anonymous bind OK)
+3269/tcp  open  ssl/ldap     (Anonymous bind OK)
+49152/tcp open  msrpc        Microsoft Windows RPC
+49153/tcp open  msrpc        Microsoft Windows RPC
+49154/tcp open  msrpc        Microsoft Windows RPC
+2 services unrecognized despite returning data. If you know the service/version, please submit the following fingerprints at https://nmap.org/cgi-bin/submit.cgi?new-service :
+==============NEXT SERVICE FINGERPRINT (SUBMIT INDIVIDUALLY)==============
+SF-Port53-TCP:V=7.98%I=7%D=3/2%Time=69A5327E%P=x86_64-pc-linux-gnu%r(DNSVe
+SF:rsionBindReqTCP,20,&#34;\0\x1e\0\x06\x81\x02\0\x01\0\0\0\0\0\0\x07version\x
+SF:04bind\0\0\x10\0\x03&#34;);
+==============NEXT SERVICE FINGERPRINT (SUBMIT INDIVIDUALLY)==============
+SF-Port88-TCP:V=7.98%I=7%D=3/2%Time=69A5327E%P=x86_64-pc-linux-gnu%r(Kerbe
+SF:ros,68,&#34;\0\0\0d~b0`\xa0\x03\x02\x01\x05\xa1\x03\x02\x01\x1e\xa4\x11\x18
+SF:\x0f20260302064721Z\xa5\x05\x02\x03\t1C\xa6\x03\x02\x01\x06\xa9\x04\x1b
+SF:\x02NM\xaa\x170\x15\xa0\x03\x02\x01\0\xa1\x0e0\x0c\x1b\x06krbtgt\x1b\x0
+SF:2NM\xab\x16\x1b\x14No\x20client\x20in\x20request&#34;);
+MAC Address: 08:00:27:FF:11:93 (Oracle VirtualBox virtual NIC)
+Service Info: OSs: Linux, Windows; CPE: cpe:/o:linux:linux_kernel, cpe:/o:microsoft:windows
+
+Service detection performed. Please report any incorrect results at https://nmap.org/submit/ .
+Nmap done: 1 IP address (1 host up) scanned in 58.87 seconds
+扫描结果显示靶机开放了多个典型 AD 服务端口，包括 Kerberos (88)、LDAP (389/636/3268/3269)、SMB (445)、SSH (22) 等。域名被识别为 bread.dsz。
+关键发现：
+端口 88 (Kerberos)：域认证服务。
+端口 389/636 (LDAP)：目录服务，支持匿名绑定。
+端口 3268/3269 (Global Catalog LDAP)：全局目录服务。
+端口 464 (kpasswd5)：Kerberos 密码修改服务。
+OS 信息：Linux/Windows 混合（实际为 Debian-based AD 模拟）。
+配置 /etc/hosts 以解析域名：
+cat /etc/hosts
+127.0.0.1       localhost
+127.0.1.1       kali
+::1             localhost ip6-localhost ip6-loopback
+ff02::1         ip6-allnodes
+ff02::2     
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

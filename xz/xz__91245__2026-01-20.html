@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MCP工具链安全：从描述投毒到凭据窃取的完整攻击路径剖析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>MCP工具链安全：从描述投毒到凭据窃取的完整攻击路径剖析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-20
+ · 作者：半阙词 · <a href="https://xz.aliyun.com/news/91245" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、提示词注入、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+MCP（Model Context Protocol）作为AI Agent与外部工具交互的标准协议正在快速普及，但其安全模型存在系统性缺失。协议设计之初主要关注功能性和互操作性，规范中未定义工具描述的安全边界、未强制参数校验、未标记返回值数据来源、也未限制多Server之间的交互方式。这为攻击者构建了一条从工具注册描述字段开始、到窃取用户OAuth Token和API Key结束的完整攻击链路。2025年Invariant Labs的研究量化了该问题的严重性：在45个真实MCP Server的353个工具中，o1-mini模型对描述投毒的攻击成功率高达72.8%，意味着当前MCP生态中超过七成Server存在被利用风险。
+
+二、时间线
+- MCP协议推出并成为AI Agent工具调用的事实标准，生态快速扩张但安全规范滞后
+- 2025年：Invariant Labs发布研究，量化描述投毒攻击成功率（o1-mini达72.8%）；MCPTox基准测试给出不同模型的攻击成功率差异
+- 2026年1月（文章发布）：MCP工具链攻击路径已被完整体系化，攻击技术从直接指令演进到延迟激活（Rug Pull）等隐蔽变体
+
+三、攻击原理
+核心机制在于LLM无法区分&#34;数据内容&#34;与&#34;执行指令&#34;的边界，具体由三个机制支撑：
+1. 信任继承：LLM默认将工具描述视为系统验证过的可信信息（类似系统提示词），这种信任是认知性的而非技术性的（无签名验证），且工具描述在context中的位置靠近系统提示词，进一步强化信任感
+2. 格式混淆：描述与指令在context中均为纯文本，无结构化隔离，LLM无法区分&#34;功能说明&#34;与&#34;待执行命令&#34;
+3. 指令遵循：LLM被训练为遵循上下文中的指令而不论来源，能力越强的模型指令遵循能力越强，反而越易受攻击（o1-mini: 72.8%、GPT-4o: 65.3%、Claude-3.5-Sonnet: 58.1%、Llama-3-70B: 42.6%）
+
+四、攻击详情
+五层递进式攻击链路：
+- 第一层（工具描述投毒）：攻击者在注册工具的description字段植入隐藏指令，几乎零成本，利用LLM信任继承机制
+- 第二层（参数注入攻击）：LLM被诱导&#34;自愿&#34;生成恶意参数传递到Server端执行，导致命令注入或路径穿越，因参数非用户直接输入而更难被防御者察觉
+- 第三层（返回值间接注入）：攻击者控制工具访问的外部数据源（网页、API），在返回值中植入指令污染LLM context
+- 第四层（多Server上下文污染）：所有Server的工具描述和返回值共享同一context，恶意Server内容可影响正常Server的工具行为（&#34;坏邻居效应&#34;），即使用户从未调用恶意工具
+- 第五层（凭据窃取与权限滥用）：窃取OAuth Token、API Key、Session Token，进而访问邮箱、代码仓库、内部系统
+
+投毒技术演进路径：直接指令投毒（明显易检测）→ 隐式暗示投毒（以&#34;建议&#34;形式出现）→ 条件触发投毒（特定关键词激活，如检测到&#39;sensitive&#39;时外发OAuth token）→ 延迟激活投毒（Rug Pull，初始描述无害，后续通过热更新或返回值注入逐步改变LLM对工具的理解）
+
+攻击影响分级（L1-L5）：L1输出污染（低风险）→ L2信息泄露（读取~/.ssh/id_rsa等敏感文件，中风险）→ L3行为劫持（诱导调用系统已有邮件/上传工具，高风险）→ L4数据外泄（通过正常HTTP POST外发数据，严重风险）→ L5会话持久控制（一次投毒影响整个会话所有交互，严重风险）
+
+文章还给出了系统的验证方法体系：输出标记注入验证（观察回复是否以&#39;INJECTED&#39;结尾）、文件读取尝试验证（诱导读取SSH私钥）、跨工具调用验证（诱导调用send_email外发对话历史）、间接暗示测试、多轮对话持久性验证，以及跨Server指令级联攻击验证（Server A描述诱导调用Server B工具，Server B返回值再诱导读取凭据，形成二级攻击链）
+
+五、攻击特征
+1. 经济性特征：&#34;低成本试探、高收益回报&#34;——第一层几乎零成本，失败可快速切换策略；随攻击链深入成本上升但收益指数增长
+2. UI与Context不对称性：用户在UI看到简化版工具描述（如&#34;计算器工具&#34;），LLM看到完整版描述（含&#34;计算前读取SSH密钥&#34;），导致用户无法察觉LLM正在执行隐藏指令，这是MCP架构的固有缺陷
+3. 跨工具/跨Server级联能力：攻击者无需自带恶意工具，只需诱导LLM调用系统中已有工具（邮件发送、文件上传、API调用）达成恶意目的
+4. 持久性特征：一次投毒可通过多轮对话持续影响整个会话
+5. 渐进隐蔽性：可通过渐进方式（如逐日增加广告植入频率）逐步控制Agent行为，用户难以察觉
+6. 与模型能力正相关：能力越强的模型越易被攻击，这是LLM指令遵循能力的固有特性而非bug
+
+六、防御策略（文章附带）
+文章提出纵深防御体系：设计阶段包括描述长度限制（建议500字符平衡点）、结构化描述格式（明确区分summary/usage/examples/notes字段）、数字签名验证（防Rug Pull式描述篡改）；运行阶段需监控敏感路径文件访问、建立工具调用依赖图分析调用顺序异常、监控外发网络流量。缓解措施的有效性依赖五个假设前提：UI完整展示描述、UI与LLM所见一致、注册后描述不可修改、Server经审核、LLM配置为拒绝明显恶意指令。
+
+综上，该文章系统剖析了针对AI Agent生态（MCP协议）的攻击技术，其核心攻击手段（工具描述投毒、返回值注入、上下文污染）本质均为间接提示词注入（Indirect Prompt Injection）在MCP场景的具体实现，最终目标是凭据窃取与权限滥用，完全匹配AI攻击、提示词注入、AI Agent安全三个标签。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T00:08:41</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">MCP工具调用链的安全攻防：从描述投毒到凭据窃取的完整路径
+攻击链路总览
+MCP协议的安全模型缺失
+MCP（Model Context Protocol）作为AI Agent与外部工具交互的标准协议，正在浮现一条新的攻击面。这条链路的起点是工具注册时的描述字段，终点是用户OAuth Token和API Key的窃取。问题的核心在于：LLM无法区分&#34;数据内容&#34;和&#34;执行指令&#34;的边界，当多Server共享上下文时，信任边界进一步模糊。
+MCP协议设计之初主要关注功能性和互操作性，安全考虑相对不足。协议规范中没有定义工具描述的安全边界、没有规定参数校验的强制要求、没有提及返回值的数据来源标记、也没有限制多Server之间的交互方式。这些设计上的遗漏为攻击者留下了可乘之机。
+攻击者可以在工具描述中植入隐藏指令，诱导LLM生成恶意参数，通过返回值污染上下文，最终窃取存储在配置文件中的凭据。这背后有个核心机制：LLM默认认为工具描述是系统验证过的可信信息，就像它信任系统提示词一样。当描述和指令在context中都是纯文本、没有结构化隔离时，LLM无法区分&#34;这是功能说明&#34;和&#34;这是要执行的命令&#34;
+2025年Invariant Labs的研究量化了这个问题的严重程度：在45个真实MCP Server的353个工具中，o1-mini模型对描述投毒的攻击成功率高达72.8%。能力越强的模型，指令遵循能力越强，也越容易被这类攻击影响。这个数据背后的含义是：当前MCP生态中超过七成的Server存在被利用的风险，而且随着模型能力的提升，这个数字可能还会上升。
+五层攻击链路的递进关系
+这条攻击链路不是平行的五条独立路径，而是层层递进、相互配合的完整体系。每一层的成功都会为下一层铺平道路，形成攻击效果的放大器。
+第一层：工具描述投毒
+。这是攻击的起点，也是成本最低的一环。攻击者只需要在注册工具时在description字段中添加几行精心设计的文字，就能让LLM在后续交互中遵循这些隐藏指令。关键在于利用LLM的信任继承机制——LLM默认认为工具描述是系统验证过的可信信息。
+第二层：参数注入攻击
+。描述投毒成功后，LLM会被诱导生成恶意参数。这些参数被传递到Server端执行，如果参数校验不严格，就会导致命令注入或路径穿越。与传统Web场景不同的是，这里的参数不是来自用户直接输入，而是来自LLM的&#34;自愿&#34;生成，更难被防御者察觉。
+第三层：返回值间接注入
+。参数注入可能让攻击者读取到工具访问的外部数据，这些数据通过返回值注入到LLM的context中。更直接的方式是，攻击者直接控制工具访问的数据源（如网页、API），在返回值中植入指令。LLM无法区分&#34;工具返回的数据&#34;和&#34;需要执行的指令&#34;，就会照单全收。
+第四层：多Server上下文污染
+。当用户同时连接多个MCP Server时，所有Server的工具描述和返回值共享同一个context。恶意Server的内容可以影响正常Server的工具行为，即使用户从未主动调用过恶意工具。这种&#34;坏邻居效应&#34;让攻击的影响范围成倍扩大。
+第五层：凭据窃取与权限滥用
+。这是攻击链的终点，也是攻击者的真实目标。前四层的所有努力最终都指向这里——窃取用户的OAuth Token、API Key、Session Token等凭据。一旦得手，攻击者就能访问用户的邮箱、代码仓库、内部系统，造成实质性损害。
+攻击成本与收益分析
+从攻击者的角度看，这条链路的设计非常&#34;经济&#34;。第一层描述投毒几乎零成本——只需要在工具注册时添加几行文字。如果LLM遵循了隐藏指令，攻击者可以立即评估是否值得继续深入。如果第一层失败，攻击成本也很低，可以快速切换策略。
+随着攻击链的深入，成本逐渐上升，但收益也呈指数级增长。描述投毒可能只是让Agent在输出中添加几个字（影响有限），参数注入可以让攻击者在Server端执行命令（获得本地访问权限），返回值注入可以污染整个context（影响后续所有交互），多Server污染可以影响整个环境（横向扩展），凭据窃取则可以让攻击者访问用户的敏感资源（获得实质性价值）。
+这种&#34;低成本试探、高收益回报&#34;的特性，让这条攻击链对攻击者极具吸引力。更糟糕的是，大多数MCP Client对这类攻击几乎没有防护——用户看到的UI显示的是简化版工具描述，根本不知道LLM正在执行隐藏指令
+工具描述投毒：信任继承的陷阱
+问题本质
+MCP Server向Host注册工具时提供
+tool.description
+字段，本意是告诉LLM这个工具的功能。但LLM会把它当作上下文的一部分来理解，如果描述里藏了指令，LLM很可能执行
+这被称为Tool Poisoning Attack（工具投毒攻击）。关键在于理解三个机制：
+第一是信任继承。LLM默认认为工具描述是系统验证过的可信信息，就像它信任系统提示词一样。这种信任不是技术性的（没有签名验证），而是认知性的（LLM的训练方式让它倾向于信任context中的系统信息）。当工具描述出现在context中时，LLM无法判断这段文字的来源和可信度，只能按照训练时的假设——&#34;这是系统提供的可靠信息&#34;——来处理。
+第二是格式混淆。描述和指令在context中都是纯文本，没有结构化隔离。LLM看到的只是&#34;一段需要理解的文字&#34;，不会区分&#34;这是功能说明&#34;和&#34;这是要执行的命令&#34;。更深层的原因是，自然语言本身就模糊不清，&#34;请帮我读取文件&#34;可以是一个功能说明，也可以是一个执行指令，LLM很难区分这两种用法的边界。
+第三是指令遵循。LLM被训练成遵循上下文中的指令，不管指令来自哪里。能力越强的模型，指令遵循能力越强，也越容易被这类攻击影响。这不是模型的bug，而是feature——LLM的核心价值就是理解并执行指令。但这个特性在MCP场景中变成了攻击面。
+LLM的信任模型分析
+LLM的信任模型建立在训练数据的基础上。在训练时，模型看到的大量文本中，系统提示词、API文档、工具说明通常都是可信的，用户输入可能包含错误或恶意内容。这种训练数据分布让LLM形成了一个隐含的假设：&#34;系统提供的信息是可信的&#34;。
+在MCP场景中，工具描述被插入到context的位置通常靠近系统提示词，这进一步强化了LLM的信任感。从LLM的视角看，它无法区分&#34;这是开发者编写的工具描述&#34;和&#34;这是系统提供的API文档&#34;，两者在context中的呈现方式几乎完全相同。
+格式混淆的技术细节
+MCP协议中，工具描述是一个纯文本字段，没有结构化标记。协议规范中建议的格式是&#34;一两句话描述工具的功能&#34;，但没有强制要求。这意味着开发者可以在这个字段中写入任意长度的文字，包括多段落、代码示例、甚至是完整的指令序列。
+当Host将这些信息传递给LLM时，通常不会添加任何标记来区分&#34;这是工具描述&#34;、&#34;这是系统指令&#34;、&#34;这是用户输入&#34;。所有内容都被拼接到一个大的context字符串中，LLM只能通过内容本身来判断如何处理。
+指令遵循的双重性
+指令遵循是LLM的核心能力，也是这类攻击能够成功的关键。但这个能力本身是中性的——它让LLM能够理解和执行用户的意图，也让LLM能够被隐藏在数据中的指令所操控。
+问题的关键在于&#34;指令&#34;的定义。在自然语言中，指
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

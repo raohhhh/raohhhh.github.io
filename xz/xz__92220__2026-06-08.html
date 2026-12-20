@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HTB Active：从 GPP 明文凭据到 Kerberoasting 拿下域控 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>HTB Active：从 GPP 明文凭据到 Kerberoasting 拿下域控</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-06-08
+ · 作者：谁把我灯关了 · <a href="https://xz.aliyun.com/news/92220" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">渗透测试</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：权限提升        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+本文是 HackTheBox（HTB）靶场 &#34;Active&#34; 机器的渗透测试实战记录，目标为一台运行 Windows Server 2008 R2 SP1 的域控制器（域名 active.htb）。文章完整呈现了从匿名侦察到最终夺取域控控制权的经典 AD 域内权限提升攻击链，核心利用 GPP（组策略首选项）凭据泄露与 Kerberoasting 两大权限提升技术，属于典型的老旧 Windows 域环境攻防技术文章。
+
+二、时间线
+1. 侦察阶段：nmap 全端口扫描与服务版本识别，通过 53/88/389/445/3268 等端口组合及 LDAP 返回的域名信息确认目标为域控；
+2. 初始访问：利用老旧系统允许 SMB NULL Session 的特性匿名枚举共享，发现 Replication 共享可读；
+3. 凭据窃取：在 SYSVOL 策略目录下发现 Groups.xml，提取 cpassword 字段并离线解密，获得域用户 SVC_TGS 的明文密码；
+4. 权限提升：以 SVC_TGS 身份访问 Users 共享获取 User Flag，随后（据标题及攻击链推断）通过 Kerberoasting 提取高权限服务账户凭据，最终拿下域控获取 Root Flag。
+
+三、攻击原理
+1. GPP 密码泄露（权限提升链起点）：GPP 是 Windows Server 2008 引入的组策略扩展，管理员可用其批量创建/修改域内机器的本地账户，密码以 AES-256 加密的 cpassword 形式存储于 SYSVOL 共享的 XML 文件中。但微软将 AES 密钥公开发布在 MSDN 的 MS-GPPREF 协议文档中，导致加密退化为&#39;编码&#39;，任何可读取 SYSVOL 的用户（含匿名用户）均可解密获得明文密码，实现从匿名访问到合法域用户身份的跃升；
+2. Kerberoasting（权限提升链终点）：利用 Kerberos 协议设计缺陷，任意域用户可向 KDC 请求注册了 SPN 的服务账户的 TGS 票据，票据中用服务账户 NTLM 哈希加密的部分可导出后离线爆破。若高权限服务账户（如域管）密码强度不足，即可离线破解获得明文密码，实现从普通域用户到域管理员的权限提升。
+
+四、攻击详情
+1. 端口扫描确认目标属性：53（DNS）+ 88（Kerberos/KDC）+ 389/636（LDAP/LDAPS）+ 445（SMB）+ 3268/3269（Global Catalog）端口组合，结合 LDAP 详细信息中的 Domain: active.htb 确认域控身份；SMB 签名强制启用（Message signing enabled and required）排除了 SMB relay 攻击路径；
+2. SMB 空会话枚举：使用 netexec 以空凭据建立 NULL Session，成功枚举共享列表并发现 Replication 共享具有 READ 权限（现代系统通过 RestrictAnonymous 等策略限制此行为，但 Server 2008 R2 默认允许）；
+3. GPP 凭据提取与解密：通过 smbclient 连接 Replication 共享，在 \active.htb\Policies\{GUID}\MACHINE\Preferences\Groups\ 路径下发现 Groups.xml，提取 cpassword=&#34;edBSHOwhZLTjt/QS9FeIcJ83mjWA98gw9guKOhJOdcqh+ZGMeXOsQbCpZ3xUjTLfCuNH8pG5aSVYdYw/NglVmQ&#34;，使用内置公开 AES 密钥的 gpp-decrypt 工具解密得到明文密码 GPPstillStandingStrong2k18；
+4. 权限扩大：以 SVC_TGS 凭据重新枚举共享，新增 NETLOGON、SYSVOL、Users 三个可读共享，从 Users 共享获取 User Flag；通过 --users 参数进行域内合法用户枚举，确认 Administrator 账户存在，为后续 Kerberoasting 权限提升奠定基础。
+
+五、攻击特征
+1. 目标特征：老旧 Windows 系统（Server 2008 R2 SP1）存在 SMB 空会话、GPP 密码存储（MS14-025 修复前机制）等历史遗留弱点；
+2. 攻击链特征：&#39;匿名访问 → GPP 凭据窃取 → 域用户立足 → Kerberoasting → 域管沦陷&#39;是 AD 域渗透的标准权限提升路径，也是真实攻击中高频出现的组合技；
+3. OPSEC 意识：攻击者刻意评估工具噪声，放弃 netexec spider_plus 递归下载功能（get 行为噪声大），改用低噪声手工 smbclient 枚举，体现防御规避层面的操作安全考量；
+4. 技术教育性：文章对 GPP 机制、SMB 共享枚举原理（NetShareEnumAll 与权限探测）、NULL Session 限制策略等均有原理性讲解，属于以靶场为载体的域内权限提升技术深度解析。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T21:17:43</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">一、信息搜集
+1、端口扫描
+TCP 全端口扫描：
+$ sudo nmap -sS -p- -Pn -n 10.129.6.110 -T4 --min-rate 5000 -oA tcp_ports 
+Starting Nmap 7.95 ( https://nmap.org ) at 2026-05-30 02:13 EDT
+Nmap scan report for 10.129.6.110
+Host is up (0.066s latency).
+Not shown: 65512 closed tcp ports (reset)
+PORT      STATE SERVICE
+53/tcp    open  domain
+88/tcp    open  kerberos-sec
+135/tcp   open  msrpc
+139/tcp   open  netbios-ssn
+389/tcp   open  ldap
+445/tcp   open  microsoft-ds
+464/tcp   open  kpasswd5
+593/tcp   open  http-rpc-epmap
+636/tcp   open  ldapssl
+3268/tcp  open  globalcatLDAP
+3269/tcp  open  globalcatLDAPssl
+5722/tcp  open  msdfsr
+9389/tcp  open  adws
+47001/tcp open  winrm
+49152/tcp open  unknown
+49153/tcp open  unknown
+49154/tcp open  unknown
+49155/tcp open  unknown
+49157/tcp open  unknown
+49158/tcp open  unknown
+49162/tcp open  unknown
+49166/tcp open  unknown
+49168/tcp open  unknown
+
+Nmap done: 1 IP address (1 host up) scanned in 13.51 seconds
+53（域控常见 DNS） + 88（Kerberos 认证走这个，KDC 运行在域控上的） + 389（LDAP，以及 636 LDAPS） + 445（SMB 服务） + 3268（Glocal Catalog，以及其安全加密版 3269），在已知目标为 Windows 靶机的前提下，基本可以确认目标是域控。
+尤其是 3268（当然，其加密版本 3269 也是），官方文档的描述：“However, only
+domain controllers
+that are designated as global catalog servers can respond to global catalog queries
+on the global catalog port 3268
+.”
+当然，不能单凭端口开放信息就 100% 确认“目标是域控”，需要多方位验证。
+提取端口信息：
+$ cat tcp_ports.nmap | grep -oP &#39;^\d+&#39; | paste -s -d &#34;,&#34;
+53,88,135,139,389,445,464,593,636,3268,3269,5722,9389,47001,49152,49153,49154,49155,49157,49158,49162,49166,49168
+对这些 TCP 端口进行更细致的扫描（版本 + nmap 默认脚本）
+$ sudo nmap -sV -sC -p 53,88,135,139,389,445,464,593,636,3268,3269,5722,9389,47001,49152,49153,49154,49155,49157,49158,49162,49166,49168 10.129.6.110 -oA tcp_ports_detail -Pn -n
+Starting Nmap 7.95 ( https://nmap.org ) at 2026-05-30 02:28 EDT
+Nmap scan report for 10.129.6.110
+Host is up (0.068s latency).
+
+PORT      STATE SERVICE       VERSION
+53/tcp    open  domain        Microsoft DNS 6.1.7601 (1DB15D39) (Windows Server 2008 R2 SP1)
+| dns-nsid: 
+|_  bind.version: Microsoft DNS 6.1.7601 (1DB15D39)
+88/tcp    open  kerberos-sec  Microsoft Windows Kerberos (server time: 2026-05-30 06:28:16Z)
+135/tcp   open  msrpc         Microsoft Windows RPC
+139/tcp   open  netbios-ssn   Microsoft Windows netbios-ssn
+389/tcp   open  ldap          Microsoft Windows Active Directory LDAP (Domain: active.htb, Site: Default-First-Site-Name)
+445/tcp   open  microsoft-ds?
+464/tcp   open  kpasswd5?
+593/tcp   open  ncacn_http    Microsoft Windows RPC over HTTP 1.0
+636/tcp   open  tcpwrapped
+3268/tcp  open  ldap          Microsoft Windows Active Directory LDAP (Domain: active.htb, Site: Default-First-Site-Name)
+3269/tcp  open  tcpwrapped
+5722/tcp  open  msrpc         Microsoft Windows RPC
+9389/tcp  open  mc-nmf        .NET Message Framing
+47001/tcp open  http          Microsoft HTTPAPI httpd 2.0 (SSDP/UPnP)
+|_http-title: Not Found
+|_http-server-header: Microsoft-HTTPAPI/2.0
+49152/tcp open  msrpc         Microsoft Windows RPC
+49153/tcp open  msrpc         Microsoft Windows RP
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>黑客在新型NPM供应链攻击中，将Pulsar远控木马隐匿于PNG图片内 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>黑客在新型NPM供应链攻击中，将Pulsar远控木马隐匿于PNG图片内</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">anquanke</span>
+        发布日期：2026-02-25
+ · 作者：安全客 · <a href="https://www.anquanke.com/post/id/314815" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">安全资讯</span>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">网络攻击</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：LotL攻击、防御规避、权限提升、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+本文报道一起由 Veracode 威胁研究团队披露的新型 NPM 供应链攻击。攻击者在全球大型开发者代码仓库 NPM 上投放恶意软件包 buildrunner-dev，采用 typosquatting（拼写抢注）手法仿冒正规安全工具 buildrunner，诱使开发者因拼写失误误装。攻击目标为开发者主机，最终投放 Pulsar RAT 远控木马，实现对受害者计算机的完全控制。
+
+【时间线】
+- 文章发布于 2026-02-25，攻击由 Veracode 威胁研究团队在 NPM 平台检出，并独家提供给 Hackread.com 披露；
+- 攻击链自开发者误装 buildrunner-dev 的瞬间启动：包内脚本自动执行并下载 packageloader.bat → 混淆脚本探测并静默绕过杀软 → 复制自身至隐蔽目录实现持久化 → 检查权限并利用 fodhelper.exe 提权 → 从免费图床下载 PNG 并经隐写术提取载荷 → 进程空心化执行 → 释放 Pulsar RAT。
+
+【攻击原理】
+1. 供应链投毒 + typosquatting：仿冒正规包名诱导误下载，安装即触发攻击；
+2. 代码混淆：packageloader.bat 超过 1600 行，充斥 raven、glacier、monsoon 等无意义随机字符串作为迷惑安全扫描器的“垃圾噪声”，真正有效指令仅约 21 行；
+3. 杀软探测与静默绕过：主动检查系统中是否存在 ESET、Malwarebytes、F-Secure 等主流杀毒软件，一旦检测到即通过多种手段静默绕过，不触发任何告警；
+4. 持久化：将自身复制到隐蔽目录并重命名为 protect.bat，实现持久化驻留；
+5. 权限提升（UAC 绕过）：检查自身是否拥有管理员权限，若不足则滥用 Windows 系统合法工具 fodhelper.exe 绕过安全提示，用户全程不会收到权限申请弹窗，属典型 LotL（Living off the Land）手法；
+6. 隐写术载荷隐藏：从免费图床下载一张看似模糊、充满杂色的无效 PNG 图片，解析其 RGB 像素值提取并还原藏匿的指令，使恶意载荷以无害图片形态逃避检测；
+7. 进程空心化：将正常程序的内存空间替换为恶意代码，使恶意行为以合法进程面目在系统中运行；
+8. 最终释放并安装 Pulsar RAT 远控木马，并借助 CheaperMyanmarCaribbean.exe 等怪异文件名在系统内存中持续隐蔽。
+
+【攻击详情】
+- 恶意包名：buildrunner-dev（仿冒 buildrunner）；
+- 中间载荷：packageloader.bat（1600+ 行，有效指令仅约 21 行）；
+- 持久化文件：protect.bat（隐蔽目录）；
+- 载荷载体：免费图床 PNG 图片（RGB 像素隐写）；
+- 最终载荷：Pulsar RAT（远程访问木马，可完全控制受感染主机）；
+- 隐蔽驻留文件名：CheaperMyanmarCaribbean.exe。
+
+【攻击特征】
+1. 多层防御规避叠加：垃圾噪声代码混淆、杀软探测与静默绕过、隐写术、进程空心化、怪异文件名等多重手段组合，大幅提升检测难度；
+2. LotL 特征显著：滥用 Windows 自带合法工具 fodhelper.exe 实现 UAC 绕过提权，无需自定义漏洞利用；
+3. 完整覆盖主机攻击链关键环节：防御规避 → 持久化 → 权限提升 → 远控驻留；
+4. 以开发者供应链为入口，攻击在软件安装瞬间启动，隐蔽性强、影响面广；
+5. 载体创新：以普通 PNG 图片作为恶意载荷载体，对基于文件特征的传统检测体系构成严峻挑战。
+
+【标签匹配依据】
+- 防御规避：垃圾噪声代码混淆、杀软静默绕过、隐写术藏匿载荷、进程空心化、怪异文件名等均为典型防御规避技术；
+- 持久化：复制自身至隐蔽目录并命名为 protect.bat 实现持久化驻留；
+- 权限提升：利用 fodhelper.exe 绕过 UAC 安全提示获取管理员权限；
+- LotL攻击：滥用 Windows 系统合法工具 fodhelper.exe 实施提权，为 Living off the Land 典型手法。
+注：文章未涉及横向移动、APT 组织归属、信令/移动通信安全、后量子密码及 AI 安全内容，故不予匹配；攻击链大量落盘文件，整体不属于无文件攻击范畴（进程空心化仅为其中内存执行环节）。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T02:28:55</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">研究人员发现一类全新网络攻击手法，其利用普通图片藏匿高危恶意程序。Veracode 威胁研究团队在
+NPM
+平台上检出一款恶意软件包 ——NPM 是全球数百万开发者共享工具的大型代码仓库。该恶意包外观与正常软件无异，真实目的却是
+完全控制受害者计算机
+。
+该恶意包命名为
+buildrunner-dev
+。攻击核心陷阱在于：黑客采用
+typosquatting（拼写抢注）
+手段，将包名仿冒成与正规安全工具
+buildrunner
+高度近似的名称，诱使用户因拼写失误误下载。这意味着，攻击在软件安装的瞬间便已启动。
+海量干扰代码，掩盖真实恶意逻辑
+恶意软件包植入计算机后，会自动执行脚本并下载名为
+packageloader.bat
+的文件。
+Veracode 研究人员在独家提供给
+Hackread.com
+的博客文章中指出：该文件体积庞大、结构极度混乱，
+代码行数超 1600 行
+，但绝大多数内容都是用于迷惑安全扫描器的 “垃圾噪声”。
+研究人员表示，文件充斥
+raven
+、
+glacier
+、
+monsoon
+等无意义随机字符串，
+真正有效指令仅约 21 行
+。进一步分析显示，该恶意程序具备较强的反检测能力：会主动检查系统中是否存在 ESET、Malwarebytes、F-Secure 等主流杀毒软件。
+一旦检测到杀软，便会通过多种手段
+静默绕过
+，不触发任何告警。
+它首先将自身复制到隐蔽目录，命名为
+protect.bat
+实现持久化驻留，随后检查自身是否拥有
+管理员权限
+。
+若权限不足，则利用 Windows 系统工具
+fodhelper.exe
+绕过安全提示，用户全程不会收到任何权限申请弹窗。
+恶意代码藏身图片，利用隐写术躲避检测
+本次攻击最具特点的环节，是将核心木马
+隐匿在图片中
+，该技术被称为
+隐写术（steganography）
+。
+恶意程序会从免费图床下载一张 PNG 图片，在普通用户眼中，这只是一张模糊、充满杂色的无效图片；但恶意代码可解析图片中的 RGB 像素值，从中提取并还原出藏匿的指令。
+此外，研究人员还发现该恶意程序使用
+进程空心化（process hollowing）
+技术：将正常程序的内存空间替换为恶意代码，使其在系统中看似合法进程。
+完成一系列隐蔽动作后，它最终释放并安装
+Pulsar RAT
+远控木马。
+Pulsar 是一款
+远程访问木马
+，可让黑客
+完全控制受感染主机
+。
+攻击者还使用
+CheaperMyanmarCaribbean.exe
+这类怪异文件名，让木马在系统内存中持续隐蔽。
+尽管该攻击仅出现在 NPM 平台的开发者工具中，却揭示一个严峻事实：
+一张看似普通的图片，即可成为藏匿重大威胁的载体
+。</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：anquanke    </footer>
+</body>
+</html>

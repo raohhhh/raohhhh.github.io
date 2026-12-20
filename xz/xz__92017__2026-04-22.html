@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SGLang GGUF 投毒致 RCE 漏洞（CVE-2026-5760） - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>SGLang GGUF 投毒致 RCE 漏洞（CVE-2026-5760）</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-04-22
+ · 作者：野指针 · <a href="https://xz.aliyun.com/news/92017" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">- 攻击事件背景：本文披露了开源大模型推理框架 SGLang 的高危漏洞 CVE-2026-5760（CVSS 9.8 Critical）。攻击者只需构造一个恶意 GGUF 模型文件并上传至 HuggingFace，任何使用 SGLang（版本 &lt;= 0.5.9）加载该模型并对外提供 Rerank 服务的受害者，都会在收到第一个请求时被执行任意系统命令。这属于典型的 AI 模型供应链投毒攻击，揭示了 AI 推理基础设施在处理不可信模型文件时的安全隐患。
+
+- 时间线：文章发布于 2026-04-22；漏洞影响 SGLang &lt;= 0.5.9 版本；SGLang 官方在 0.5.10 版本中修复（将 jinja2.Environment 替换为安全沙箱环境）；CERT/CC 已发布 VU#915947 公告。
+
+- 攻击原理：漏洞触发链路位于 python/sglang/srt/entrypoints/openai/serving_rerank.py，整条攻击链分为三个环节：
+（1）路由判定绕过：_detect_rerank_backend 通过 _is_qwen3_reranker_template 进行简单粗暴的字符串匹配，只要模型 chat_template 中包含 &#39;answer can only be &#34;yes&#34; or &#34;no&#34;&#39; 特征字符串，请求即被无条件路由到 text_decoder 路径，为攻击者提供了极简&#39;通行证&#39;；
+（2）无沙箱模板渲染（漏洞核心）：_get_jinja_env() 直接使用原生 jinja2.Environment（autoescape=False），而非安全的 jinja2.sandbox.ImmutableSandboxedEnvironment，相当于赋予模板执行任意 Python 代码的权限；
+（3）Jinja2 SSTI 逃逸：利用 Jinja2 默认注入全局命名空间的 lipsum 函数，其定义于 jinja2.utils 模块（该模块顶部导入了 os），通过 lipsum.__globals__[&#34;os&#34;] 直接获取 os 模块，构造 RCE Payload：{{ lipsum.__globals__[&#34;os&#34;].popen(&#34;id &amp;&amp; uname -a&#34;).read() }}。若使用 ImmutableSandboxedEnvironment，渲染时会抛出 SecurityError 阻断对 __globals__ 的访问。
+
+- 攻击详情：攻击者使用 gguf 官方 Python 库的 GGUFWriter 构造体积不到 1MB 的恶意模型文件，在 GGUF 文件结构（24 字节 Header + Metadata KV Pairs + Tensor Data）的 Metadata KV 区域伪造名为 tokenizer.chat_template 的字符串类型键值对（Value Type 编码为 8），Payload 同时包含路由特征字符串、SSTI 命令执行语句以及正常渲染 messages 的循环语句（避免报错中断流程），并添加极小空 Tensor 保证文件结构合法。端到端复现时，向靶机发送完全正常的 /v1/rerank 请求（含 query 和 documents），命令执行输出（id、uname -a）即被混入正常渲染的模板文本中回显。
+
+- 攻击特征：（1）供应链投毒属性：通过公开模型仓库（HuggingFace）分发恶意模型，攻击面覆盖所有加载该模型的下游服务；（2）零交互触发：受害者无需任何额外操作，仅收到第一个正常业务请求即触发 RCE；（3）攻击门槛极低：仅需字符串特征匹配 + 标准 Jinja2 SSTI payload，无需复杂利用条件；（4）伪装性强：恶意模型伪装成正常 Qwen3 Reranker，文件结构合法，难以肉眼分辨；（5）影响严重：CVSS 9.8 Critical，可直接在推理服务器上执行任意系统命令。防御层面建议：立即升级至 SGLang 0.5.10 及以上；引入外部模型前使用 gguf-dump 等工具静态审计 Metadata 区域，重点排查 __globals__、__subclasses__、__builtins__ 等 Jinja2 逃逸关键字；对 AI 推理框架实施最小权限原则与出站网络隔离（Egress Filtering），阻断反弹 Shell 与数据外带。文章核心警示：AI 模型文件早已不是单纯的权重矩阵，其内部的代码片段、序列化对象（如 Pickle）和模板引擎配置同样具有极高破坏力。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T22:09:22</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">攻击者只需构造一个恶意的 GGUF 文件并上传至 HuggingFace，任何使用 SGLang 加载该模型并对外提供 Rerank 服务的受害者，都会在收到第一个请求时被执行任意系统命令。
+漏洞信息概览
+在深入代码之前，先明确该漏洞的基本面：
+属性
+详情
+CVE 编号
+CVE-2026-5760
+CVSS 评分
+9.8 (Critical)
+漏洞类型
+服务端模板注入 (SSTI) 导致远程代码执行 (RCE)
+影响组件
+SGLang (sgl-project/sglang)
+影响版本
+&lt;= 0.5.9
+修复版本
+0.5.10
+及以上
+攻击向量
+恶意的 GGUF 或 Safetensors 模型文件
+源码审计：从路由到无沙箱渲染
+漏洞的触发链路位于
+python/sglang/srt/entrypoints/openai/serving_rerank.py
+。我们顺着一个正常的
+/v1/rerank
+请求的生命周期来追踪。
+1. 路由判定：伪装成 Qwen3 Reranker
+当 SGLang 收到 Rerank 请求时，需要决定将其交给哪个后端处理器。这一步由
+_detect_rerank_backend
+函数负责：
+def _detect_rerank_backend(
+    *,
+    request: V1RerankReqInput,
+    chat_template: Optional[str],
+    model_path: str,
+) -&gt; str:
+    is_multimodal = request.is_multimodal()
+    is_vl_model = _is_qwen3_vl_model(model_path)
+    is_vl_template = _is_qwen3_vl_reranker_template(chat_template)
+    is_text_template = _is_qwen3_reranker_template(chat_template)
+
+    if is_vl_template or is_vl_model or (is_multimodal and is_text_template):
+        return &#34;vl_decoder&#34;
+    if is_text_template:
+        return &#34;text_decoder&#34;
+    return &#34;cross_encoder&#34;
+这里的关键在于
+is_text_template
+的判定逻辑。跟进
+_is_qwen3_reranker_template
+函数，我们发现它的检测非常简单粗暴，仅仅是字符串匹配：
+def _is_qwen3_reranker_template(chat_template: str) -&gt; bool:
+    if not chat_template:
+        return False
+    t = chat_template.lower()
+    return (&#39;answer can only be &#34;yes&#34; or &#34;no&#34;&#39; in t) or (
+        &#34;answer can only be&#34; in t and &#39;&#34;yes&#34;&#39; in t and &#39;&#34;no&#34;&#39; in t
+    )
+只要模型自带的
+chat_template
+中包含
+answer can only be &#34;yes&#34; or &#34;no&#34;
+这句话，请求就会被无条件路由到
+text_decoder
+路径。这为攻击者提供了一个极其简单的&#34;通行证&#34;。
+2. 漏洞核心：原生的 Jinja2 Environment
+进入
+text_decoder
+路径后，程序会调用
+_render_jinja_chat_template
+函数来渲染模板。这个函数首先通过
+_get_jinja_env()
+获取模板引擎环境：
+def _get_jinja_env():
+    try:
+        import jinja2
+    except ModuleNotFoundError as e:
+        raise ValueError(...) from e
+
+    # 漏洞点：直接使用了原生的 jinja2.Environment
+    return jinja2.Environment(
+        loader=jinja2.BaseLoader(),
+        autoescape=False,
+        undefined=jinja2.Undefined,
+    )
+这是整个漏洞的根因所在。在处理外部不可信的模板内容时，安全的做法是使用
+jinja2.sandbox.ImmutableSandboxedEnvironment
+，它会拦截对敏感属性（如
+__globals__
+、
+__subclasses__
+）的访问。而 SGLang 在此处使用了标准的
+jinja2.Environment
+，相当于赋予了模板执行任意 Python 代码的权限 [2]。
+3. 上下文传递：并不影响 Payload 执行
+获取环境后，程序开始渲染模板：
+def _render_jinja_chat_template(
+    chat_template: str,
+    *,
+    query: RerankContent,
+    document: RerankContent,
+    instruct: Optional[str],
+) -&gt; str:
+    env = _get_jinja_env()
+    template = env.from_string(chat_template)
+
+    query_text = query if isinstance(query, str) else _extract_text_from_content(query)
+    doc_text = document if isinstance(document, str) else _extract_text_from_content(document)
+
+    render_kwargs = {
+        &#34;messages&#34;: [
+            {&#34;role&#34;: &#34;user&#34;, &#34;content&#34;: query_text},
+            {&#34;role&#34;: &#34;user&#34;, &#34;content&#34;: doc_text},
+        ]
+    }
+    return template.render(**render_kwargs)
+虽然
+render_kwargs
+中只传入了
+messages
+字典，但这并不能限制 Jinja2 SSTI 的威力。因为在无沙箱环境中，攻击者根本不需要依赖传入的变量，直接利用 Jinja2 内置的全局函数即可完成逃逸。
+Jinja2 SSTI：利用 lipsum 逃逸沙箱
+在原生的 Jinja2 环境中，有一些函数被默认注入到了全局命名
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

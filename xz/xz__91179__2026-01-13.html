@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>从 VCTF2025 ez_train 学习 torch.load 反序列化绕过 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>从 VCTF2025 ez_train 学习 torch.load 反序列化绕过</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：从 VCTF2025 ez_train学习torch.load反序列化绕过</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-13
+ · 作者：1174735059082055 · <a href="https://xz.aliyun.com/news/91179" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">- 攻击事件背景：本文是 VCTF2025 竞赛 ez_train 题目的赛后复盘。攻击目标为 text-generation-webui（本地大模型微调训练 Web 应用），核心考察对 AI 模型加载链路的代码审计能力，以及 PyTorch torch.load 在 weights_only=True 安全限制下的反序列化绕过技术。该利用思路源自 Black Hat USA 2025 议题《Safe Harbor or Hostile Waters》，属于 AI 模型供应链安全（恶意模型文件）这一典型 AI 系统攻击面，攻击载体为 LoRA 权重文件与 TorchScript 模型。
+
+- 时间线：Black Hat USA 2025 公布 torch.load weights_only 绕过研究 → VCTF2025 以该技术出题（ez_train）→ 作者赛后复盘分析 → 文章发布于 2026-01-13。
+
+- 攻击原理：
+1. torch.load 在 weights_only=True 时走 _legacy_load → pickle_module.load → Unpickler.load() 路径，对全局变量/函数实施白名单校验，常规 pickle payload（如 __reduce__ 触发 os.system）无法通过；
+2. 但 torch.load 内部还会调用 torch.jit.load 加载 TorchScript 模型，且该路径不受 weights_only 参数约束；
+3. TorchScript 中存在 aten::save 运算符可实现任意文件写；
+4. 构造含恶意 items() 方法的 torch.jit.script 模块（方法内调用 torch.save 写文件）并保存为 evil.bin，当加载后的模型对象 items() 方法被调用时即触发任意文件写。
+
+- 攻击详情：
+1. 环境搭建：按题目 requirements.txt（torch 2.5.1）搭建 Windows 调试环境并运行 server.py；
+2. 代码审计：定位 training.py 中对 adapter_model.bin 的 torch.load 调用（加载 LoRA 权重并注入 lora_model）；
+3. 路径控制：溯源发现 lora_file_path 由固定目录 user_data/loras 与训练时可控的 lora_name 参数拼接而成；
+4. 文件投放：应用支持从 HuggingFace 远程下载模型且下载目录恰为 user_data/loras，攻击者可构造含恶意 adapter_model.bin 的远程模型仓库（paulinsider/llamafactory-hack）诱导下载，再通过 lora_name 使 torch.load 加载恶意文件；
+5. 绕过触发：将恶意 TorchScript 模型放入该目录，训练流程中 set_peft_model_state_dict → _insert_adapter_name_into_state_dict 最终调用模型 items() 方法，成功实现任意文件写；
+6. RCE 落地：结合题目 docker 配置，通过写定时任务（cron）最终实现远程代码执行。
+
+- 攻击特征：
+1. 针对 AI 模型训练/微调基础设施的供应链攻击，以 HuggingFace 远程模型仓库投毒为入口；
+2. 攻击载荷为 AI 模型文件（LoRA adapter / TorchScript 模型），利用 AI 框架（PyTorch）模型加载机制的安全缺陷；
+3. weights_only=True 这一官方安全缓解措施被 torch.jit.load 旁路绕过，白名单机制形同虚设；
+4. 完整攻击链融合路径参数控制、远程模型下载、反序列化绕过、aten::save 任意文件写、定时任务持久化 RCE 等多阶段技术；
+5. 属 CTF 场景下的技术复现与教学分析，但所揭示的恶意模型文件风险对真实 AI 训练平台（如各类 LLM 微调框架）具有直接威胁映射价值。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T00:39:48</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>从 VCTF2025 ez_train学习torch.load反序列化绕过</p>
+    <div class="analysis" style="white-space:pre-wrap;">从 VCTF2025 ez_train学习torch.load反序列化绕过
+前言
+感觉挺有意思的一道题，赛后看了一下，这个题目主要考察了代码审计和 torch.load 在 weights_only=True 条件下的利用。
+题目环境搭建
+下载题目附件并解压，
+题目直接给了 docker 环境，但是是 linux 环境的，为了方便待会调试这里按照题目版本去官网上下载一个 windows 版本的，
+然后按照题目给的 requirements.txt 中的依赖进行下载，下载好后运行 server.py 启动，启动后如下，
+这里还注意到题目在
+text-generation-webui-3.13\user_data\training\datasets
+目录中放了一些文件，一起复制过来。
+题目分析
+查看题目描述：
+结合题目名称我们应该主要看 train 模块了，全局搜索发现就只有个 trianing.py 文件
+然后像这类微调训练大模型的本地 web 应用比较耳熟能详的就是
+torch.load
+引起的反序列化漏洞了，而这个 training 中就恰好存在这个方法的调用，不难看出这里应该就是出题人的考点了，
+这段代码大概意思是从 adapter_model.bin 加载 LoRA 的权重参数（只包含 LoRA，不包含基础模型），接着将加载的 LoRA 权重注入到当前的 lora_model 中，如果这个文件内容我们可以控制这里是不是就能进行反序列化了呢？
+我们先看这个
+{lora_file_path}
+能不能控制，简单溯源一下，
+发现
+{lora_file_path}
+是由
+{Path(shared.args.lora_dir)}
+和
+{lora_file_path}
+拼接而成的，
+{lora_file_path}
+是
+lora_name
+的值，而这个
+lora_name
+的值其实就是我们训练时传入的参数，
+至于
+{Path(shared.args.lora_dir)}
+的值我们调试发现为 user_data/loras 目录，是个固定值，
+那么现在知道
+{lora_file_path}
+就一小部分能控制，感觉没什么用啊，而且还需要我们能把文件
+adapter_model.bin
+文件上传到这个目录下。
+后面找了一圈没找到哪里可以上传，但是发现这个应用可以从 huggingface 远程下载 model，而且下载目录就在我们的 user_data/loras 下面吗。简单测试一下，这里填入“paulinsider/llamafactory-hack”，然后点击下载，
+确实成功把文件下载到了我们要的目录。
+那么这样思路就清晰了，我们就可以在远程 model 中放入恶意的
+adapter_model.bin
+文件，然后下载到本地，通过控制训练时的
+lora_name
+参数使得最后
+torch.load
+加载的文件是我们的恶意文件，
+这里简单尝试一下，假设刚刚下载的 paulinsider_llamafactory-hack 目录下存在恶意
+adapter_model.bin
+文件，我们填写训练 lora_name 为 paulinsider_llamafactory-hack
+点击训练后，看到成功使得
+torch.load
+的文件是我们能控制的文件了，
+但是这里还是没法进行反序列化，因为这里得 lora_name 设置了weights_only 参数为 True。
+torch.load 反序列化绕过
+查看题目的requirements.txt 文件发现给的 torch 版本为 2.5.1，网上简单搜了下不难发现其实还是存在绕过方法的，
+参考
+https://i.blackhat.com/BH-USA-25/Presentations/US-25-Jian-Lishuo-Safe-Harbor-or-Hostile-Waters.pdf
+，我们先看看这个 weights_only 的工作原理
+生成个恶意的 pickle 反序列化文件
+import pickle  
+import os  
+class evil():  
+    def __reduce__(self):  
+        return (os.system,(&#34;calc&#34;,))  
+with open(&#34;value.bin&#34;,&#34;wb&#34;) as f:  
+    pickle.dump(evil(),f)
+torch.load demo
+import torch  
+vhead_file=&#34;value.bin&#34;  
+torch.load(vhead_file, map_location=&#34;cpu&#34;, weights_only=True)
+进入 torch.load 中看到当 weights_only 为 true 时会调用到
+_legacy_load
+方法，
+然后一直到
+pickle_module.load
+方法，
+和正常的
+pickle.load()
+不一样，这里会调用到
+Unpickler.load()
+方法，这里面会依次读取字节，然后对每个字节进行判断，对全局变量和函数都有白名单进行限制
+只能用白名单中提供的，
+这个白名单是绕不过了，其中也没什么有用的，根据参考文章知道在 torch.load 中其实还调用了
+torch.jit.load
+方法，而且不受weights_only 参数影响，这个方法可以加载一个已经用 TorchScript 保存好的模型，用于直接推理（不需要原始 Python 代码）
+所以现在关键是看怎么生成个恶意的 TorchScript 模型，这里面涉及到了 TorchScript 运算符的概念，根据参考文章知道作者是发现了
+torch.save
+最后可以调用到 aten::save 运算符实现写文件操作，所以最后生成恶意的 TorchScript 模型代码如下
+import torch  
+  
+class SimpleModule(torch.nn.Module):  
+    def __init__(self):  
+        super(SimpleModule, self).__init__()  
+        self.linear = torch.nn.Linear(10, 5)  
+    def items(self):  
+        torch.save(&#34;\ntest\n&#34;, &#34;E:/tmp/1.txt&#34;)  
+        return torch.zeros(0)  
+  
+    def forward(self):  
+        self.items()  
+        return torch.zeros(0)  
+  
+module=SimpleModule()  
+sc=torch.jit.script(module)  
+sc.save(&#34;evil.bin&#34;)  
+  
+newModule=torch.load(&#34;evil.bin&#34;,weights_only=True)  
+newModule.items()
+这里注意到在 torch.loa
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

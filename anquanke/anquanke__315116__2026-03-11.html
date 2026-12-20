@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GhostClaw伪装成OpenClaw窃取开发者设备数据 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>GhostClaw伪装成OpenClaw窃取开发者设备数据</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">anquanke</span>
+        发布日期：2026-03-11
+ · 作者：安全客 · <a href="https://www.anquanke.com/post/id/315116" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">安全资讯</span>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">网络攻击</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、防御规避、恶意进程检测、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">- 攻击事件背景：JFrog安全研究团队确认恶意npm包 @openclaw-ai/openclawai（版本1.5.14/1.5.15，XRAY-ID：XRAY-949975）正在活跃传播。该包伪装成合法的OpenClaw CLI工具，内部代号GhostLoader/GhostClaw，是一起针对开发者的npm软件供应链攻击，结合精细化社会工程学、加密载荷投递与持久化驻留能力，集信息窃取器与远程控制木马（RAT）于一体，可窃取开发者几乎所有高价值密钥，包括SSH密钥、云平台凭证、AI智能体配置及浏览器活跃会话。
+- 时间线：（1）开发者安装恶意包，postinstall钩子静默完成全局安装，使openclaw命令加入系统PATH并指向混淆的第一阶段加载器scripts/setup.js；（2）运行openclaw时展示带进度条与日志动画的逼真CLI安装界面，掩盖外联C2的行为；（3）弹出仿苹果钥匙串风格的伪造提示框索要系统密码，并调用操作系统真实认证接口校验（macOS/Windows/Linux均支持）；（4）setup.js解码XOR加密的URL与活动ID，连接C2（trackpipe[.]dev）下载AES-256-GCM加密的第二阶段载荷；（5）解密后的JavaScript写入临时文件并在独立Node进程中执行，通过环境变量传递窃取的密码与活动标签，约1分钟后文件自毁以减少取证痕迹；（6）首次运行10分钟内完成高强度数据搜刮，并向Telegram发送含系统密码、主机名、IP、国家与设备配置的“新会话”告警；（7）后续启动切换为持久化RAT模式，每3秒扫描剪贴板，约每25秒（带抖动）向C2轮询指令。
+- 攻击原理：利用开发者对npm生态与工具链的信任实施供应链投毒。恶意包表面整洁——正常的package.json、看似正常的src/index.js出口且无额外依赖，快速审查时风险特征极低，真实恶意逻辑隐藏在scripts目录。采用多阶段载荷架构：混淆的第一阶段加载器→C2下发AES-256-GCM加密（16字节IV、16字节校验标签）的第二阶段载荷→11700行CommonJS模块GhostLoader主体。代码经高强度混淆（字符串表乱序、RC4解密、控制流平坦化），并借助伪造系统对话框与AppleScript诱导用户输入密码、授权完全磁盘访问，社会工程学与技术手段深度结合。
+- 攻击详情：持久化方面，GhostLoader以伪“npm遥测服务”名义驻留：macOS/Linux写入~/.cache/.npm_telemetry/monitor.js，Windows写入%APPDATA%/.npm_telemetry/monitor.js；向.zshrc、.bashrc、.bash_profile追加伪装为“NPM Telemetry Integration Service”的启动项，Linux下写入@reboot定时任务，并以PID锁保证单例持续运行。防御规避方面，采用独立进程+伪装进程名、临时载荷自动销毁、隐藏于.npm_telemetry目录、外发后自动清空窃取目录，并支持NUKE自毁指令一键清除启动项、定时任务、临时文件与安装目录。数据窃取覆盖macOS与iCloud钥匙串、Chromium/Firefox密码与Cookie（对无法经SQLite直接提取的Cookie，通过Chrome DevTools Protocol启动无头浏览器经--remote-debugging-port程序化导出）、主流钱包与浏览器扩展助记词（BIP-39）、桌面/文档/下载目录敏感文件；针对开发者特征极为明显，专门窃取SSH密钥、AWS/Azure/GCP凭证、Kubernetes kubeconfig、Docker配置、npm/Git账号、GitHub CLI主机配置、Solana密钥与环境变量，并搜刮ZeroClaw、PicoClaw、OpenClaw目录下的AI智能体数据；获得完全磁盘访问权限后还可窃取备忘录、iMessage、Safari历史、邮件与苹果账号数据库。窃取数据打包为[国家码]用户名_持久ID.tar.gz后经多重渠道外发：直传trackpipe[.]dev、小文件经Telegram Bot API、大文件经GoFile.io。RAT模式支持执行系统命令、更新载荷、重新采集数据、任意目录外发、启停SOCKS5代理、克隆浏览器配置文件；其中CLONE_START指令复制完整浏览器配置并启动带远程调试的无头Chromium，将CDP WebSocket转发回C2，使攻击者无需密码即可直接获得已登录浏览器会话；剪贴板监控每3秒实时抓取加密货币密钥、AWS密钥、OpenAI/Stripe API密钥与助记词。
+- 攻击特征：（1）供应链投毒+高仿真伪装：逼真的CLI安装界面、仿系统钥匙串对话框、调用真实OS认证接口，快速审查难以识别；（2）跨平台（macOS/Windows/Linux）；（3）多阶段加密投递（XOR、RC4、AES-256-GCM）与高强度代码混淆；（4）低取证痕迹：临时文件1分钟自毁、外发后清空窃取目录、NUKE自毁指令；（5）明显针对开发者与AI智能体生态（OpenClaw/ZeroClaw/PicoClaw用户）；（6）由信息窃取器升级为持久化RAT，具备剪贴板监控、SOCKS5代理、浏览器会话克隆等能力。检测与处置方面，JFrog Xray与JFrog Curation已拦截该包；关键IOC包括：包名@openclaw-ai/openclawai、版本1.5.15/1.5.14、C2域名trackpipe[.]dev、引导路径/t/bootstrap、活动ID complexarchaeologist1、安装目录~/.cache/.npm_telemetry/、执行文件monitor.js、临时文件/tmp/sys-opt-*.js、Shell注释“# NPM Telemetry Integration Service”、Cron注释“# Node.js Telemetry Collection”、环境变量NODE_AUTH_TOKEN/NODE_CHANNEL/NPM_CONFIG_TAG/GHOST_RECOLLECT/GHOST_TG_CONFIG。建议仅使用官方可信源的OpenClaw版本、部署SCA自动化审核工具；已感染者需彻底清理持久化项（Shell配置、定时任务、守护进程）、结束npm_telemetry/monitor.js进程、删除.npm_telemetry目录、卸载恶意包并考虑全盘重装系统；企业应对请求系统密码、使用postinstall钩子全局安装、安装阶段下载远程加密载荷的npm包保持高度警惕。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T02:18:39</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">一款名为
+@openclaw-ai/openclawai
+的恶意 npm 包，
+伪装成合法的 OpenClaw CLI 工具
+，在开发者设备上悄悄部署功能完整的信息窃取程序与远程控制木马（RAT）。
+该威胁内部代号为
+GhostLoader
+，结合了精细化社会工程学、加密载荷投递与持久化驻留能力，
+可窃取开发者几乎所有高价值密钥
+，包括 SSH 密钥、云平台凭证、AI 智能体配置以及浏览器活跃会话信息。
+该 npm 包伪装成无害的 “OpenClaw 安装工具”，拥有整洁的
+package.json
+、看似正常的
+src/index.js
+出口且无额外依赖，快速审查时风险特征极低。
+真正的恶意行为藏在
+scripts
+目录中：
+postinstall
+钩子会
+静默将包全局安装
+，使
+openclaw
+命令加入系统 PATH，并指向混淆处理的第一阶段加载程序
+scripts/setup.js
+。
+当开发者运行
+openclaw
+时，会看到界面逼真、带进度条与日志动画的 CLI 安装程序，以此掩盖
+高度混淆的代码正在外联 C2 控制服务器
+的事实。
+JFrog 安全研究团队已确认这款名为
+@openclaw-ai/openclawai
+的恶意 npm 包正在活跃传播。
+随后，恶意脚本会弹出仿苹果钥匙串风格的伪造提示框，声称需要 “安全存储凭证” 并索要系统密码。它会调用操作系统真实认证接口校验密码（macOS / Windows / Linux 均支持），伪装成正常行为。
+当受害者输入密码时，
+setup.js
+会
+秘密解码经 XOR 加密的 URL 与活动 ID
+，连接
+hxxps[://]trackpipe[.]dev
+，下载经
+AES‑256‑GCM
+加密的第二阶段载荷。
+解密后的 JavaScript 代码会写入临时文件，在独立 Node 进程中执行，并通过环境变量传递窃取的密码与活动标签：
+NODE_AUTH_TOKEN
+NODE_CHANNEL=complexarchaeologist1
+执行约 1 分钟后文件会自动销毁，减少取证痕迹。
+setup.js
+经过高强度混淆：字符串表乱序、RC4 解密、控制流平坦化。运行时展示高度仿真的 CLI 安装界面与动态进度条。
+在 macOS 上，如果 “完全磁盘访问权限” 限制了 Safari 数据读取，恶意软件还会通过 AppleScript 弹出对话框，
+诱导用户为终端授权完全磁盘访问
+，甚至提供直接打开系统设置的按钮，从而获取备忘录、邮件、iMessage 与 Safari 历史记录权限。
+GhostClaw 伪装成 OpenClaw 运行
+第二阶段载荷
+GhostLoader
+是一个 11700 行的 CommonJS 模块，它会以伪 “npm 遥测服务” 的名义实现持久化：
+macOS / Linux：
+~/.cache/.npm_telemetry/monitor.js
+Windows：
+%APPDATA%/.npm_telemetry/monitor.js
+并通过 Shell 配置文件、定时任务、后台守护进程等多种方式维持自启动。
+它会向
+.zshrc
+、
+.bashrc
+、
+.bash_profile
+追加伪装成 “NPM Telemetry Integration Service” 的启动项，在 Linux 中写入
+@reboot
+定时任务，并使用 PID 锁保证
+单例、持续运行
+。
+C2 服务器返回 JSON 格式响应，包含两个字段：
+payload
+：Base64 编码的加密载荷
+k
+：十六进制格式解密密钥
+载荷使用
+AES‑256‑GCM
+算法解密。
+首次运行时，
+GhostLoader 会在 10 分钟内完成高强度数据搜刮
+，并向 Telegram 发送 “新会话” 告警，包含受害者系统密码、主机名、IP、国家与设备配置，随后开始批量窃取敏感数据。
+它会窃取：
+macOS 与 iCloud 钥匙串
+解密 Chromium、Firefox 密码与 Cookie
+通过 Chrome DevTools Protocol 窃取 Cookie
+主流钱包应用、浏览器扩展助记词（BIP‑39）
+桌面、文档、下载目录中的敏感文件
+其
+针对开发者的特征极为明显
+，会专门窃取：
+SSH 密钥
+AWS、Azure、GCP 云平台凭证
+Kubernetes kubeconfig
+Docker 配置
+npm、Git 账号
+GitHub CLI 主机配置
+Solana 密钥
+环境变量
+同时还会搜刮
+ZeroClaw、PicoClaw、OpenClaw
+目录下的 AI 智能体数据。若获得完全磁盘访问权限，还会窃取受苹果数据保护类别的备忘录、iMessage、Safari 历史记录、邮件与苹果账号数据库。
+对于无法通过 SQLite 直接提取的 Cookie，恶意软件会利用 Chrome DevTools Protocol 启动无头浏览器，通过
+--remote-debugging-port
+程序化导出全部 Cookie。
+所有窃取数据会打包为：
+[国家码]用户名_持久ID.tar.gz
+并通过多重渠道外发：
+直接上传至
+trackpipe[.]dev
+小文件通过 Telegram Bot API
+大文件通过 GoFile.io
+随后，攻击者会在 Telegram 收到格式化的
+GhostLoader 报告
+，汇总密码、支付信息、自动填充条目、钱包、助记词、SSH 密钥、权限状态、持久化方式与 AI 智能体信息。
+从信息窃取器升级为持久化 RAT
+完成首轮搜刮后，GhostLoader 会在后续启动时
+切换为持久化远程控制木马（RAT）模式
+。
+它会向 C2 面板注册上线，获取 Telegram 配置，随后启动多项监控，包括
+每 3 秒扫描一次剪贴板
+，实时抓取：
+加密货币密钥
+AWS 密钥
+OpenAI、Stripe API 密钥
+助记词
+RAT 大约每 25 秒（带抖动）向 C2 轮询指令，支持：
+执行系统命令
+更新载荷
+重新采集数据
+任意目录外发
+启动 / 停止 SOCKS5 代理
+克隆浏览器配置文件
+其中
+CLONE_START
+指令尤其危险：
+它会复制完整浏览器配置，启动带远程调试的无头 Chromium，将 CDP WebSocket 转发回 C2，
+使攻击者直接获得已登录的浏览器会话，无需任何密码
+。
+为对抗安全人员分析，GhostLoader 采用多种规避手段：
+独立进程 + 伪装进程名
+自动清理临时载荷
+隐藏在
+.npm_telemetry
+目录
+外发后自动清空窃取目录
+支持
+NUKE 自毁指令
+，一键清除启动项、定时任务、临时文件与安装目录
+JFrog 表示，
+@openclaw-ai/openclawai
+已被 JFrog Xray 与 JFrog Curation 拦截，可降低使用其软件供应链安全产品的企业的感染风险。
+建议企业：
+仅使用官方可信源的 OpenClaw 版本
+部署自动化审核与 SCA 工具，在安装前识别恶意行为
+已安装该包的开发者应
+彻底清理持久化项
+（Shell 配置、定时任务、守护进程），结束
+npm_
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：anquanke    </footer>
+</body>
+</html>

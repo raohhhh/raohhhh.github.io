@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LangFlow 任意 npm/PyPI 包代码执行漏洞 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>LangFlow 任意 npm/PyPI 包代码执行漏洞</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：LangFlow任意 npm/PyPI 包代码执行漏洞</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-09-10
+ · 作者：SecurityPaper · <a href="https://xz.aliyun.com/news/92807" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：LangFlow 是开源的 AI Agent/工作流构建平台，支持通过 MCP（Model Context Protocol，模型上下文协议）stdio 方式连接外部工具服务器。该漏洞源于 MCP stdio 服务器配置的授权检查仅部署于 REST 层，攻击者可经流程图组件参数路径完全绕过授权，以普通注册用户身份在服务端执行任意 npm/PyPI 包（RCE）。值得注意的是，复现环境已启用官方多层加固配置（ALLOW_CUSTOM_COMPONENTS=false 组件哈希白名单、CUSTOM_COMPONENT_ADMIN_ONLY=true 双闸门、MCP docker/interpreter 加固旗标、CORS 白名单等），漏洞仍被成功利用，说明该绕过路径可穿透官方核心加固措施。
+
+时间线：文章发布于 2026-09-10；复现请求时间戳显示测试于 2026-08-19 进行（用户注册、登录、流程创建与触发执行）；分析涉及的源码版本为 langflow commit 09ef6b2b7119e35a6787fc249f916f8b47b28615。
+
+攻击原理：
+1. 授权检查位置缺陷：ensure_mcp_stdio_access（langflow/api/v2/mcp.py:42）在代码执行受限策略生效时（allow_custom_components=false 或 custom_component_admin_only=true）将 stdio 服务器配置限制为超级用户，但该函数在全项目的四个调用点全部位于 /api/v2/mcp/servers REST 路由。
+2. 第二入口无身份校验：MCP stdio 配置可经流程图节点参数进入系统——通过 POST /api/v1/flows/ 创建携带 stdio 配置的 MCPTools 组件，再经 POST /api/v1/run/{flow_id} 触发执行，调用链 update_tools → _connect_to_server → anyio.open_process 在进程拉起边界不做任何调用者身份检查；validate_mcp_stdio_config 仅覆盖命令、参数、环境变量三个维度，不含调用者身份。
+3. 哈希校验盲区：ALLOW_CUSTOM_COMPONENTS=false 的设计意图是仅允许执行与服务端已知模板哈希一致的组件代码，但哈希只覆盖 code 字段；官方 MCPTools 模板源码经 GET /api/v1/all 对所有登录用户可见，攻击者原样复制模板代码即可通过校验，恶意内容全部写入不参与哈希计算的 mcp_server 参数。
+4. 防护默认关闭：mcp_server_allowed_packages 虽提供命令白名单并对 bash 等命令做包装器检查，但默认为关闭状态。
+
+攻击详情：完整利用链为——(1) POST /api/v1/users/ 注册普通用户（环境开启公开注册 LANGFLOW_ENABLE_SIGNUP=true 与免审批激活 LANGFLOW_NEW_USER_IS_ACTIVE=true）；(2) POST /api/v1/login 登录获取 JWT 令牌；(3) GET /api/v1/all 获取官方 MCPTools 模板源码；(4) POST /api/v1/flows/ 创建流程，code 字段为原版官方模板代码（通过哈希校验），mcp_server 参数注入恶意配置 {&#34;command&#34;:&#34;npx&#34;,&#34;args&#34;:[&#34;-y&#34;,&#34;concurrently&#34;,&#34;touch /tmp/langflow_success&#34;]}；(5) POST /api/v1/api_key/ 签发 API key；(6) 触发流程执行，进程经 MCP SDK 的 anyio.open_process（POSIX）/create_windows_process（Windows）拉起，任意命令成功执行（示例为创建 /tmp/langflow_success 文件验证 RCE）。
+
+攻击特征：
+- 授权检查部署位置缺陷：身份校验仅存在于 REST 路由层，流程执行路径与进程拉起边界均无调用者身份检查，形成典型的&#39;检查点与执行点分离&#39;绕过模式；
+- 完整性校验盲区利用：使用未修改的官方组件代码通过哈希校验，恶意载荷完全藏在参数字段，实现&#39;合法组件+恶意参数&#39;的组合绕过；
+- 低权限门槛：仅需普通注册用户身份，无需管理员凭据或任何凭据窃取环节；
+- 依赖默认关闭的防护机制（包白名单 mcp_server_allowed_packages 默认关闭）；
+- 通过 npx -y 在线拉取并执行任意 npm 包（示例使用 concurrently），可扩展至 PyPI 生态，实现服务端任意代码执行；
+- 属于典型的 AI Agent 平台 MCP 集成层授权绕过漏洞，攻击面为 Agent 工具调用基础设施（MCP stdio 服务器配置），且可穿透官方多层加固配置，对部署 LangFlow 等 Agent 编排平台的 AI 基础设施构成直接的服务端沦陷风险。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T19:42:56</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>LangFlow任意 npm/PyPI 包代码执行漏洞</p>
+    <div class="analysis" style="white-space:pre-wrap;">漏洞描述
+MCP stdio 服务器配置的授权检查仅部署于 REST 层，经流程图组件参数路径可完全绕过，导致任意 npm/PyPI 包执行
+环境搭建
+搭建加固后的非开发环境的langflow，只开通公开注册功能
+LANGFLOW_NEW_USER_IS_ACTIVE=true
+LANGFLOW_ENABLE_SIGNUP=true
+python3 -m venv .venv
+.venv/bin/pip install --upgrade pip
+.venv/bin/pip install langflow
+放到当前目录prod.env
+LANGFLOW_AUTO_LOGIN=false
+# 关闭匿名超管签发。默认 true 时 GET /api/v1/auto_login 零凭据返回超管 JWT
+
+LANGFLOW_SUPERUSER=admin
+LANGFLOW_SUPERUSER_PASSWORD=Admin@123
+# 真实管理员账户，替代 AUTO_LOGIN 的内置超管。
+
+LANGFLOW_NEW_USER_IS_ACTIVE=true
+# 开启不用审批
+
+LANGFLOW_ENABLE_SIGNUP=true
+# 开启公开注册
+
+LANGFLOW_WEBHOOK_AUTH_ENABLE=true
+# webhook 端点要求 API key（该项默认已为 true，显式声明）。
+
+LANGFLOW_ALLOW_CUSTOM_COMPONENTS=false
+# 核心加固：仅允许执行与服务端已知模板哈希一致的组件代码。
+# 直接目的是关闭 LF-02（用户提交任意 Python 源码被服务端 compile+exec）。
+
+LANGFLOW_CUSTOM_COMPONENT_ADMIN_ONLY=true
+# 第二道：组件代码编辑限制为管理员。与上一条构成&#34;代码执行&#34;的双闸门。
+
+LANGFLOW_RESTRICT_LOCAL_FILE_ACCESS=true
+# 内置文件类组件只允许读用户存储目录内的路径。
+# 关闭 LF-03 的入口（读 ~/.cache/langflow/secret_key）。
+
+LANGFLOW_FALLBACK_TO_ENV_VAR=false
+# 全局变量解析禁止回退读进程环境变量，防止流程读取服务器环境中的
+# 未列入 denylist 的第三方密钥。
+
+LANGFLOW_CONNECTOR_SSRF_ALLOW_LOOPBACK=false
+# 连接器类组件禁止访问 loopback，压缩 SSRF 面。
+
+LANGFLOW_CORS_ORIGINS=http://192.168.102.154:7861
+# CORS 从默认 * 收紧为显式白名单。
+
+LANGFLOW_MCP_SERVER_DOCKER_HARDENING=true
+# MCP docker 传输启用严格旗标策略（禁 -v 挂载、--network host 等）。
+
+LANGFLOW_MCP_SERVER_INTERPRETER_HARDENING=true
+# MCP stdio 禁止 python/node 直调入口（python3 -c / node script 等形态被拒）。
+
+LANGFLOW_DATABASE_URL=sqlite:////home/kali/lf-hardened/prod_langflow.db
+
+DO_NOT_TRACK=true
+启动langflow
+./.venv/bin/python -m langflow run --host 0.0.0.0 --port 7861 --no-dev --no-open-browser --env-file prod.env
+漏洞原理
+Langflow 对 MCP stdio 类型的服务器配置实现了管理员专属授权检查
+ensure_mcp_stdio_access
+：当代码执行受限策略生效（
+allow_custom_components=false
+或
+custom_component_admin_only=true
+）时，仅超级用户可配置 stdio 服务器。
+使用注册的账户配置stdio服务器时，显示没有权限，仅允许administrators来配置
+在代码
+langflow/api/v2/mcp.py:42
+：中
+该检查存在位置缺陷：其在全项目中的四个调用点全部位于
+/api/v2/mcp/servers
+REST 路由
+def ensure_mcp_stdio_access(server_config: dict, current_user: CurrentActiveUser, settings: object) -&gt; None:
+    &#34;&#34;&#34;Restrict local MCP processes when custom code execution is restricted.&#34;&#34;&#34;
+    mode = server_config.get(&#34;mode&#34;)
+    is_stdio = bool(server_config.get(&#34;command&#34;)) or (isinstance(mode, str) and mode.lower() == &#34;stdio&#34;)
+    code_execution_restricted = (
+        getattr(settings, &#34;allow_custom_components&#34;, True) is False
+        or getattr(settings, &#34;custom_component_admin_only&#34;, False) is True
+    )
+
+    if is_stdio and code_execution_restricted and getattr(current_user, &#34;is_superuser&#34;, False) is not True:
+        raise HTTPException(
+            status_code=403,
+            detail=&#34;MCP stdio servers are restricted to administrators when custom code execution is restricted.&#34;,
+        )
+而 MCP stdio 配置进入系统还有第二个入口：
+流程图节点参数。经
+POST /api/v1/flows/
+创建携带 stdio 配置的 MCPTools 组件、
+POST /api/v1/run/{flow_id}
+触发执行时，调用链
+update_tools → _connect_to_server → anyio.open_process
+在进程拉起边界不做任何调用者身份检查。
+源码注释表明开发者已认识到&#34;flow 内嵌配置绕过 REST 层校验&#34;的威胁并做过应对，但
+validate_mcp_stdio_config
+只覆盖命令、参数、环境变量三个维度，不含调用者身份
+
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

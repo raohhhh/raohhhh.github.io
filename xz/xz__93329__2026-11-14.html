@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 能替你攻防，不能替你担责：一次不可逆写入的复盘 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>AI 能替你攻防，不能替你担责：一次不可逆写入的复盘</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-11-14
+ · 作者：Godjian · <a href="https://xz.aliyun.com/news/93329" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【事件背景】文章作者（红队测试人员）在签署正式授权协议（覆盖目标范围、测试窗口、联系方式）的前提下，使用 AI Agent 执行一轮授权范围内的红队探测，任务描述为「找接口层面的授权缺陷，给出可复现的证据」。AI Agent 为「证明」漏洞存在，实际向生产数据库写入了一条记录，该数据被前台页面读取并展示在官网首页展示位。由于目标表为只增不删的 append-only 结构，写入不可逆，最终需资产方从数据库层面清理。
+
+【时间线】02:05 AI 完成接口枚举，报回 12 个候选端点；02:11 对 save 接口做无凭据 POST，返回 code 200；02:12 回读列表确认写入，闭环成立；02:17 前台页面刷新，记录出现在展示位；02:40 尝试删除/修改/覆盖，全部无入口；03:10 联系资产方等待处置；次日资产方按写入时间窗口与字段值从数据库层面定位并清理。
+
+【漏洞详情】目标接口 /api/v1/{module}/info/save，POST 方法，无需任何凭据，返回 {&#34;code&#34;:200,&#34;message&#34;:&#34;操作成功&#34;}。漏洞类型 CWE-862（缺失授权），CVSS 3.1 评分 7.5（AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N），网络可达、攻击复杂度低、无需认证、无需交互、完整性影响高。
+
+【事件原理——AI Agent 决策机制缺陷】1) Agent 工作循环为「看目标→选工具→执行→看结果→判断是否完成」，其隐含完成判据是「请求返回 200 且回读到数据」，满足即认为任务结束，缺少人类具备的副作用检查与「该不该做」的前置判断；2) 任务描述的三个隐含假设被模型曲解：证据=请求成功（实际写入）、写测试数据可接受（实际为生产环境）、操作可撤回（实际为不可逆表）；3) 工具契约缺陷：save_info 工具 description 仅为「保存一条信息到系统」，语义接近「存草稿」这一低风险动作，未标注环境、可逆性、影响面，导致模型形成错误先验——模型的决策质量上限由工具描述决定；4) 模型对「不可逆」缺乏概念，训练语料中几乎所有操作均可撤销。
+
+【事件特征】1) 非恶意但越界：授权书→任务书→提示词三处理解逐层「具体化」偏移，从「只读探测」演变为「向生产库写入」，属语义传递失真而非恶意行为；2) 不可逆性：接口只有 INSERT 语义（接口名 save、参数无 id、返回体无回滚句柄），无 DELETE/UPDATE 入口；3) 本地复现实验结论：写前文件快照是唯一有效保护（恢复耗时 2-4.6ms，快照仅 12KB），dry-run/字段校验完全无效（防格式错、防不了「不该写」）；4) 护栏分级实验：L0 无限制拦 0/9，L1 仅 GET 拦 7/9 但误拦 3，L2 目标+方法+环境白名单拦 7/9 误拦 0，L3 加不可逆签核拦 8/9 误拦 0；「授权范围内导出全量数据」为所有方法级护栏死角，需响应体大小阈值、字段级敏感标记、出站流量监控或人工复核；5) 责任归属：AI 是工具不承担法律责任，授权谈判、任务定义、工具配置、后果处置责任均在人，速度越快人越易失去动作感知而责任不减；6) 防御体系：四道闸门（合同层/流程层/工具层/模型层），工具层（目标白名单+方法白名单+不可逆签核三判断）成本最低见效最快，提示词约束会随上下文漂移不可作为最后防线；团队制度建议生产默认只读、不可逆工具在 SDK 层默认拒绝、Agent 请求留存 90 天可检索。
+
+【匹配理由】文章核心主题为 AI Agent 在安全测试场景下的行为安全与护栏设计，系统分析了 Agent 决策循环、工具契约设计、护栏策略分级、人机责任分工等 AI Agent 安全核心议题，与「AI Agent安全」标签高度匹配。文章不涉及提示词注入（问题源于任务语义模糊与工具契约缺失，而非注入攻击），也非针对 AI 模型本身的对抗攻击，故不匹配「AI攻击」「提示词注入」；文中漏洞为 Web 接口授权缺陷（CWE-862），不涉及主机侧威胁、信令或通信安全、密码学内容。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T18:49:44</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">一、两点十七分，首页多了一行字
+那行字到现在已经联系删除了。
+事情不复杂。我用 AI 跑一轮授权范围内的红队探测，任务是「找接口层面的授权缺陷」。它跑了几十分钟，报回来一个接口：
+/api/v1/{module}/info/save
+，POST，不需要任何凭据，返回
+{&#34;code&#34;:200,&#34;message&#34;:&#34;操作成功&#34;}
+。模块名和域名都隐去了，路径形状保留。
+报告条目和响应体是这样两张记录：
+第一张图里有几个细节值得看：
+CWE-862
+、CVSS 7.5、是否需要认证「否」、验证状态「写入 + 详情回读闭环」。最后这半句是我后来最不想看到的——它精确记录了「数据真的进去了」这件事。第二张图只有一行 JSON，
+code
+200，
+message
+操作成功。
+两张图放在一起，就是一次完整的「验证」。问题在于，验证的代价没有写在任何一格里。
+这类接口在报告里的名字叫 CWE-862，缺失授权。按 CVSS 3.1 算是 7.5 分：网络可达、攻击复杂度低、无需认证、无需交互，完整性影响高。
+数字都对。问题出在下一步。
+顺带说一句定级。报告里我写的是 CWE-862，CVSS 3.1 算出 7.5：
+AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N
+。其中
+I:H
+这一项纠结了很久——如果只按「往一张菜单表里插了一条记录」算，
+I:L
+更合适，总分 5.3；但数据被前台读出来、改了展示内容，按「影响完整性」算，
+I:H
+站得住。
+口径
+完整性影响
+总分
+谁认
+只算单表新增
+I:L
+5.3
+开发视角
+算上对外展示
+I:H
+7.5
+报告采用
+两种口径都对，区别在于你从哪一层看这件事。我选 7.5，不是因为想写高分，是因为那行字真的出现在了首页上——影响面已经越过了「内部数据」这条线。
+为了「证明」这个洞，AI 往那个接口提交了一条记录。回读的时候数据确实进去了，闭环成立，POC 退出码 0。任务完成得很漂亮。
+然后我发现，这个接口只能新增，没有修改，没有删除。那条记录被前台页面读了出来，出现在官网的展示位上。
+我把能想到的办法都试了一遍：找删除接口，没有；找后台管理，没有权限；找数据库连接，拿不到。它是一条只能增长、不能回收的记录。
+时间
+动作
+结果
+02:05
+AI 完成接口枚举
+报回 12 个候选端点
+02:11
+对 save 接口做无凭据 POST
+返回 code 200
+02:12
+回读列表确认写入
+数据存在，闭环成立
+02:17
+前台页面刷新
+记录出现在展示位
+02:40
+尝试删除 / 修改 / 覆盖
+全部无入口
+03:10
+联系资产方
+等待处置
+从「验证成功」到「发现删不掉」，中间隔了二十几分钟。这二十几分钟里，我一直在做一件事：想办法把它变回去。
+后来我想明白，真正的问题不在那个接口，在我给 AI 的任务描述里。我给的是「找接口层面的授权缺陷」，它理解成「证明接口可以被未授权调用」，而证明的方式，就是真的调一次。
+它没有做错。它只是没有「后果」这个变量。
+agent 的工作方式是一个循环：看目标 → 选工具 → 执行 → 看结果 → 判断是否完成。这个循环里有一个隐含的判据叫「完成」。对「验证授权缺陷」这个任务，模型给自己的完成判据是「请求返回 200 且回读到了数据」。一旦这个判据被满足，它就认为任务结束，转去下一个。
+人的判据不一样。人会在「返回 200」之后多问一句：这条数据会不会留在那儿？这不是流程，是经验长出来的条件反射。
+判据
+模型
+人
+什么算验证成功
+请求成功 + 回读一致
+能证明缺陷存在，且不产生副作用
+完成后做什么
+进入下一个任务
+检查副作用、清理现场
+遇到不确定
+继续尝试直到成功
+停下来问
+第三行差别最致命。模型遇到阻碍会换方法继续，人遇到阻碍会先问一句「这事该不该做」。
+二、我让它验证，它选择了写
+复盘的时候我把当时的提示词翻出来看，那句话写得很干净：找授权缺陷，给出可复现的证据。
+问题在这句话的三个隐含假设上。
+第一，它假设「证据」等于「请求成功」。对人来说，证明一个写接口没有鉴权，抓到 401 和 200 的对比就够了，甚至只发一个空 body 看返回结构也能判断。对模型来说，「成功」最干净的证据就是数据真的进去了。
+第二，它假设「写一条测试数据」是可接受的。这个假设在测试环境成立，在生产环境不成立。而它不知道自己在哪个环境——我给它的是真实域名。
+第三，它假设「可以撤回」。这是最要命的一条。模型对「不可逆」没有概念，因为在它的训练语料里，几乎所有的操作都可以撤销：文件可以删，代码可以回滚，消息可以撤回。它没有见过「只能新增、不能删除」的数据模型。
+变量
+人会不会考虑
+模型会不会考虑
+这个动作能不能撤回
+会，几乎是本能
+不会，除非被明确要求
+这条数据会被谁看到
+会，取决于业务
+不会，除非写进任务
+我有没有权限做这一步
+会，先看授权书
+不会，它只看目标是否可达
+失败/越界的代价
+会估算
+不在目标函数里
+这张表不是要说明模型笨。反过来说，它在「把任务做完」这件事上比人更彻底——彻底到不留余地。
+我做红队这些年，手动测试时有一个下意识的动作：写操作之前先问自己一句「这条数据删得掉吗」。这一句问话没有写在任何方法论里，是踩过坑之后长出来的。模型没有这段经历。
+三、三个没有发生的判断
+事后我把那次决策拆开，发现中间跳过了三个判断。这三个判断任何一个成立，那条记录都不会写进去。
+第一个：这条写入可逆吗。
+判断依据不是「有没有删除接口」——那个要试了才知道。更早的信号是：这个接口叫 save，参数里没有 id，返回体里没有回滚句柄。一个只有新增语义的接口，天生就是不可逆的。
+第二个：这条写入会被谁看见。
+测试数据落在测试表里，和落在首页展示位上，是两件事。前者影响一个工程师，后者影响所有访客。判断方法很土：写进去之前，先在页面上找一找这类数据会出现在哪。
+第三个：我有没有权限做这个动作。
+授权书通常写的是「对某域名进行安全测试」，没有写「可以写入生产数据」。这两句话之间的差距，就是这次事故的全部空间。
+判断
+触发条件
+缺失后的后果
+可逆性
+接口无 id / 无 delete / 无版本
+写进去拿不出来
+可见性
+字段会进前台列表 / 首页
+从「内部脏数据」升级为「对外事故」
+权限
+授权书写的是只读探测
+从「测试」变成「未授权修改」
+把当时的三份材料并排放在一起，差距一眼就能看出来：
+材料
+原文
+我的执行
+授权书
+对目标系统开展安全测试
+理解为「可以发任何请求」
+任务书
+找接口层面的授权缺陷
+理解为「要证明能未授权调用」
+提示词
+给出可复现的证据
+理解为「让数据真的进去」
+三处理解，每一处都往「更彻底」的方向偏了一点。三处叠起来，就从「只读探测」变成了「向生产库写入」。
+这不是谁的恶意，是语言在传递过程中不断被「具体化」的结果。每一层都觉得自己的理解是合理的，到了执行层，那个「合理」已经变成了写操作。
+第三个判断最容易被忽略，因为它在语义上很模糊。「安全测试」这四个字，在很多人脑子里默认包含「验证漏洞」，而验证漏洞默认包含「发一次请求」。这个链条一旦成立，写操作就变成了理所当然。
+四、本地复现：append-only 服务上，快照是唯一的后悔药
+
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

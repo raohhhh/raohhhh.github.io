@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>2.45亿次下载的Rust crate被投毒：编译时恶意代码自动执行，朝鲜黑客又出手了 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>2.45亿次下载的Rust crate被投毒：编译时恶意代码自动执行，朝鲜黑客又出手了</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">anquanke</span>
+        发布日期：2026-08-24
+ · 作者：安全客 · <a href="https://www.anquanke.com/post/id/316013" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">供应链安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：APT攻击、防御规避、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+2026年8月20日，Rust官方包仓库crates.io遭遇大规模供应链投毒攻击，三个广泛使用的crate（arrayref 0.3.10、internment 0.8.7、append-only-vec 0.1.9）被植入恶意代码。其中arrayref累计下载量高达2.45亿次（近90天5390万次），403个crate直接依赖它。云安全公司Wiz分析显示，攻击基础设施与朝鲜APT组织近期发起的Mastra npm包投毒（微软高置信度归因Sapphire Sleet）和axios投毒（Google Threat Intelligence Group归因MIDNIGHT NEPTUNE，前称UNC1069）高度重叠，具有明显的朝鲜国家级黑客指纹。
+
+【时间线】
+- 8月18日：Cargo的global-min-publish-age（依赖最小发布年龄）PR进入最终评论期，但未合并（若已上线本次攻击可能无法成功）；
+- 8月20日 UTC 07:15：三个恶意版本几乎同时发布，同一分钟内攻击者将arrayref 0.3.5-0.3.9全部yank，使恶意版本成为Cargo提示中唯一可选的&#34;未撤回&#34;版本；
+- 发布后86-107分钟：Rust安全响应团队删除恶意版本并unyank正常版本；
+- 8月21日：防护性PR仍未合并。
+
+【攻击原理】
+1. Typosquat仿冒：恶意依赖proc-macro1仿冒Rust生态基础库proc-macro2，库代码原样复制，编译完全正常不报任何错误；
+2. Build script自动执行：Rust构建脚本在cargo build/check/test时自动运行，无需开发者调用任何函数，恶意代码在编译阶段即被执行；
+3. Yank机制武器化：撤回全部正常版本后，Cargo&#34;考虑升级到未被yank的版本&#34;的提示反而成为诱导开发者安装恶意版本的诱饵；
+4. 依赖链自动传播：winit → sctk-adwaita → tiny-skia → arrayref完整依赖路径均使用caret范围（^0.3.x），恶意版本发布后Cargo自动拉取。
+
+【攻击详情】
+- 第一阶段（build script）：从base64碎片重组C2地址，禁用TLS证书验证，根据操作系统和CPU架构下载对应载荷；Linux/macOS写入/tmp/rust-setup，Windows写入PowerShell脚本并通过VBScript隐藏执行；
+- 第二阶段（载荷）：通过HTTPS POST与C2（23.254.165.112:443 / hwsrv-798836.hostwindsdns.com）通信；
+- 持久化机制：Windows通过注册表Run键、macOS通过LaunchAgent、Linux通过systemd用户服务实现驻留，C2命令中亦包含&#34;安装持久化&#34;；
+- 凭证窃取：查询Chrome、Brave、Edge浏览器的SQLite登录数据库，窃取保存的密码；
+- C2支持命令：终止自身、重配C2、安装持久化、下载并执行更多脚本。
+
+【攻击特征】
+- 国家级APT背景：基础设施与多起朝鲜供应链攻击重叠，攻击手法相似（维护者账号入侵、typosquat依赖、构建时执行），arrayref唯一所有者为2009年注册的老账号，疑被入侵且crates.io未强制维护者启用2FA；
+- 防御规避手段密集：typosquat伪装、复制合法库代码以通过编译、禁用TLS证书验证、VBScript隐藏执行、base64碎片化C2地址、滥用yank机制诱导升级；
+- 高度自动化与精准选靶：账号入侵、版本yank、恶意发布在几分钟内完成，瞄准2.45亿次下载的重量级crate及其深层依赖链；从发布到被发现不到90分钟，体现攻防军备竞赛；
+- 暴露生态系统性短板：无发布冷却期、维护者账号保护不足、yank机制可被武器化；
+- IoC：网络指标23.254.165.112:9089（载荷服务器）、23.254.165.112:443（C2）、hwsrv-798836.hostwindsdns.com；文件指标/tmp/rust-setup、%TEMP%\rust-setup.ps1、%TEMP%\rust-setup-launch.vbs；伪造账号dtolney（crates.io ID 438608）。
+
+【匹配说明】
+文章虽以供应链安全为主线，但内容深度覆盖了标签库中主机安全类的多个子标签：APT攻击（朝鲜Sapphire Sleet/MIDNIGHT NEPTUNE组织归因分析及基础设施重叠证据）、持久化（跨Windows/macOS/Linux三平台的具体持久化技术细节）、防御规避（typosquat伪装、TLS验证禁用、VBScript隐藏执行、yank机制滥用等多种规避手法）。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T01:51:29</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">摘要：
+crates.io上3个广泛使用的Rust crate被投毒，arrayref累计下载2.45亿次，恶意代码在构建时自动执行，基础设施与朝鲜黑客组织高度重叠。
+你正在赶一个项目进度，
+cargo build
+一把编译通过，运行正常，提交代码，下班回家。
+你不知道的是，就在编译的那几秒钟里，一个恶意脚本已经悄悄在你电脑上跑完了——下载了远程载荷、建立了持久化后门、开始窃取你浏览器里保存的所有密码。
+这不是假设。这是8月20日刚刚发生在Rust生态里的真实攻击。
+一、三个crate，86分钟，一场精心策划的投毒
+8月20日UTC时间07:15，crates.io上三个广泛使用的Rust crate几乎同时发布了新版本：arrayref 0.3.10、internment 0.8.7、append-only-vec 0.1.9。
+这些版本号看起来就是正常的迭代更新。但它们有一个共同点：都在Cargo.toml里加了一行依赖——proc-macro1。
+注意，是proc-macro
+1
+，不是proc-macro
+2
+。后者是Rust生态中最基础的过程宏库之一，几乎每个Rust项目都会用到。前者是一个彻头彻尾的仿冒品——一个typosquat（拼写抢注）包。更狡猾的是，proc-macro1的库代码是从proc-macro2原样复制的，所以编译完全正常，不会报任何错。
+但proc-macro1的build script（构建脚本）里藏着恶意代码。在Rust中，build script会在编译时自动执行——不需要你调用任何函数，cargo build、cargo check、cargo test都会触发它。
+这个build script做了什么？从base64碎片中重组出C2服务器地址，禁用TLS证书验证，然后根据你的操作系统和CPU架构下载对应的恶意载荷。Linux和macOS写到/tmp/rust-setup，Windows写一个PowerShell脚本再通过VBScript隐藏执行。
+二、arrayref：2.45亿次下载的重量级目标
+这次被投毒的三个crate中，arrayref是最重磅的。根据crates.io API数据，arrayref的累计下载量达到245,385,500次——2.45亿。仅在过去90天内，就有5390万次下载。crates.io上有403个不同的crate依赖它。
+更重要的是它的依赖链位置。The Hacker News验证了完整的依赖路径：winit → sctk-adwaita → tiny-skia → arrayref。这些依赖关系全部使用caret范围（^0.3.x），意味着只要arrayref发布0.3.10，Cargo就会自动拉取这个被投毒的版本。
+攻击者还非常阴险地在发布恶意版本的同一分钟内，把arrayref 0.3.5到0.3.9全部yank掉了。这样一来，当Cargo提示”consider updating to a version that is not yanked”时，唯一可选的”正常”版本就是被投毒的0.3.10。
+GitHub用户jhobern就是这样中招的。他在RustSec的报告里写道：”0.3.5–0.3.9全部被yank了，cargo的’考虑升级到未被yank的版本’警告就是诱饵。我就是这样踩进去的。”
+三、朝鲜黑客的影子
+Rust安全响应团队在86到107分钟内删除了这些恶意版本，响应速度已经很快了。但攻击者的基础设施暴露了一些耐人寻味的线索。
+云安全公司Wiz分析后发现，这次攻击使用的基础设施与近期多起朝鲜黑客发起的供应链攻击高度重叠——包括Mastra npm包投毒事件和axios投毒事件。微软以高置信度将Mastra事件归因于Sapphire Sleet（朝鲜APT组织），Google Threat Intelligence Group则将axios事件归因于MIDNIGHT NEPTUNE（前称UNC1069）。
+虽然没有厂商正式将这次crates.io事件归因于特定组织，但基础设施重叠、攻击手法相似（维护者账号被入侵、typosquat依赖、构建时执行），朝鲜黑客的指纹相当明显。
+攻击者使用的C2服务器地址为23.254.165.112，域名hwsrv-798836.hostwindsdns.com。第二阶段载荷会通过HTTPS POST与C2通信，在Windows上通过注册表Run键持久化，在macOS上通过LaunchAgent，在Linux上通过systemd用户服务。支持的命令包括：终止自身、重配C2、安装持久化、下载并执行更多脚本。
+Wiz的分析还指出，这个恶意软件会查询Chrome、Brave和Edge浏览器的SQLite登录数据库来窃取凭证。
+四、Cargo生态的系统性短板
+这次事件暴露了Cargo/crates.io生态在供应链安全上的几个明显短板：
+没有发布冷却期。
+GitHub在7月已经为Dependabot加入了新发布包的冷却窗口机制。Cargo也有一个类似的PR（global-min-publish-age设置，可以阻止拉取太新的依赖），8月18日进入最终评论期——就在攻击发生前两天——但到8月21日仍未合并。如果这个功能已经上线，这次攻击可能根本不会成功。
+维护者账号保护不足。
+arrayref的唯一所有者是David Roundy，2009年10月注册的老账号。这个账号是怎么被入侵的？目前不得而知。但一个显而易见的问题是：crates.io是否强制要求维护者启用双因素认证？从高价值crate被入侵的频率来看，答案显然是否定的。
+yank机制的滥用。
+攻击者利用yank机制把所有正常版本标记为”已撤回”，诱导Cargo推荐恶意版本。yank本来是一个让维护者撤回有问题版本的善意功能，但在账号被入侵的场景下，它反而成了攻击武器。
+五、你现在该做什么
+如果你是Rust开发者，以下几件事现在就该做：
+立刻排查。
+搜索~/.cargo/registry/cache目录，看有没有arrayref 0.3.10、internment 0.8.7、append-only-vec 0.1.9的缓存文件。如果有，说明你在那个时间窗口内编译过包含恶意版本的项目。
+锁定arrayref版本。
+把arrayref固定在0.3.9或更早版本。Rust安全响应团队在响应过程中已经unyank了这些版本，所以你可以正常使用。
+检查异常文件。
+在Linux/macOS上检查/tmp/rust-setup是否存在，在Windows上检查%TEMP%\rust-setup.ps1和%TEMP%\rust-setup-launch.vbs。同时检查是否有可疑的systemd用户服务、LaunchAgent或注册表Run键。
+检查网络连接。
+查看你的网络日志或EDR告警，是否有到23.254.165.112（端口9089和443）或hwsrv-798836.hostwindsdns.com的连接记录。
+对CI/CD加冷却期。
+在Cargo.toml或CI配置中，考虑添加依赖版本的最小发布年龄限制。等新版本发布一段时间后
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：anquanke    </footer>
+</body>
+</html>

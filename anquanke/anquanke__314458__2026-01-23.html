@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>威胁行为者将Visual Studio Code武器化，部署多阶段恶意软件 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>威胁行为者将Visual Studio Code武器化，部署多阶段恶意软件</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">anquanke</span>
+        发布日期：2026-01-23
+ · 作者：安全客 · <a href="https://www.anquanke.com/post/id/314458" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">安全资讯</span>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">网络攻击</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、LotL攻击、防御规避        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+威胁行为者将 Visual Studio Code（VS Code）及其扩展生态系统武器化，通过伪装成实用工具的恶意扩展，向开发者工作站植入名为“伊夫林窃取程序”的多阶段信息窃取恶意软件，相关威胁情报由趋势科技分析师披露。攻击者专门瞄准开发者群体，因其掌握源代码、云控制台及加密货币资产等核心访问权限，属于高价值攻击目标；攻击本质上是滥用开发者对 VS Code 扩展市场的信任，实施针对开发工具链的供应链式攻击。
+
+二、攻击时间线（攻击链阶段）
+1. 初始入侵：受害者安装伪装成实用或无害工具的恶意 VS Code 扩展；
+2. 载荷释放：恶意扩展在后台释放伪造的 Lightshot.dll 组件；
+3. 触发执行：用户使用正版截图工具 Lightshot.exe 进行截图操作时，恶意 DLL 被合法进程加载执行（DLL 侧加载）；
+4. 第二阶段投递：下载器执行一条隐藏的 PowerShell 命令，从远程域名拉取名为 iknowyou.model 的文件，另存为 runtime.exe 并运行；
+5. 最终载荷部署：在设备中创建 AppData\Evelyn 文件夹，向 Edge 和 Chrome 浏览器注入 abe_decrypt.dll；
+6. 数据窃取与外传：将窃取数据压缩为单个 ZIP 压缩包，通过 FTP 协议上传至攻击者控制的服务器。
+
+三、攻击原理
+- 信任链滥用：以 VS Code 扩展市场信誉作为攻击载体，突破用户心理防线；
+- DLL 侧加载：利用正版 Lightshot.exe 加载伪造的 Lightshot.dll，使恶意代码在合法进程上下文中执行；
+- LotL（就地取材）攻击：全程滥用开发者常用合法工具（Lightshot 截图工具、系统自带 PowerShell），无需投放独立可疑程序；
+- 防御规避：采用仿签名的导出方式，使第一阶段攻击融入开发者正常操作流程，降低被安全产品检测的概率；
+- 多阶段载荷架构：加载器→下载器→窃取器的分层设计，各阶段仅暴露最小功能，增加分析与检测难度。
+
+四、攻击详情
+- 窃取范围：浏览器密码、Cookie、加密货币钱包、即时通讯会话记录、VPN 配置文件、Wi-Fi 密码及各类敏感文件；
+- 附加采集：设备截图与详细系统信息；
+- 外传方式：全部数据压缩为单个 ZIP 压缩包，经 FTP 上传至攻击者控制的 FTP 服务器；
+- 企业影响：仅一台开发者笔记本电脑被感染，即可能导致源代码、云访问令牌及生产环境凭证泄露，使一次工具链使用疏漏演变为波及范围广泛的安全入侵事件。
+
+五、攻击特征与标签匹配分析
+- LotL攻击：攻击链核心依赖对合法工具的滥用——恶意 DLL 借助正版 Lightshot.exe 触发执行、利用系统自带 PowerShell 完成远程载荷拉取，属于典型的“就地取材”攻击手法（DLL 侧加载 + 合法工具滥用）；
+- 防御规避：伪装成无害扩展、伪造 Lightshot.dll 文件名、仿签名导出、隐藏 PowerShell 命令、融入开发者正常工作流等多重规避手段贯穿攻击全程；
+- 主机威胁检测：文章提供了丰富的主机侧可检测指标（IOC）与行为特征，包括 AppData\Evelyn 目录、runtime.exe、abe_decrypt.dll、Lightshot.dll、iknowyou.model 异常文件名、浏览器进程 DLL 注入行为及 FTP 外传流量特征，可直接支撑主机侧威胁检测与狩猎规则构建；
+- 不匹配说明：文章未涉及横向移动、权限提升与持久化机制的描述，无 APT 组织归属证据，攻击链各阶段均以落盘文件为主（不属于无文件攻击范畴），且与信令安全、通信安全（5G/4G/核心网等）、后量子密码及 AI 安全主题均无关联。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T02:50:31</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">威胁行为者正将 Visual Studio Code 变为攻击平台，借助其完善的扩展生态系统，向开发者工作站植入
+多阶段恶意软件
+。
+此次最新攻击活动被命名为伊夫林窃取程序，该恶意程序隐匿于一款恶意扩展中，通过数个精心设计的攻击阶段，向目标端投放一款具备隐秘性的信息窃取工具。
+攻击者的目标并非普通终端用户，而是
+开发者群体
+—— 这类人群往往掌握着源代码、云控制台及加密货币资产的核心访问权限。
+攻击从受害者安装一款伪装成实用或无害的
+植毒 Visual Studio Code 扩展
+开始，该扩展会在后台释放伪造的 Lightshot.dll 组件，随后这一组件会被正版截图工具 Lightshot.exe 加载运行。
+此后恶意软件攻击链逐步展开，不仅会远程获取新的攻击载荷、执行隐藏的 PowerShell 命令，还会为最终实现大规模数据窃取的伊夫林窃取程序可执行文件搭建运行环境。
+趋势科技分析师指出，攻击者将用户对
+Visual Studio Code 应用市场的信任
+当作可利用的武器，以恶意扩展为载体构建完整攻击链，实现从初始加载器启动到最终数据窃取的全流程攻击。
+攻击者通过滥用 Lightshot 这类开发者常用工具，并采用仿签名的导出方式，让攻击第一阶段融入开发者的正常操作流程，同时在后台悄然为后续的入侵环节做准备。
+伊夫林窃取程序完全执行后，会从受感染设备中窃取
+浏览器密码、Cookie、加密货币钱包、即时通讯会话记录、VPN 配置文件、Wi-Fi 密钥及各类敏感文件
+。
+同时该程序还会捕获设备截图和详细的系统信息，将所有数据压缩为单个压缩包后，上传至攻击者控制的 FTP 服务器。
+对企业而言，仅一台开发者笔记本电脑被感染，就可能导致
+源代码、云访问令牌及生产环境凭证
+泄露，让一次工具链的使用疏漏，演变为波及范围广泛的安全入侵事件。
+多阶段感染链的技术细节
+攻击的第一阶段隐藏在恶意 Visual Studio Code 扩展内，伪装为 Lightshot.dll 文件，每当用户进行截图操作时，该文件就会被 Lightshot.exe 调用执行。
+该下载器被触发后，会执行一条
+隐藏的 PowerShell 命令
+，从远程域名拉取名为 iknowyou.model 的第二阶段攻击文件，将其另存为 runtime.exe 并运行。
+伊夫林窃取程序的攻击载荷会在设备中创建
+AppData\Evelyn 文件夹
+，向 Edge 和 Chrome 浏览器注入 abe_decrypt.dll 文件，最终将窃取的数据打包为 ZIP 压缩包，通过 FTP 协议完成上传。</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：anquanke    </footer>
+</body>
+</html>

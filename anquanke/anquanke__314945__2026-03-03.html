@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Metasploit针对Linux RC4漏洞、BeyondTrust及注册表持久化攻击新增模块 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>Metasploit针对Linux RC4漏洞、BeyondTrust及注册表持久化攻击新增模块</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">anquanke</span>
+        发布日期：2026-03-03
+ · 作者：安全客 · <a href="https://www.anquanke.com/post/id/314945" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">安全资讯</span>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">行业资讯</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：无文件攻击、防御规避、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：本文并非针对真实攻击事件的报道，而是对 Rapid7 旗下开源渗透测试框架 Metasploit 于 2026 年 2 月 27 日发布版本的更新解读。Metasploit 是全球红队与渗透测试人员使用最广泛的攻击框架之一，其新模块的发布意味着 Ollama、BeyondTrust、Grandstream 等高危漏洞已被“武器化”，攻击者可以极低成本获得从初始访问到持久化的完整攻击链工具，对主机安全防御具有直接的威胁情报价值。本次更新共新增 7 个模块、9 项功能增强，并修复多项高危漏洞。
+时间线：2024 年 Ollama 模型注册表路径遍历漏洞（CVE-2024-37032）披露；2026 年 BeyondTrust PRA/RS 命令注入漏洞（CVE-2026-1731）与潮流网络 GXP1600 栈溢出漏洞（CVE-2026-2329）披露；2026-02-27 Metasploit 正式发布集成上述利用工具的新版本；2026-03-03 本文发布。
+攻击原理：（1）Ollama CVE-2024-37032（CVSS 8.8）：攻击者利用路径遍历序列劫持 Ollama 的模型拉取机制，通过加载恶意 OCI 注册表将恶意共享对象文件写入目标设备，强制 Ollama 生成新进程后恶意库被加载，最终实现未授权 root 级远程代码执行——本质为传统路径遍历加动态库劫持，虽目标位于 AI 基础设施，但不属于提示词注入等 AI 特有攻击手法；（2）BeyondTrust CVE-2026-1731（CVSS 9.9）：在特权远程访问（PRA）与远程支持（RS）设备中实现未授权命令注入，并同步新增 BeyondTrust 辅助库以简化后续模块开发；（3）Grandstream GXP1600 CVE-2026-2329（CVSS 9.3）：通过栈溢出获取 VoIP 设备 root 权限会话，配套 2 个后渗透模块可窃取凭证并代理 SIP 流量实现数据包捕获；（4）Linux RC4 Packer（首个面向 ARM64 架构的 Linux 规避模块）：采用 RC4 算法加密载荷，在内存中直接解密执行 ELF 二进制文件，并结合休眠规避技术绕过检测机制；（5）持久化模块：WSL 模块将载荷写入用户启动文件夹实现自启；Windows 注册表 Active Setup 模块滥用系统原生自启机制，权限降级至用户级别且每个用户配置文件仅执行一次，以降低暴露风险。
+攻击详情：新增 7 个模块覆盖完整攻击链——漏洞利用模块（Ollama、BeyondTrust、Grandstream 各 1 个）、后渗透模块（Grandstream 凭证窃取与 SIP 流量代理共 2 个）、防御规避模块（Linux RC4 Packer）与持久化模块（WSL 启动文件夹、Windows Active Setup）；9 项功能增强包括 Unreal IRCd 与 vsftpd 后门模块新增更完善的检测方法、原生 Meterpreter 载荷与详细故障排查输出、SolarWinds 利用工具自动选择正确 SRVHOST、MS17-010 扫描器检测增强、执行文件按平台与架构拆分重构；同时修复 LDAP ESC 扫描器与 GraphQL 自省扫描器的崩溃与误报问题。
+攻击特征：（1）防御规避特征突出：RC4 加密、内存解密执行与休眠规避（sleep evasion）三重组合，可绕过基于磁盘静态扫描与内存扫描的检测机制，与真实攻击者常用的 sleep obfuscation 手法同源；（2）无文件执行：ELF 载荷仅在内存中解密运行，明文载荷不落盘，加大取证与溯源难度；（3）持久化滥用系统原生功能：启动文件夹与注册表 Active Setup 均为 Windows 合法机制，隐蔽性强，易被误判为正常系统行为；（4）攻击链完整：从未授权 RCE/命令注入实现初始立足，到 root 权限获取、凭证窃取、SIP 流量代理，再到防御规避与持久化，覆盖 ATT&amp;CK 初始访问、执行、凭证访问、防御规避、持久化等多个战术阶段；（5）首次支持 ARM64 Linux 架构规避，将攻击面扩展至 ARM 服务器与边缘/物联网设备。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T02:28:15</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">Metasploit 于 2026 年 2 月 27 日发布的最新版本，为安全从业者与渗透测试人员带来了
+强大的新功能支持
+。
+本次更新新增 7 个模块、9 项功能增强，并修复了多项高危漏洞。
+其中亮点模块包括：针对 Ollama、BeyondTrust 及潮流网络（Grandstream）VoIP 设备的
+未授权远程代码执行（RCE）漏洞利用工具
+，以及面向 Linux 环境的高级规避技术模块。
+高危远程代码执行漏洞利用工具
+本次更新提供了针对企业级及人工智能基础设施中
+高危漏洞的完整攻击链利用工具
+。
+Ollama 模型注册表路径遍历漏洞（CVE-2024-37032）
+：
+该漏洞 CVSS 评分 8.8，攻击者可利用路径遍历序列劫持 Ollama 的拉取（pull）机制。
+该模块通过加载恶意 OCI 注册表，将恶意共享对象文件写入目标设备；强制 Ollama 生成新进程后，恶意库会被加载，最终实现
+未授权的 root 级远程代码执行
+。
+BeyondTrust PRA 与 RS 命令注入漏洞（CVE-2026-1731）
+：
+该高危漏洞 CVSS 评分 9.9，可在 BeyondTrust 特权远程访问（PRA）与远程支持（RS）设备中实现
+未授权命令注入
+。
+本次更新还新增了 BeyondTrust 辅助库，以简化后续模块的开发流程。
+潮流网络 GXP1600 栈溢出漏洞（CVE-2026-2329）
+：
+该漏洞针对 VoIP 设备，CVSS 评分 9.3，攻击者可通过该漏洞获取
+root 权限会话
+。
+Rapid7 本次发布包含 1 个漏洞利用模块和 2 个后渗透模块，可利用该权限窃取凭证，并代理 SIP 流量以实现数据包捕获。
+本次更新的另一大亮点是
+首个面向 ARM64 架构的 Linux 规避模块
+。
+该 Linux RC4 打包器（Linux RC4 Packer）采用 RC4 加密算法，可在内存中直接执行 ELF 二进制文件，并通过休眠规避技术（sleep evasion）
+绕过检测机制
+。
+此外，更新还新增了面向 Windows 及 Windows 子系统 Linux（WSL）的持久化模块：
+WSL 模块会将载荷写入用户启动文件夹；
+Windows 注册表 Active Setup 模块则通过系统原生功能启动载荷，但会将权限降级至用户级别，且
+每个用户配置文件仅执行一次
+。
+核心功能增强与漏洞修复
+经典漏洞模块迎来了大幅体验优化：
+Unreal IRCd 与 vsftpd 后门模块新增了更完善的检测方法、原生 Meterpreter 载荷，并支持详细的故障排查输出；
+SolarWinds 漏洞利用工具优化为可自动选择正确的 SRVHOST 值；
+MS17-010 扫描器新增检测方法，提升了自动化元数据处理能力。
+此外，执行文件被拆分重构，可更精细化地适配不同平台与架构。
+最后，本次更新修复了 LDAP ESC 扫描器与 GraphQL 自省（Introspection）扫描器的崩溃问题与误报问题。
+补充说明
+CVSS
+：通用漏洞评分系统（行业标准，分数越高漏洞风险越高）
+Meterpreter
+：Metasploit 核心渗透载荷，支持交互式控制目标设备
+ELF
+：Linux 系统标准可执行文件格式
+Active Setup
+：Windows 注册表项，用于实现程序开机自启</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：anquanke    </footer>
+</body>
+</html>

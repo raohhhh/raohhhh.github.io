@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GOT/PLT 惰性绑定与 setuid 程序导入函数劫持 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>GOT/PLT 惰性绑定与 setuid 程序导入函数劫持</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-08-04
+ · 作者：野指针 · <a href="https://xz.aliyun.com/news/92637" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：权限提升        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：本文属于二进制利用技术研究类文章，而非真实攻击事件报道。文章聚焦 Linux 平台经典的本地权限提升场景：setuid 特权程序在存在可控写入缺陷（任意地址写、越界写、格式化字符串 %n 写入、错误指针写入）且 .got.plt 导入函数槽在运行期仍可写（未启用 Full RELRO）时，攻击者可覆写 GOT 槽劫持控制流，将 puts() 等普通调用重定向至 system()，最终以 root 有效权限执行任意命令。文章同时剖析了 glibc secure-execution 模式的保护边界与 Full RELRO 的防御机制，构成完整的攻击原理与防御对照实验。
+时间线：文章发布于 2026-08-04，内容为受控实验，无真实攻击时间线。实验流程依次为：编写含 poke 任意写原语的 victim.c 样本 → 以 -z lazy -z norelro 构建弱保护版本 → 设置 root 属主与 setuid 位（chmod 4755）→ 用 readelf/objdump 提取 puts@got.plt（0x4033f0）与 system@plt（0x401060）→ GDB 观察 lazy binding 首次解析与 GOT 回填过程 → 执行 GOT 覆写并以 id 命令验证控制流改向 → strace 捕获 /bin/sh -c id → 构建 Full RELRO 与 Partial RELRO 对照版本验证防御差异。
+攻击原理：（1）PLT/GOT 间接跳转机制：ELF 程序调用外部函数时先进入 PLT 跳转桩，PLT 第一条 jmp [got] 指令从 .got.plt 槽读取目标地址间接跳转；lazy binding 下首次调用经 PLT0 进入 _dl_runtime_resolve 解析符号，完成后动态链接器将 libc 真实地址回填 GOT 槽。（2）写入缺陷叠加可写 GOT 构成控制流劫持：攻击者将 puts@got.plt 覆写为 system@plt 后，后续所有 puts() 调用实际跳入 system()。（3）ABI 参数兼容：x86_64 System V ABI 下 puts() 与 system() 首参数均置于 rdi 寄存器，源码中 puts(argv[4]) 被劫持后无需重组参数即变为 system(argv[4])。（4）setuid 权限放大：程序启动后 effective UID 变为文件属主（root）；glibc 检测 AT_SECURE 进入 secure-execution 模式，仅过滤 LD_PRELOAD、LD_LIBRARY_PATH 等环境变量，不审计进程内内存写入，GOT 槽不受其保护。（5）防御原理：Full RELRO（GNU_RELRO + BIND_NOW）在进入 main 前完成全部重定位并将 GOT 页置为只读，非法写入在内核处触发 SIGSEGV。
+攻击详情：样本 victim.c 的 poke 分支模拟一次 8 字节任意写原语，retain_system_plt() 通过 volatile 引用保留 system@plt 导入避免被链接器剔除；弱保护版本以 -no-pie -z lazy -z norelro 编译，确保 PLT/GOT 地址稳定且 GOT 页运行期保持 rw-p；readelf -rW 定位 puts 的 JUMP_SLOT 重定位地址 0x4033f0（.got.plt 第 5 个 8 字节槽），objdump 定位 system@plt 入口 0x401060（.plt 第 4 个桩）；GDB 观察显示 main 入口时 GOT 槽值为链接器静态初值 0x401056（puts@plt+6，即 push 0x2 指令地址），finish 完成首次调用后回填为 0x00007ffff7e2f060（libc 运行期地址，随 ASLR 变化）；执行 poke 0x4033f0 0x401060 id 后，GDB 断点命中 puts@plt 但单步后程序计数器落入 system@plt，strace 捕获 /bin/sh -c id 的 execve 链，证明程序行为从字符串输出变为 shell 命令执行；Full RELRO 版本在相同写入路径下触发 SIGSEGV，si_code=SEGV_ACCERR（地址已映射但权限拒绝写入）、si_addr 与该版本 puts@got.plt（0x403fc8）完全一致，GDB info proc mappings 确认 GOT 页已转为只读；Partial RELRO（有 GNU_RELRO 无 BIND_NOW）保留 lazy binding 使 .got.plt 仍可写，验证了 -z now 的必要性。
+攻击特征：（1）前置条件组合明确：进程内写入原语 + .got.plt 运行期可写 + 目标二进制导入参数兼容的危险函数，三者缺一不可；（2）攻击面位于数据页而非代码页：不修改 PLT 代码、不依赖栈溢出，仅覆写 GOT 函数指针槽，隐蔽性较高；（3）属于本地权限提升类别：普通用户借助 setuid root 程序缺陷获得 root 权限任意命令执行，/bin/sh 主动降权、nosuid 挂载、ptrace 跟踪策略等环境因素会影响 euid 观测结果；（4）绕过 secure-execution 保护边界：glibc 环境变量过滤仅约束动态链接器从外部环境接收输入，对进程内错误写入无效，体现加载环境保护不能替代内存安全与链接期防护；（5）可判别痕迹：Full RELRO 下写入 GOT 触发 SEGV_ACCERR 而非 SEGV_MAPERR，strace 可见异常的 /bin/sh -c 子进程创建，被覆写的 GOT 槽值偏离 libc 映射区（0x00007f... 高位）地址特征；（6）缓解措施：Full RELRO（-z relro -z now）从运行期页面权限层面关闭可写 GOT 这一必要条件，配合修复源码写入缺陷与 CET/IBT 等控制流完整性防护构成纵深防御。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:16:12</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">如果一个特权程序存在可控写入缺陷，而导入函数槽所在页面仍然可写，那么后续函数调用就可能被改向。
+ELF 动态链接程序调用外部函数时，调用点通常不会直接落到 libc 的最终实现，而是先经过 PLT，再由 PLT 读取 GOT 中保存的目标地址。这个机制让动态链接可以按需解析符号，也让加载器能够在运行期回填函数地址。
+1. 问题概述
+ELF 动态链接程序调用
+puts()
+、
+printf()
+、
+system()
+等外部函数时，编译器和链接器通常会生成一个 PLT 入口。调用点进入 PLT 后，PLT 再从 GOT 中读取实际跳转目标。启用 lazy binding 时，第一次调用某个外部函数会触发动态链接器解析符号；解析完成后，真实地址被写回
+.got.plt
+，后续调用不再重复解析。
+这个过程本身不是漏洞。真正危险的是两个条件同时出现：
+程序中存在进程内写入缺陷，例如任意地址写、越界写、格式化字符串
+%n
+写入或错误指针写入。
+.got.plt
+中的导入函数槽在程序进入业务逻辑后仍然可写。
+setuid 程序会放大这种风险。程序启动后，effective UID 可能变成文件属主，例如 root。glibc 在这种情况下会进入 secure-execution 模式，过滤
+LD_PRELOAD
+、
+LD_LIBRARY_PATH
+等危险环境变量；但这些过滤只约束动态链接器从外部环境接收输入，并不会修复程序内部的错误写入，也不会自动保护 GOT 槽。
+2. GOT、PLT 与 lazy binding 的运行逻辑
+在 x86_64 ELF 中，导入函数调用通常会涉及以下几个区域。
+区域
+用途
+常见权限
+.plt
+导入函数的跳转桩，调用点通常先进入这里
+r-x
+.got
+保存全局对象、动态链接器辅助指针等
+重定位后可被 RELRO 改成
+r--
+.got.plt
+保存
+R_X86_64_JUMP_SLOT
+项，也就是导入函数运行期地址
+Full RELRO 前通常可写
+.dynamic
+保存动态段信息，加载器依赖它定位重定位表、符号表、字符串表
+受 RELRO 影响
+puts@plt
+的结构可简化为三步：先读 GOT 槽，再按槽值做间接跳转。
+puts@plt:
+    jmp    QWORD PTR [rip + puts_got]    ; 读取 puts@got.plt 中保存的目标地址
+    push   0x0                           ; 首次解析时传给动态链接器的重定位序号
+    jmp    plt0                          ; 进入 PLT0，由动态链接器完成解析
+首次调用前，
+puts@got.plt
+通常指向
+puts@plt+6
+附近，也就是
+push
+指令所在位置。程序第一次执行
+puts()
+时，控制流会沿着 PLT 的解析路径进入
+_dl_runtime_resolve
+。动态链接器找到 libc 中真正的
+puts()
+地址后，把地址写回
+puts@got.plt
+。下一次再执行
+puts()
+，PLT 的第一条
+jmp [got]
+就会直接跳到 libc。
+如果进程内的写入缺陷能覆盖
+puts@got.plt
+，后续
+puts()
+会按新的槽位值跳转。本实验选择
+system@plt
+作为目标地址，是因为
+puts()
+和
+system()
+在 x86_64 System V ABI 下都把第一个参数放在
+rdi
+。源码里的
+puts(argv[4])
+被改向后，
+argv[4]
+会自然成为
+system()
+的参数。
+这里容易混淆的是 lazy binding 和 RELRO 的边界：
+lazy binding 影响符号解析时机：第一次调用时解析，还是启动阶段提前解析。
+RELRO 影响重定位完成后的页面权限：GOT 相关页面是否还能被写。
+因此，
+-z now
+只解决“运行期首次解析”的问题；如果没有 RELRO，GOT 槽仍可能保持可写。
+3. secure-execution 保护了什么，又没有保护什么
+setuid 程序执行时，内核会因为 real UID、effective UID 等凭据变化设置
+AT_SECURE
+。glibc 读取该标志后进入 secure-execution 模式，常见影响包括忽略或过滤下面这些环境变量。
+LD_PRELOAD
+LD_LIBRARY_PATH
+LD_AUDIT
+LD_ORIGIN_PATH
+LD_DEBUG
+LD_PROFILE
+LD_SHOW_AUXV
+GCONV_PATH
+LOCPATH
+MALLOC_TRACE
+TMPDIR
+TZDIR
+这能防止攻击者通过环境变量干扰动态链接器，例如强行预加载共享库。但 secure-execution 不会审计程序自己的内存写入，也不会阻止业务代码把错误值写到 GOT、函数指针表、虚表或回调表中。
+换句话说，secure-execution 能收紧加载环境，但不能替代内存安全和链接期防护。
+4. 实验样本
+4.1 样本设计
+下面的程序故意提供了一个
+poke
+分支，用来模拟“一次 8 字节写入缺陷”。
+victim.c
+#define _GNU_SOURCE
+#include &lt;errno.h&gt;
+#include &lt;stdint.h&gt;
+#include &lt;stdio.h&gt;
+#include &lt;stdlib.h&gt;
+#include &lt;string.h&gt;
+#include &lt;unistd.h&gt;
+
+/*
+ * volatile 会阻止编译器把 retain_import 的读取优化掉。
+ * retain_system_plt() 正常情况下不会执行 system(&#34;true&#34;)，
+ * 但它能让最终二进制保留 system@plt，便于后续观察跳转改向。
+ */
+static volatile int retain_import;
+
+__attribute__((noinline, used))
+static void retain_system_plt(void) {
+    if (retain_import) {
+        (void)system(&#34;true&#34;);
+    }
+}
+
+static uintptr_t parse_word(const char *text) {
+    char *end = NULL;
+    errno = 0;
+
+    unsigned long long value = strtoull(text, &amp;end, 0);
+    if (errno != 0 || end == text || *end != &#39;\0&#39;) {
+        fprintf(stderr, &#34;invalid numeric argument: %s\n&#34;, text);
+        exit(2);
+    }
+
+    return (uintptr_t)value;
+}
+
+int main(int argc, char **argv) {
+    retain_sy
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

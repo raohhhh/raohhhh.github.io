@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DeepAudit开源AI代码审计系统漏洞分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>DeepAudit开源AI代码审计系统漏洞分析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-31
+ · 作者：youkill · <a href="https://xz.aliyun.com/news/91513" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：DeepAudit是国内首个开源的AI代码漏洞挖掘多智能体系统，定位为“人人拥有的AI黑客战队”，采用FastAPI后端+React前端+Docker部署的微服务架构，由Orchestrator（任务编排）、Recon（资产识别）、Analysis（漏洞挖掘）、Verification（沙箱PoC验证）四类Agent协作，并基于RAG（ChromaDB向量库+Embedding服务）实现代码语义检索与漏洞知识增强。作者以攻击者视角对该AI Agent平台自身进行安全审计，核心议题是“AI安全工具自身是否安全”，属于AI Agent系统部署安全范畴。
+
+时间线：文章发布于2026-01-31。审计路径为：①项目与架构梳理（微服务结构、Agent协作流程、RAG初始化逻辑）；②鉴权机制分析（/auth/login的OAuth2密码流、JWT HS256解码、get_current_user依赖注入校验）；③划定攻击目标（未授权访问、敏感信息泄露、SQL注入、目录穿越、DDoS、SSRF、XSS）；④API路由梳理（枚举auth/users/projects/members/tasks/scan/config/database/prompts/rules/agent-tasks/embedding/ssh-keys共14个模块）；⑤漏洞发现与验证。
+
+攻击原理：①默认凭据漏洞（CWE-798）：系统初始化硬编码默认管理员账户demo@example.com/demo123，部署者若未修改密码，攻击者可直接通过登录接口换取合法JWT令牌；②JWT无状态认证：令牌以SECRET_KEY+HS256算法签发，重要接口依赖get_current_user校验并辅以owner_id==current_user.id防越权，但默认账户与开放注册并存使鉴权体系形同虚设；③权限集中风险：用户管理接口仅校验is_superuser标志位，默认管理员账户直接满足该条件，形成权限任意授予通道。
+
+攻击详情：漏洞（1）——默认管理员凭据：代码中硬编码DEFAULT_DEMO_EMAIL=demo@example.com、DEFAULT_DEMO_PASSWORD=demo123，攻击者登录后即获得超级用户权限，可查看系统内全部默认项目数据。漏洞（1.1）——用户管理接口滥用：以默认管理员身份可调用POST /users创建任意账户（可指定role与is_superuser=true实现超级用户任意创建）、PUT /users/{user_id}重置任意用户密码与权限字段、DELETE /users/{user_id}删除账户（仅禁止删除自身），完成完整的账户接管。影响放大面：该平台集中存储用户配置的LLM/Embedding API Key（代码中存在llmApiKey、EMBEDDING_API_KEY、LLM_API_KEY多级回退读取逻辑）及被审计项目的源代码，且存在ssh_keys路由暗示平台托管SSH私钥，管理员权限失陷可导致API密钥窃取、账单滥用与客户代码泄露。
+
+攻击特征：①攻击面位于AI Agent平台的Web服务层（FastAPI）而非AI模型本身，体现出“AI能力层（Multi-Agent编排、RAG检索、Docker沙箱PoC验证）设计较完善，而底层认证授权与默认配置存在短板”的典型AI Agent部署安全失衡问题；②漏洞利用门槛极低，默认凭据属配置类漏洞，无需技术深度即可复现，与产品“小白一键部署”的定位形成安全矛盾，暴露开源AI工具的供应链安全风险；③完整攻击链为：默认凭据登录→获取JWT→越权操作用户管理API→创建超级用户/接管账户→窃取平台内API密钥、SSH密钥与项目源码；④防御方向：移除默认账户或首次启动强制修改密码、API密钥加密存储与最小权限原则、对用户管理接口增加操作审计与二次认证。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T23:19:12</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">1、零基础学 IT 月薪过&#39;完&#39;
+抓住一月的小尾巴，我们来看一眼 AI 的代码审计  deepaudit
+其实蛮好奇，它自己审计自己会是什么样？先让他跑着，稍后看看，看看小白的我和它审计有什么区别
+2.1 项目介绍
+地址：
+https://github.com/lintsinghua/DeepAudit
+DeepAudit：人人拥有的 AI 黑客战队，让漏洞挖掘触手可及。国内首个开源的代码漏洞挖掘多智能体系统。小白一键部署运行，自主协作审计 + 自动化沙箱 PoC 验证。支持 Ollama 私有部署 ，一键生成报告。支持中转站。让安全不再昂贵，让审计不再复杂。
+2.2 代码架构分析
+DeepAudit 采用微服务架构，核心由 Multi-Agent 引擎驱动，整体分为后端（FastAPI）、前端（React + TypeScript）与 Docker 部署层
+后端 Agent 部分分为任务编排、资产识别、漏洞挖掘、沙箱 PoC
+DeepAudit/
+├── backend/                        # Python FastAPI 后端
+│   ├── app/
+│   │   ├── agents/                 # Multi-Agent 核心逻辑
+│   │   │   ├── orchestrator.py     # 总指挥：任务编排
+│   │   │   ├── recon.py            # 侦察兵：资产识别
+│   │   │   ├── analysis.py         # 分析师：漏洞挖掘
+│   │   │   └── verification.py     # 验证者：沙箱 PoC
+│   │   ├── core/                   # 核心配置与沙箱接口
+│   │   ├── models/                 # 数据库模型
+│   │   └── services/               # RAG, LLM 服务封装
+│   └── tests/                      # 单元测试
+├── frontend/                       # React + TypeScript 前端
+│   ├── src/
+│   │   ├── components/             # UI 组件库
+│   │   ├── pages/                  # 页面路由
+│   │   └── stores/                 # Zustand 状态管理
+├── docker/                         # Docker 部署配置
+│   ├── sandbox/                    # 安全沙箱镜像构建
+│   └── postgres/                   # 数据库初始化
+└── docs/                           # 详细文档DeepAudit/
+├── backend/                        # Python FastAPI 后端
+│   ├── app/
+│   │   ├── agents/                 # Multi-Agent 核心逻辑
+│   │   │   ├── orchestrator.py     # 总指挥：任务编排
+│   │   │   ├── recon.py            # 侦察兵：资产识别
+│   │   │   ├── analysis.py         # 分析师：漏洞挖掘
+│   │   │   └── verification.py     # 验证者：沙箱 PoC
+Multi-Agent 协作流程策略规划（Orchestrator）→ 信息收集（Recon）→ 漏洞挖掘（Analysis）→ PoC 验证（Verification）→ 报告生成（Orchestrator）通过 TaskHandoff 在当中实现 Agent 的上下文联动。
+2.2.1 RAG 与知识增强概览
+# ============ 🔥 初始化 RAG 系统 ============
+    retriever = None
+    try:
+        await emit(f&#34;🔍 正在初始化 RAG 系统...&#34;)
+
+        # 从用户配置中获取 embedding 配置
+        user_llm_config = (user_config or {}).get(&#39;llmConfig&#39;, {})
+        user_other_config = (user_config or {}).get(&#39;otherConfig&#39;, {})
+        user_embedding_config = user_other_config.get(&#39;embedding_config&#39;, {})
+
+        # Embedding Provider 优先级：用户嵌入配置 &gt; 环境变量
+        embedding_provider = (
+            user_embedding_config.get(&#39;provider&#39;) or
+            getattr(settings, &#39;EMBEDDING_PROVIDER&#39;, &#39;openai&#39;)
+        )
+
+        # Embedding Model 优先级：用户嵌入配置 &gt; 环境变量
+        embedding_model = (
+            user_embedding_config.get(&#39;model&#39;) or
+            getattr(settings, &#39;EMBEDDING_MODEL&#39;, &#39;text-embedding-3-small&#39;)
+        )
+
+        # API Key 优先级：用户嵌入配置 &gt; 环境变量 EMBEDDING_API_KEY &gt; 用户 LLM 配置 &gt; 环境变量 LLM_API_KEY
+        # 注意：API Key 可以共享，因为很多用户使用同一个 OpenAI Key 做 LLM 和 Embedding
+        embedding_api_key = (
+            user_embedding_config.get(&#39;api_key&#39;) or
+            getattr(settings, &#39;EMBEDDING_API_KEY&#39;, None) or
+            user_llm_config.get(&#39;llmApiKey&#39;) or
+            getattr(settings, &#39;LLM_API_KEY&#39;, &#39;&#39;) or
+            &#39;&#39;
+      
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

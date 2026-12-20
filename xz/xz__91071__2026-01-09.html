@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Linux SUID提权：从内核原理到实战利用 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>Linux SUID提权：从内核原理到实战利用</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-09
+ · 作者：醉椛酌 · <a href="https://xz.aliyun.com/news/91071" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">WEB安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：权限提升        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">- 攻击事件背景：本文并非针对特定攻击事件的报道，而是一篇系统性的Linux本地权限提升技术教程，聚焦SUID（Set User ID upon execution）机制的内核原理与实战滥用方法。SUID是Linux权限模型中的特殊标志位，使程序以文件所有者（通常为root）的权限运行，合法典型用例为passwd程序。当管理员错误地为高危程序（find、vim、less、cp、python等）设置SUID位，或SUID程序自身存在漏洞时，即形成本地提权攻击面。文章还完整剖析了CVE-2021-4034（PwnKit，Polkit pkexec本地提权漏洞，CVSS 7.8）的利用代码。原文标注的WEB安全标签不准确，其核心内容属于主机安全领域的权限提升主题。
+- 时间线：CVE-2021-4034自2009年引入后潜伏约12年未被发现的漏洞，于2022年初公开披露；文章发布于2026-01-09，属于技术教程与CTF实战复盘类内容，文中提及去年强网杯线上ezphp一题最终即通过base64绕过命令过滤完成SUID提权。
+- 攻击原理：Linux权限检查基于EUID（有效用户ID）进行；内核在execve系统调用执行SUID程序时，将新进程的EUID设置为文件属主的UID。普通用户执行SUID root程序后即获得euid=0，若该程序具备shell逃逸、命令执行或任意文件读写能力，攻击者即可获得完整root权限。内核虽内置防护机制（忽略脚本SUID位、清理LD_PRELOAD/LD_LIBRARY_PATH/PATH/IFS等危险环境变量），但存在C wrapper等绕过方法。
+- 攻击详情：（1）GTFOBins Shell逃逸——滥用find的-exec参数执行/bin/sh -p、vim的:shell与:!bash -p命令或直接编辑/etc/passwd植入UID为0的账户、less/more的!/bin/sh -p、bash -p保持特权、python/perl/ruby解释器exec、awk的system()、sed的e命令、tar的--checkpoint-action=exec、base64读取敏感文件、老版本nmap interactive模式；（2）环境变量劫持——针对调用外部命令未使用绝对路径的自定义SUID程序，通过export PATH=/tmp:$PATH使恶意脚本优先被解析执行，还可劫持shell函数与IFS等变量；（3）文件操作利用——使用SUID cp/mv覆盖或追加/etc/passwd植入无密码root账户（hacker::0:0:...）、构造shadow哈希条目篡改/etc/shadow、读取root SSH私钥与数据库配置、向sudoers追加NOPASSWD规则；（4）CVE-2021-4034利用——构造GCONV_PATH=.特殊目录结构与gconv-modules配置文件，将恶意代码编译为共享库，通过execve传入特制环境变量触发pkexec加载恶意gconv模块，gconv_init()函数在加载时以root权限自动执行任意代码。
+- 攻击特征：进程凭据异常，id命令输出显示uid=1000(普通用户)但euid=0(root)；系统中存在非常规SUID程序，即passwd/sudo/su/ping等正常SUID程序之外，find/vim/less/cp/python等被设置SUID位属高危配置，可通过find / -perm -u=s -type f枚举发现；/etc/passwd出现UID=0或密码字段为空的异常账户条目；PATH环境变量被指向用户可写目录（如/tmp）；防护上应遵循最小化原则审计SUID配置、及时更新polkit组件修复PwnKit类漏洞。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T01:05:15</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">SUID提权
+SUID（Set User ID upon execution）是Linux文件权限的一种特殊标志位。
+常规权限：当我们运行一个程序（例如ls）时，该程序是继承当前用户的权限来运行的。
+SUID权限：当一个程序被设置了SUID位，无论谁运行它，该程序都会以文件所有者（通常是root）的权限运行。
+在ls -l的输出中，如果文件所有者的执行权限位是s而不是x，说明它设置了SUID。
+ls -l /usr/bin/passwd
+# 输出示例：
+# -rwsr-xr-x 1 root root 68208 May 28 14:00 /usr/bin/passwd
+#    ^ 注意这里的 s
+一、Linux权限系统基础
+1.1 文件权限模型
+Linux采用传统的UNIX权限模型，每个文件都有三组权限标识：
+- [rwx][rwx][rwx]
+  ^   ^   ^
+  |   |   └─ 其他用户 (Others)
+  |   └───── 所属组 (Group)
+  └──────── 文件所有者 (Owner)
+每个权限位对应：
+r
+(read, 4)：读取权限
+w
+(write, 2)：写入权限
+x
+(execute, 1)：执行权限
+关键点
+：权限检查的执行顺序是 Owner → Group → Others，一旦匹配就不再继续检查。
+1.2 进程的权限继承机制
+普通情况下，当你执行一个程序时：
+$ whoami
+alice
+$ ls -l /bin/ls
+-rwxr-xr-x 1 root root ... /bin/ls
+$ /bin/ls
+# 此时 ls 进程以 alice 的身份运行
+新进程会继承调用者的：
+Real UID
+(RUID)：真实用户ID，即发起进程的用户
+Real GID
+(RGID)：真实组ID
+Effective UID
+(EUID)：有效用户ID，用于权限检查
+Effective GID
+(EGID)：有效组ID，用于权限检查
+通常情况下 RUID = EUID
+，所有权限检查基于 EUID 进行。
+1.3 SUID的特殊机制
+SUID (Set User ID)
+是一种特殊的文件权限位，位于用户执行权限位的位置：
+# 普通执行权限
+-rwxr-xr-x
+ ↑
+ x = execute
+
+# SUID权限
+-rwsr-xr-x
+ ↑
+ s = SUID（如果本该有x位）
+ S = SUID（如果本该没有x位，表示权限矛盾）
+当程序设置了SUID位后，执行时的权限继承机制发生变化：
+$ whoami
+alice
+$ ls -l /usr/bin/passwd
+-rwsr-xr-x 1 root root ... /usr/bin/passwd
+$ /usr/bin/passwd
+# 此时 passwd 进程：
+# RUID = alice (你依然是alice)
+# EUID = root (但权限检查时认为你是root)
+EUID 变成了文件所有者的用户ID
+！这就是SUID的核心魔法。
+1.4 为什么需要SUID？
+这是Linux权限模型中的一个经典矛盾场景：
+问题
+：普通用户需要修改自己的密码
+密码哈希存储在
+/etc/shadow
+/etc/shadow
+只有 root 有读写权限
+普通用户无法直接修改
+解决方案
+：通过SUID让passwd程序临时拥有root权限
+$ ls -l /etc/shadow
+-rw------- 1 root shadow ... /etc/shadow
+$ ls -l /usr/bin/passwd
+-rwsr-xr-x 1 root root ... /usr/bin/passwd
+当alice运行passwd时：
+passwd进程的 EUID 变为 root
+passwd可以读写
+/etc/shadow
+passwd在代码中严格验证：只能修改alice自己的密码
+修改完成后退出
+设计哲学
+：给程序必要的特权，但通过代码逻辑限制特权的使用范围。
+1.5 相关的特殊权限位
+除了SUID，Linux还有两个相关的特殊权限位：
+SGID (Set Group ID)
+-rwxr-sr-x
+      ↑
+      s = SGID
+作用类似SUID，但是针对组ID
+执行时进程的 EGID 变为文件所属组
+常用于协作目录：在该目录创建的文件自动继承目录的组
+Sticky Bit
+drwxrwxrwt
+          ↑
+          t = sticky bit
+只对目录有效
+即使用户有写权限，也只能删除自己拥有的文件
+典型应用：
+/tmp
+目录
+1.6 赋予SUID权限操作
+在linux中可以通过以下命令为文件赋予SUID命令。
+# 1. 确保 cp 和 find 命令属于 root
+sudo chown root:root /usr/bin/find
+sudo chown root:root /usr/bin/cp
+sudo chown root:root /usr/bin/vim
+
+# 2. 赋予 SUID 权限
+sudo chmod u+s /usr/bin/find
+sudo chmod u+s /usr/bin/cp
+sudo chmod u+s /usr/bin/vim
+
+# 3. 验证一下
+ls -l /usr/bin/find
+# 输出应该包含 -rwsr-xr-x，那个 &#39;s&#39; 就是关键
+想去除SUID权限也很简单，u+s改成u-s即可。
+二、SUID的工作原理深入
+2.1 内核层面的实现
+当内核执行一个程序时（
+execve
+系统调用），会进行以下检查：
+// 简化的内核代码逻辑
+if (inode-&gt;i_mode &amp; S_ISUID) {
+    // 文件设置了SUID位
+    if (inode-&gt;i_uid != 0) {
+        // 所有者不是root，忽略SUID（安全机制）
+    } else {
+        // 将新进程的EUID设置为文件所有者的UID
+        bprm-&gt;cred-&gt;euid = inode-&gt;i_uid;
+    }
+}
+2.2 安全机制：SUID的几个限制
+Linux对SUID做了几个重要的安全限制：
+1. 脚本不能设置SUID
+$ cat test.sh
+#!/bin/bash
+whoami
+
+$ chmod u+s test.sh
+$ ls -l test.sh
+-rwsr-xr-x 1 root root ... test.sh
+
+$ ./test.sh
+# 输出：alice（而不是root！）
+原因
+：脚本需要解释器（bash/python等）执行，SUID位作用于解释器进程，而不是脚本内容。现代Linux内核直接忽略脚本的SUID位。
+绕过方法
+：通过C wrapper程序调用脚本
+// wrapper.c
+#include &lt;unistd.h&gt;
+
+int main() {
+    system(&#34;/path/to/test.sh&#34;);
+    return 0;
+}
+gcc wrapper.c 
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

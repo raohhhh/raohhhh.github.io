@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Zoom高危漏洞曝光：你的屏幕共享正在被黑客远程接管 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>Zoom高危漏洞曝光：你的屏幕共享正在被黑客远程接管</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">anquanke</span>
+        发布日期：2026-08-25
+ · 作者：安全客 · <a href="https://www.anquanke.com/post/id/316016" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">- 攻击事件背景：2026年8月13日，PCMag披露Zoom Workplace全平台客户端（Windows、macOS、iOS、Android、Linux）存在高危漏洞，漏洞位于屏幕共享的批注功能。攻击者可在受害者开启屏幕共享并启用批注工具的前提下远程执行恶意代码，完全接管目标设备。疫情后远程办公常态化，Zoom日活用户数以亿计，屏幕共享与批注是会议协作的高频标配功能，数亿用户暴露于风险之中。同期苹果macOS亦曝出同类漏洞（Tahoe 26.6.1、Sequoia 15.7.9、Sonoma 14.8.9已修复）。
+- 时间线：8月13日PCMag披露漏洞；披露后24小时内，安全企业“A Security”研究人员仅凭AI提示词即完成完整漏洞利用程序的开发与复现；Zoom官方随后推出修复方案；8月25日本文发布并呼吁用户立即升级客户端。
+- 攻击原理：漏洞存在于屏幕共享批注工具的实现逻辑中。当受害者在会议中开启屏幕共享并启用批注功能时，攻击者利用该功能处理流程中的缺陷远程执行任意代码，获取设备完整控制权限。整个过程无需受害者点击任何链接或文件，也无任何安全警告弹窗，属于零交互、无感知的远程代码执行（RCE）攻击。
+- 攻击详情：①影响范围覆盖Zoom Workplace全平台客户端，无一幸免；②触发条件极简——受害者仅需开启屏幕共享并启用批注工具两步；③攻击后果严重——攻击者可完全接管设备，访问文件、密码、摄像头、麦克风，并可在演示会议进行中于后台静默拷贝客户资料、合同文件、财务数据，会议结束后无任何异常痕迹；④AI赋能攻击开发——以往此类全域设备接管攻击程序需国家级黑客组织的精英团队、长期研发与高额预算，本次研究人员仅靠AI提示词24小时即完成开发。
+- 攻击特征：①零交互触发，仅依赖正常协作功能，无需诱导点击；②高隐蔽性，全程无弹窗警示，受害者完全无感知；③攻击面广，覆盖全平台且屏幕共享/批注为高频办公场景；④攻击门槛被AI打穿——会写提示词的普通黑客甚至脚本小子即可获得原属国家级组织的攻击能力，攻击开发周期从月/年级压缩至天级，网络攻击平民化；⑤兼具数据窃取与设备完整控制能力。
+- AI安全视角（匹配“AI攻击”标签的核心依据）：文章以该Zoom漏洞为案例，重点阐述了AI对网络攻击能力的放大效应——研究人员通过AI提示词在24小时内完成过去需国家级团队长期研发的漏洞利用程序，明确指出“网络攻击的门槛被AI彻底打穿”“AI正在让网络攻击变得平民化”，体现了AI驱动/AI辅助攻击这一AI安全领域的重要威胁趋势。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T01:51:29</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">Zoom全平台客户端曝出高危漏洞，攻击者利用屏幕共享批注功能即可远程接管设备，AI仅用24小时就写出攻击程序，数亿远程办公用户面临威胁。
+凌晨两点，安全研究员小李还在复现一个漏洞。他盯着屏幕上Zoom的屏幕共享界面，手指在键盘上飞快敲击。24小时前，他只是想验证一个猜想；24小时后，他已经写出了一套完整的攻击程序——不需要受害者点击任何链接，不需要弹出任何警告，只要对方开启屏幕共享并启用批注工具，他就能完全控制对方的电脑。
+这不是电影情节。这是8月13日PCMag披露的真实漏洞。
+一、漏洞到底有多严重？全平台无一幸免
+这次Zoom漏洞的可怕之处在于覆盖面。Windows、Mac、iOS、Android、Linux——你能想到的所有平台，Zoom Workplace客户端全部中招。
+攻击触发条件简单到令人发指：用户开启屏幕共享，启用批注工具。就这两步，攻击者就能执行恶意代码，获取设备完整访问权限。你的文件、你的密码、你的摄像头、你的麦克风，全部暴露在攻击者眼前。
+更可怕的是，整个过程没有任何明显弹窗警示。受害者根本不知道自己已经被接管了。
+二、AI把攻击门槛打到了地板上
+以前，能写出这种全域设备接管攻击程序的，只有国家级黑客组织。他们需要精英团队、长期研发、高额预算。
+现在呢？安全企业”A Security”的研究人员只靠AI提示词，24小时就完成了漏洞利用程序开发。
+这意味着什么？意味着一个普通黑客，甚至一个脚本小子，只要会写提示词，就能拥有以前只有国家级组织才具备的攻击能力。网络攻击的门槛，被AI彻底打穿了。
+三、远程办公时代的安全盲区
+疫情之后，远程办公成了常态。Zoom日活用户数以亿计，屏幕共享是每天高频使用的功能。批注工具更是会议协作的标配。
+但正是这些”标配”功能，成了攻击者的突破口。
+想象一下这个场景：你正在给客户演示方案，开启屏幕共享，用批注工具标注重点。与此同时，攻击者已经悄悄接管了你的电脑，正在后台拷贝你的客户资料、合同文件、财务数据。会议结束，你关掉Zoom，一切如常。但你的数据，已经泄露了。
+四、现在该怎么办？
+Zoom官方已经推出修复方案，所有未升级至最新版的Zoom Workplace客户端都存在风险。
+立即行动清单：
+马上更新Zoom
+——打开客户端，检查更新，升级到最新版本
+检查macOS
+——苹果也曝出了同类漏洞，Tahoe 26.6.1、Sequoia 15.7.9、Sonoma 14.8.9已修复，尽快升级
+谨慎使用屏幕共享
+——在敏感会议中，尽量避免启用批注工具
+监控异常进程
+——定期检查系统进程，留意不明后台程序
+五、写在最后
+这个漏洞最让人不安的，不是技术本身，而是它揭示的趋势：AI正在让网络攻击变得平民化。
+以前，你需要是顶级黑客才能发动高级攻击。现在，你只需要会写提示词。
+当攻击的门槛越来越低，防御的压力就越来越大。对于每一个远程办公的人来说，保持软件更新，不再是一个”建议”，而是一个”必须”。
+你的下一次屏幕共享，可能正在被一双无形的眼睛盯着。
+更多AI资讯，请扫码关注Aiker World社区公众号</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：anquanke    </footer>
+</body>
+</html>

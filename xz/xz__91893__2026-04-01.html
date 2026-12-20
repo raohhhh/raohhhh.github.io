@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Langflow CVE-2026-33017 远程代码执行（RCE）漏洞分析与复现 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>Langflow CVE-2026-33017 远程代码执行（RCE）漏洞分析与复现</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：Langflow_CVE-2026-33017_RCE_分析与复现</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-04-01
+ · 作者：低危时长两年半 · <a href="https://xz.aliyun.com/news/91893" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">漏洞分析</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：Langflow 是基于 LangChain 的低代码 AI Agent/工作流可视化构建平台，广泛用于搭建多智能体应用与 RAG 应用。CVE-2026-33017 是 Langflow 1.6.8 版本中存在的未认证远程代码执行（RCE）漏洞。漏洞源于 build_public_tmp 端点的设计缺陷：该端点本用于支持&#34;嵌入式公共流程&#34;功能（允许第三方网站嵌入 Langflow 流程且终端用户无需登录），但其额外接受可选的 data 参数，允许调用方在请求体中携带完整的流程节点定义，且缺少 current_user 认证依赖注入，最终导致攻击者可在服务端执行任意 Python 代码。
+
+时间线：受影响版本为 Langflow 1.6.8（docker 镜像 langflowai/langflow:1.6.8）；文章发布于 2026-04-01；官方修复版本为 v1.9.0，修复方案是彻底移除 build_public_tmp 端点的 data 参数，使公开流程端点只能读取数据库中已存储的流程定义，不允许调用方携带自定义节点。
+
+攻击原理：（1）端点设计缺陷——对比同文件中有认证的 build_flow() 端点，build_public_tmp() 的唯一区别是缺少 CurrentActiveUser 依赖注入，攻击者提供的 data 被不加过滤地传入 start_flow_build() 构建函数；（2）代码执行根因——Langflow 支持用户编写自定义 Python 组件，后端在 validate.py 的 prepare_global_scope() 中将组件代码字符串经 AST 解析后交由 exec() 执行，且 exec_globals 继承自 globals().copy()（包含进程所有已导入模块），无 __builtins__ 限制、无沙箱、无 seccomp 过滤、import 无模块白名单，攻击者代码与后端进程拥有完全相同权限；（3）默认配置加剧风险——AUTO_LOGIN=true 默认启用，任何人可通过 /api/v1/auto_login 获取用户令牌并创建公开流程，攻击者无需预先知道目标的 Public Flow ID，可完全自给自足构造端到端利用链。
+
+攻击详情：完整 Source-Sink 污点传播链为：HTTP POST Body 中 data.nodes[].data.node.template.code.value（污点源，恶意 Python 代码字符串）→ chat.py build_public_tmp()（无认证、无字段过滤）→ start_flow_build() 原样传递 → create_graph() 闭包中 data.model_dump() 转为 dict → build_graph_from_data() 透传 → Graph.from_payload() 解构 payload[&#34;nodes&#34;] → add_nodes_and_edges → _build_graph 将 template 写入 vertex.params[&#34;code&#34;] → _instantiate_components_in_vertices → instantiate_class() 中 custom_params.pop(&#34;code&#34;) 提取裸代码字符串 → eval_custom_component_code() → create_class() 中 ast.parse 仅做语法校验 → prepare_global_scope() 中 exec(compiled_code, exec_globals)（Sink-1）及 build_class_constructor() 中第二个 exec()（Sink-2，可通过 Component 子类类体如 __init_subclass__、类变量赋值触发）。关键利用细节：prepare_global_scope() 仅将 ast.ClassDef/ast.FunctionDef/ast.Assign 三类节点收入 definitions 并立即执行，独立表达式语句（ast.Expr）被静默跳过，因此 Payload 必须使用赋值形式（如 _r = os.system(&#34;id&#34;) 或链式赋值 _r = open(...).write(os.popen(&#34;id&#34;).read())），且恶意代码在图构建阶段即触发，无需等待流程被&#34;运行&#34;。最终 Payload = 链式赋值（触发命令执行）+ 合法 Component 骨架类（通过后续类型检查避免异常）。复现验证：在 1.6.8 容器中以 uid=1000(user) gid=0(root) 权限执行命令成功，并可进一步实现反弹 Shell。
+
+攻击特征：（1）未认证远程代码执行，攻击门槛极低；（2）利用链完全自给自足，借助 AUTO_LOGIN 默认配置无需任何凭据即可创建公开流程获取有效 flow_id（真实场景中也可通过目标公开分享的流程链接 URL 直接获取）；（3）污点数据以字符串形式从 JSON Body 经十余层调用链一路不变到达 exec() 汇聚点，中间无任何字段过滤或内容校验；（4）Payload 形态受 AST 节点类型过滤约束，必须采用赋值语句形式而非独立表达式；（5）代码执行发生在图构建阶段而非流程运行阶段，服务端收到请求并解析节点结构时即触发；（6）属于 AI Agent 平台基础设施层面的安全缺陷——攻击并未针对 AI 模型本身（非提示词注入或对抗样本攻击），而是利用 AI Agent 编排平台&#34;执行用户自定义组件代码&#34;这一核心特性的不安全实现（无沙箱 exec）与公开端点认证缺失的组合，最终完全接管承载 AI Agent 应用的服务器。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T22:27:53</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>Langflow_CVE-2026-33017_RCE_分析与复现</p>
+    <div class="analysis" style="white-space:pre-wrap;">漏洞原理
+端点设计缺陷
+Langflow 为支持&#34;嵌入式公共流程&#34;功能，提供了
+build_public_tmp
+端点，允许终端用户在不登录的情况下运行嵌入在第三方网站中的流程。问题在于，该端点额外接受了一个可选的
+data
+参数，允许调用方在请求体中携带完整的流程节点定义：
+# langflow-1.6.8/src/backend/base/langflow/api/v1/chat.py
+@router.post(&#34;/build_public_tmp/{flow_id}/flow&#34;)
+async def build_public_tmp(
+    *,
+    flow_id: uuid.UUID,
+    data: Annotated[FlowDataRequest | None, Body(embed=True)] = None,  # ← 攻击者可控
+    request: Request,
+    # 无 current_user 依赖注入 —— 任何请求者均可调用
+):
+    client_id = request.cookies.get(&#34;client_id&#34;)
+    owner_user, new_flow_id = await verify_public_flow_and_get_user(
+        flow_id=flow_id, client_id=client_id
+    )
+    # 攻击者提供的 data 被不加过滤地传入构建函数
+    job_id = await start_flow_build(
+        flow_id=new_flow_id,
+        data=data,   # ← 污点数据直接下传
+        current_user=owner_user,
+        ...
+    )
+对比同文件有认证的构建端点
+async def build_flow()
+，二者的唯一区别在于后者有
+current_user: CurrentActiveUser
+依赖注入，而
+build_public_tmp
+没有。
+代码执行的根本原因
+Langflow 支持用户编写自定义 Python 组件，后端在处理这类节点时会将组件代码字符串经过 AST 解析后交由
+exec()
+执行。这一过程发生在
+validate.py
+的
+prepare_global_scope()
+函数中：
+# langflow-1.6.8/src/backend/base/langflow/utils/validate.py
+def prepare_global_scope(module):
+    exec_globals = globals().copy()   # 继承进程全局作用域
+
+    # 阶段一：处理 import 语句（无模块白名单）
+    for node in imports:
+        module_obj = importlib.import_module(module_name)   
+        exec_globals[variable_name] = module_obj
+
+    # 阶段二：执行所有顶层定义语句
+    if definitions:
+        # ast.Assign / ast.ClassDef / ast.FunctionDef 均在此执行
+        combined_module = ast.Module(body=definitions, type_ignores=[])
+        compiled_code = compile(combined_module, &#34;&lt;string&gt;&#34;, &#34;exec&#34;)
+        exec(compiled_code, exec_globals)   #  任意代码执行
+关键细节：
+ast.Assign
+（赋值语句）同样被纳入
+definitions
+并立即执行。这意味着形如
+_x = os.system(&#34;id&#34;)
+的顶层赋值在
+图构建阶段
+就已触发，攻击者无需等待流程被&#34;运行&#34;，服务端收到请求并解析节点结构时代码就已执行。
+默认配置加剧风险
+Langflow 默认启用
+AUTO_LOGIN=true
+，即任何人可通过
+/api/v1/auto_login
+接口获取用户令牌，进而创建公开流程。这使得攻击者不需要预先知道目标的 Public Flow ID，可以完全自给自足地构造端到端利用链。
+漏洞分析
+Source-Sink 污点传播链
+完整传播链总览
+[Source] HTTP POST Body → data.nodes[].data.node.template.code.value
+    │
+    │  chat.py:549  build_public_tmp()
+    │  污点类型: FlowDataRequest (Pydantic model)
+    │  安全缺失: 无认证检查，无字段过滤
+    │
+    ▼  build.py:36  start_flow_build(data=data)
+    │  污点类型: FlowDataRequest → 原样传递
+    │
+    ▼  build.py:248  create_graph() 闭包
+    │  关键分支: data is not None → 走攻击者可控路径
+    │  污点转换: data.model_dump() → payload (dict)
+    │
+    ▼  utils.py:161  build_graph_from_data(payload=dict)
+    │  污点类型: dict → 透传
+    │
+    ▼  graph/base.py:1100  Graph.from_payload(payload)
+    │  污点解构: payload[&#34;nodes&#34;] → vertices (list)
+    │
+    ▼  graph/base.py:235→485→1269  add_nodes_and_edges → _build_graph
+    │  污点转换: vertices → Vertex 对象 → vertex.params[&#34;code&#34;]
+    │
+    ▼  graph/base.py:1317  _instantiate_components_in_vertices()
+    │  遍历每个 vertex 调用 instantiate_component()
+    │
+    ▼  vertex/base.py:366  Vertex.instantiate_component()
+    │  委托给 loading.instantiate_class(vertex=self)
+    │
+    ▼  loading.py:24  instantiate_class(vertex)
+    │  ★ 关键提取: code = custo
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

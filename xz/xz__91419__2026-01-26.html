@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SCCM安全风险分析与横向移动利用技术详解 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>SCCM安全风险分析与横向移动利用技术详解</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-26
+ · 作者：xia0mai · <a href="https://xz.aliyun.com/news/91419" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">渗透测试</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：横向移动        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">- 攻击事件背景：
+SCCM（System Center Configuration Manager，现称 Microsoft Endpoint Configuration Manager）是微软的企业级IT自动化管理平台，广泛部署于大型企业内网，承担软件分发、补丁推送、远程脚本执行、操作系统部署等高权限运维任务。由于其可对全域客户端静默下发并执行指令，一旦被攻击者控制，等同于掌握整个客户端网络的&#34;遥控器&#34;，可导致整个内网沦陷。近年来SCCM滥用已成为红队演练与真实入侵活动中的热门横向移动路径，本文系统性地介绍了SCCM的攻击面发现与两类横向移动利用技术。
+
+- 时间线：
+本文为技术分析与利用方法详解类文章，而非针对具体攻击事件的复盘，无实际攻击时间线；文章发布于2026-01-26。攻击链路顺序为：SCCM环境发现 → 站点/服务端定位 → 脚本下发横向 或 NTLM强制认证+中继横向。
+
+- 攻击原理：
+1. 架构滥用基础：SCCM采用&#34;站点（CAS/主要站点/辅助站点）—服务端（MP管理点、DP分发点、SUP更新点、SQL数据库）—客户端（Configuration Manager Agent）&#34;三层架构，客户端定期拉取策略并静默执行指令，该机制天然可被滥用为域内命令分发通道。
+2. 脚本下发横向：攻击者在软件库中创建脚本，通过取消&#34;脚本编写者需要其他脚本审批者&#34;审批属性并自行批准，绕过SCCM脚本审批安全机制，随后将脚本下发至指定客户端执行（修改密码、添加用户、从UNC路径执行应用程序等），实现横向移动。
+3. NTLM强制认证横向：当SCCM启用自动站点分配与自动客户端推送安装、未明确禁用NTLM身份验证回退（默认设置）、客户端认证不要求PKI证书（默认设定），且目标管理点可通过445端口SMB访问或启用WebClient的HTTP访问时，任意Windows SCCM客户端上的低权限用户可强制管理点安装/计算机账户向任意NetBIOS名称、FQDN或IP地址发起NTLM认证，配合凭据转发或破解实现横向移动。
+
+- 攻击详情：
+① 发现阶段：通过LDAP查询域内是否存在System Management容器判断SCCM部署情况，借助dNSHostName属性定位SCCM管理端地址；或通过WMI/CIM查询root/ccm命名空间的SMS_Authority类获取站点信息；亦可使用SharpSCCM工具自动化完成站点信息枚举与服务端定位。
+② 横向方式一（脚本下发）：创建脚本 → 修改审批属性取消他人审批要求 → 脚本创建者自审批 → 下发命令至指定机器执行（不勾选定时执行，执行完毕提示成功）。
+③ 横向方式二（NTLM Relay）：在VPS上通过proxychains4配合ntlmrelayx.py监听（将监听端口改为1445以规避端口限制，-smb2support --socks），在目标出网机器以管理员权限运行StreamDivert将目标Windows机器445端口流量转发至VPS指定端口，解决内网流量中继不出网的难点，最后在SCCM客户端上使用SharpSCCM触发强制NTLM认证，完成凭据中继与横向移动。
+
+- 攻击特征：
+1. 低权限触发：NTLM强制认证仅需任意SCCM客户端上的低权限用户即可完成，攻击门槛低。
+2. 滥用合法管理基础设施：攻击指令混入正常SCCM策略下发与管理行为中，与合法运维流量难以区分，隐蔽性强。
+3. 绕过安全控制：涉及SCCM脚本审批机制的绕过（自审批），带有一定防御规避色彩。
+4. 依赖默认配置缺陷：利用NTLM回退未禁用、客户端不强制PKI证书等默认配置弱点。
+5. 前置网络条件：目标管理点需445端口SMB可达，或启用WebClient支持任意端口HTTP访问。
+6. 工具链特征：涉及SharpSCCM、StreamDivert、ntlmrelayx.py（Impacket）、proxychains4、PowerShell LDAP/WMI查询等典型内网渗透工具组合。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T23:54:44</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">1.SCCM介绍
+System Center Configuration Manager (SCCM) 是微软推出的一款企业级IT自动化管理工具，主要用于集中管理大规模的Windows设备、应用程序和操作系统。在大型企业的内网经常用来作为企业环境中重要的端点管理与软件分发系统，一旦被攻击者控制，可导致整个客户端网络沦陷。
+核心能力
+1.安装/卸载应用程序
+2.安装补丁/更新
+3.运行脚本
+4.配置 Windows 应用程序 网络设置
+5.部署操作系统
+6.以及其他类似的自动化运维任务
+站点 (Site) —— 管理层级
+站点是 SCCM 的逻辑边界。根据企业规模，主要分为三种：
+管理中心站点 (CAS)：
+顶级站点，仅用于管理多个子站点（超大型全球企业使用）。
+主要站点 (Primary Site)：
+核心管理点，负责管理客户端和处理所有数据。
+辅助站点 (Secondary Site)：
+类似于分部代理，用于分担跨地域网络带宽压力
+服务端 (Site Server &amp; Roles) —— 指令中心
+服务端是指安装了 SCCM 软件的服务器，它通过不同的
+角色
+执行具体功能：
+管理点 (MP)：
+客户端与服务端沟通的“传声筒”，下发策略。
+分发点 (DP)：
+“仓库”，存放安装包、补丁和系统镜像。
+软件更新点 (SUP)：
+结合 WSUS，负责推送 Windows 补丁。
+数据库：
+使用 SQL Server 存储所有硬件清单和配置数据。
+客户端 (Client) —— 执行终端
+客户端是指安装了
+Configuration Manager Agent
+软件的电脑或设备。
+功能：
+定期从服务端拉取“策略”（Policy），汇报自己的硬件配置、安装了哪些软件。
+执行：
+自动按照指令静默安装软件、修复系统漏洞、强制重启或重装系统。
+状态：
+客户端会持续上报“心跳”，确保管理端知道它在线。
+简单来说：
+站点
+定义了地盘，
+服务端
+下达指令并提供资源，
+客户端
+在每台电脑上负责听令并执行任务
+sccm界面展示
+2.如何发现存在sccm以及查询站点信息
+从本机信息中查看是否存在sccm
+LDAP
+使用 PowerShell 通过 LDAP 搜索管理点对象，以确定域内是否有使用sccm
+:
+如果存在
+System Management
+，则证明该域内已经安装了 SCCM 服务器
+通过 LDAP 搜索管理点对象，以定位 SCCM 站点信息
+:
+通过观察dNSHostName(DNS 主机名称)来定位sccm管理端地址
+通过WMI从命名空间中定位和查询SCCM站点信息
+Get-WmiObject -Namespace &#39;root/ccm&#39; -Query &#39;SELECT * FROM SMS_Authority&#39;
+Get-CimInstance -Namespace root/ccm -Query &#39;SELECT * FROM SMS_Authority&#39;
+利用工具
+使用SharpSccM查询站点信息以及定位服务端地址
+3.利用SCCM横向
+使用服务端下发命令横向到客户端
+1.在软件库中创建一个脚本
+此时的脚本是不允许执行的,因为还在待审批状态
+2.设置审批属性
+取消勾选脚本编写者需要其他脚本审批者
+3.脚本创建者自己审批(批准)
+4.下发命令让指定机器执行创建好的脚本
+不勾选定时执行,当脚本执行结束后会提示执行成功(可以选择修改密码\添加用户\从unc路径执行应用程序的方式横向)
+利用SCCM强制进行NTLM认证
+前置条件
+当SCCM启用自动站点分配和自动客户端推送安装功能时，若未明确禁用NTLM身份验证的回退（默认设置），并且客户端身份验证不需要PKI证书（默认设定），以及目标管理点必须能够通过445端口上的SMB访问或启用WebClient通过任何端口的HTTP访问时，攻击者可以利用这些条件将NTLM身份验证从管理点的安装和计算机账户强制转换为任意NetBIOS名称、FQDN或IP地址，从而允许凭据转发或破解。此操作可以在任何Windows SCCM客户端上由低权限用户完成
+实战中NTLM强制认证以横向移动
+在实战中利用 NTLM Relay 的一大难点就是我们在 VPS 监听了端口，但是目标机器的流量中继不过来,这里可以还使用StreamDivert直接将目标 Windows机器445的流量转发给指定VPS的指定端口
+首先，我们在 VPS 上执行如下命令进行监听，其中修改了监听端口为 1445
+proxychains4 -q ntlmrelayx.py -t 192.168.10.100 -smb2support --smb-port 1445  -socks
+StreamDivert配置文件信息如下:xxx.xxx.xxx.xxx是vps的Ip
+然后在目标出网机器以管理员权限执行如下命令：
+StreamDivert.exe config.txt -f -v
+在sccm客户端上使用SharpSCCM来进行强制认证
+以下仅证明能使用sccm进行强制ntlm认证并流量转发成功
+流程如下:(如果图画的不对请大佬们多多指正)
+Reference
+https://www.freebuf.com/articles/network/348619.html
+https://cloud.tencent.com/developer/user/1277458</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

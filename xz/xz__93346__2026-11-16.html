@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>一个伪造 Bearer 拿下 MCP 会话：LiteLLM MCP OAuth2 透传认证绕过复现与分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>一个伪造 Bearer 拿下 MCP 会话：LiteLLM MCP OAuth2 透传认证绕过复现与分析</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：一个伪造 Bearer 拿下 MCP 会话：LiteLLM MCP OAuth2 passthrough 认证绕过复现与分析</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-11-16
+ · 作者：SecurityPaper · <a href="https://xz.aliyun.com/news/93346" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：LiteLLM 是广泛部署的 LLM 网关/代理，将各家大模型 API 统一为 OpenAI 协议；其 MCP 网关（/mcp/ 系列端点）把多个后端 MCP 服务器聚合，由 LiteLLM 统一鉴权与访问控制后再暴露给 MCP 客户端（通常是大模型/Agent）。2026 年 6 月披露漏洞 GHSA-7488-6r32-c95q：未认证攻击者只需携带任意伪造的 Authorization: Bearer 头，即可建立&#34;已认证&#34;的 MCP 会话，列举并调用网关后配置的 MCP 工具，进而触达网关身后所有被聚合的工具与服务。CVSS 3.1 评分 8.8（High），属于 AI Agent 工具链（MCP 生态）中统一鉴权入口被绕过的典型案例。
+时间线：受影响版本 litellm &lt; 1.84.0；2026-06-30 漏洞公开（GitHub Advisory GHSA-7488-6r32-c95q）；修复 commit 73869f0（PR #26463，tighten public-route detection and OAuth2 fallback gating）随 v1.84.0 发布；2026-11-16 本文发布，完成漏洞版 1.83.6 与修复版 1.84.0 的对照复现与根因分析。
+攻击原理：根因是 OAuth2 透传的兜底逻辑缺陷。为支持把 OAuth2 token 透传给上游 MCP 服务器，当请求带 Authorization 头但不是合法 LiteLLM key 时，本意是将其视为待转发的上游 token；但 process_mcp_request() 的鉴权分发逻辑中，user_api_key_auth 校验抛出 401/403 异常后，except 分支将异常吞掉，无条件把鉴权结果设为空的 UserAPIKeyAuth()，该空对象在下游被当作合法的、已认证的会话上下文。认证失败本应拒绝，却被翻译成&#34;匿名但有效的会话&#34;，且未先确认该请求确实指向配置了 OAuth2 透传的上游服务器。
+攻击详情：利用条件极低——部署启用 /mcp/ 端点、版本 &lt; 1.84.0、攻击者可达该端点、请求带 Authorization 头但不带 x-litellm-api-key，token 内容可任意伪造。攻击调用链：攻击者发送 Authorization: Bearer &lt;garbage&gt;（无 x-litellm-api-key）→ has_explicit_litellm_key=False 而 oauth2_headers 非空 → 进入 elif oauth2_headers 分支 → user_api_key_auth(伪造 key) 抛 HTTPException(401) → except 捕获且 status==401 → validated_user_api_key_auth = UserAPIKeyAuth()（第 142 行，认证绕过）→ 返回有效会话 → 攻击者可列举/调用网关聚合的全部 MCP 工具。复现上，文章以最小 ASGI scope（仅含攻击者可控的 Authorization 头）直接调用 MCPRequestHandler.process_mcp_request()，并将依赖的 user_api_key_auth 替换为&#34;对无效 key 抛 401&#34;的等价函数：漏洞版 1.83.6 中伪造 Bearer 未被拒绝，返回 UserAPIKeyAuth（api_key=None，匿名兜底但被下游视为已通过鉴权）；修复版 1.84.0 中同一攻击被 401 拒绝。
+攻击特征：1）零凭据利用：无需任何有效凭据，任意垃圾 Bearer 即可通过鉴权，且&#34;带伪造 Bearer 反而比什么都不带更容易过&#34;——无任何鉴权头的 else 分支不捕获异常、如实拒绝，形成反直觉的绕过路径；2）典型反模式：except 吞掉认证异常并降级为&#34;已认证/空凭据对象&#34;，把&#34;token 不是我的 key（可能要走透传）&#34;与&#34;请求该不该被放行&#34;两件事混在一个 except 里，认证失败分支默认应拒绝却成了放行；3）影响面放大：统一鉴权入口被绕过后，波及其后所有被聚合的 MCP 工具与上游服务，构成 Agent 工具生态的横向暴露面；4）伴随问题：同一修复版本还将公共路由判断从 &#34;.well-known&#34; in str(request.url)（子串匹配，可被 query/host 走私）收紧为 request.url.path.startswith(&#34;/.well-known/&#34;)（path 前缀精确匹配）；5）修复与缓解：1.84.0 引入 _target_servers_use_oauth2() 门控，仅当请求确实指向 operator 配置了 auth_type=oauth2 的上游服务器时才回退匿名透传，否则照常抛出拒绝；临时缓解包括在反向代理/API 网关层拦截 /mcp/ 端点的外部访问、仅对确有 OAuth2 透传需求的上游开启该能力、对 MCP 端点施加独立的网络访问控制。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T18:48:36</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>一个伪造 Bearer 拿下 MCP 会话：LiteLLM MCP OAuth2 passthrough 认证绕过复现与分析</p>
+    <div class="analysis" style="white-space:pre-wrap;">LiteLLM 是用得很广的 LLM 网关/代理，它的 MCP 网关能把一堆后端 MCP 工具聚合起来、统一鉴权后再暴露给客户端。今年 6 月它披露了一个 MCP 认证绕过：一个
+未认证
+的攻击者，只要在请求里带一个
+随便编的
+Authorization: Bearer xxx
+，就能建立一个&#34;已认证&#34;的 MCP 会话，去列举和调用网关后面配置的 MCP 工具。
+根因很简单——为了支持&#34;把 OAuth2 token 透传给上游 MCP 服务器&#34;，鉴权处理在 LiteLLM key 校验失败时，没有拒绝，反而返回了一个
+空的、但有效的
+UserAPIKeyAuth()
+。
+一、漏洞说明
+Advisory：
+https://github.com/BerriAI/litellm/security/advisories/GHSA-7488-6r32-c95q
+LiteLLM 的 MCP Streamable HTTP 端点在处理鉴权时，支持&#34;OAuth2 透传&#34;：当请求带
+Authorization
+头、但不是合法 LiteLLM key 时，本意是把它当作要转发给上游 OAuth2 MCP 服务器的 token。问题在于它的兜底逻辑——LiteLLM key 校验抛出 401/403 后，
+except
+把异常吞掉，转而把鉴权结果设成一个空的
+UserAPIKeyAuth()
+。这个空对象在下游被当作一个合法的、已认证的会话。于是任何人带一个伪造的 Bearer 就能通过鉴权，拿到对 MCP 工具的访问权，进而触达网关后面连接的各类服务。
+二、基本信息
+公开时间
+2026-06-30
+编号
+GHSA-7488-6r32-c95q
+威胁类型
+认证绕过（OAuth2 passthrough fallback）
+CVSS 3.1
+8.8（High）
+利用条件
+无需有效凭据，带任意
+Authorization: Bearer
+头即可
+修复 commit
+73869f0
+（
+#26463
+）
+三、受影响版本
+litellm &lt; 1.84.0
+，修复于
+1.84.0
+。
+四、影响组件
+LiteLLM 是一个把各家大模型 API 统一成 OpenAI 协议的网关/代理，广泛部署在 LLM 应用后端。它的 MCP 网关（
+/mcp/
+系列端点）把多个后端 MCP 服务器聚合起来，由 LiteLLM 统一做鉴权与访问控制，再暴露给 MCP 客户端（通常是大模型 / Agent）。这类&#34;统一鉴权入口&#34;一旦被绕过，影响的是它身后所有被聚合的工具与服务。
+五、利用条件
+部署启用了 LiteLLM 的 MCP 网关端点（
+/mcp/
+）；
+版本
+&lt; 1.84.0
+；
+攻击者能访问到 MCP 端点；
+请求带一个
+Authorization
+头、但
+不带
+x-litellm-api-key
+——token 内容随便填。
+六、环境搭建
+两个隔离 venv 装漏洞版与修复版（都带 proxy 依赖）：
+python3 -m venv .venv-vuln
+. .venv-vuln/bin/activate &amp;&amp; pip install &#34;litellm[proxy]==1.83.6&#34; &amp;&amp; deactivate
+
+python3 -m venv .venv-fixed
+. .venv-fixed/bin/activate &amp;&amp; pip install &#34;litellm[proxy]==1.84.0&#34; &amp;&amp; deactivate
+复现直接调用
+真实
+的鉴权方法
+MCPRequestHandler.process_mcp_request()
+。唯一修改的是它依赖的
+user_api_key_auth
+——把它换成&#34;对无效 key 抛 HTTP 401&#34;，这正是该函数对伪造 LiteLLM key 的行为，
+这样就不必为复现去搭一整套带数据库的 proxy，而漏洞所在的方法本身是原样的代码：
+import asyncio, litellm
+from litellm.proxy._experimental.mcp_server.auth import user_api_key_auth_mcp as m
+from litellm.proxy._types import UserAPIKeyAuth
+from fastapi import HTTPException
+
+async def reject_invalid_key(*a, **k):      # 真实 user_api_key_auth 对伪造 key 的行为
+    raise HTTPException(status_code=401, detail=&#34;Invalid proxy server token passed&#34;)
+m.user_api_key_auth = reject_invalid_key
+
+def scope(bearer):                           # 最小 ASGI 请求：只带攻击者可控的 Authorization 头
+    return {&#34;type&#34;: &#34;http&#34;, &#34;method&#34;: &#34;POST&#34;, &#34;path&#34;: &#34;/mcp/&#34;, &#34;query_string&#34;: b&#34;&#34;,
+            &#34;headers&#34;: [(b&#34;authorization&#34;, bearer.encode())]}
+
+async def main():
+    result = await m.MCPRequestHandler.process_mcp_request(scope(&#34;Bearer totally-fake-attacker-token&#34;))
+    auth: UserAPIKeyAuth = result[0]
+    print(&#34;返回:&#34;, type(auth).__name__, &#34;| api_key =&#34;, repr(auth.api_key), &#34;| user_role =&#34;, auth.user_role)
+
+asyncio.run(main())
+七、漏洞复现
+1、漏洞版 1.83.6
+运行上面的代码
+伪造的 Bearer 没有被拒绝，
+process_mcp_request
+返回了一个
+UserAPIKeyAuth
+——一个合法的、已认证的会话上下文（
+api_key=None
+只是说明它是匿名兜底出来的，但在下游一样被当作&#34;已通过鉴权&#34;）。
+2、修复版 1.84.0
+使用1.84.0版本的运行
+同一攻击在修复版里被 401 拒绝。
+八、漏洞分析
+1、鉴权分发逻辑
+litellm/proxy/_experimental/mcp_server/auth/user_api_key_auth_mcp.py
+的
+process_mcp_request()
+，按请求头选择怎么鉴权（1.83.6）：
+120        if &#34;.well-known&#34; in str(request.url):   # public routes
+121            validated_user_api_key_a
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OpenCode 命令执行漏洞（CVE-2026-22812） - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>OpenCode 命令执行漏洞（CVE-2026-22812）</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：OpenCode 命令执行漏洞(CVE-2026-22812)</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-14
+ · 作者：SecurityPaper · <a href="https://xz.aliyun.com/news/91203" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+OpenCode 是一款开源 AI 编码代理（AI Coding Agent），其 1.0.216 之前的版本存在未经身份验证的 HTTP 服务器（CVE-2026-22812）。该服务器默认监听在 127.0.0.1:4096，允许任何本地进程或通过宽松 CORS 策略的任意网站以用户权限执行任意 shell 命令，构成典型的 AI Agent 本地服务暴露导致的远程命令执行（RCE）风险。该漏洞已在 1.0.216 版本中修复。
+
+时间线：
+- 漏洞影响 OpenCode 1.0.216 之前的所有版本
+- 漏洞在 1.0.216 版本中被修复
+- 文章发布于 2026-01-14，作者在漏洞披露后第一时间进行了分析与复现
+
+攻击原理：
+1. OpenCode 基于 Hono 框架构建 HTTP 服务器，代码中使用了 cors() 中间件但未传入任何配置参数，导致默认允许所有来源（Origin）的跨域请求；
+2. 服务器未对请求进行身份验证，攻击者可通过 POST /session 接口创建会话并获取 sessionID；
+3. 随后通过 POST /session/:sessionID/shell 接口提交任意命令（请求体包含 agent 和 command 字段），即可在受害者主机上以用户权限执行任意 shell 命令；
+4. 由于服务仅监听 127.0.0.1:4096，远程利用需借助 CORS 缺陷：攻击者构造恶意网页，受害者访问该页面后，浏览器会向 127.0.0.1:4096 发起跨域请求，从而实现远程触发 RCE。
+
+攻击详情：
+- 第一步：向 http://127.0.0.1:4096/session 发送 POST 请求（Content-Type: application/json，请求体为 {}），从响应中获取会话 ID；
+- 第二步：向 /session/{sessionID}/shell 发送 POST 请求，请求体为 {&#34;agent&#34;: &#34;build&#34;, &#34;command&#34;: &#34;&lt;任意命令&gt;&#34;}，实现命令执行；
+- 作者提供了完整的恶意 HTML 演示页面（PoC），页面加载时自动执行漏洞利用流程，模拟恶意网站对用户本地 OpenCode 服务器的攻击，支持自定义目标地址与待执行命令（如 Windows 的 calc.exe 或 Linux 的 whoami/id 等）。
+
+攻击特征：
+1. 未授权访问：HTTP 服务器无任何身份验证机制，任何能触达该端口的进程或网页均可调用命令执行接口；
+2. CORS 配置缺陷：cors() 中间件零配置使用导致任意来源跨域请求被放行，将仅监听回环地址的本地服务暴露给远程攻击者；
+3. 本地服务远程化利用：结合恶意网页实现&#34;路过式&#34;（drive-by）攻击，无需受害者安装额外软件，仅需访问恶意页面即可触发；
+4. 以用户权限执行任意命令，可进一步导致主机完全沦陷（如植入持久化后门、窃取凭据等）；
+5. 该漏洞属于 AI Agent 工具链安全问题的典型案例——AI 编码代理自带的高权限 shell 执行能力叠加未鉴权的本地 API 服务，放大了攻击面，是 AI Agent 安全面临的真实威胁。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T00:30:27</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>OpenCode 命令执行漏洞(CVE-2026-22812)</p>
+    <div class="analysis" style="white-space:pre-wrap;">前言
+前几天刚好下载了一个OpenCode，出漏洞了，刚好分析一下
+漏洞概述
+OpenCode 是一款开源 AI 编码代理。在 1.0.216 版本之前，OpenCode 会自动启动一个未经身份验证的 HTTP 服务器，该服务器允许任何本地进程（或通过宽松 CORS 的任何网站）以用户的权限执行任意 shell 命令。此漏洞已在 1.0.216 版本中修复。
+漏洞分析/复现
+通过下面的接口可以获取seesion
+POST /session HTTP/1.1
+Host: 127.0.0.1:4096
+sec-ch-ua: &#34;Chromium&#34;;v=&#34;143&#34;, &#34;Not A(Brand&#34;;v=&#34;24&#34;
+sec-ch-ua-mobile: ?0
+Sec-Fetch-Site: none
+Sec-Fetch-Mode: navigate
+Sec-Fetch-User: ?1
+Sec-Fetch-Dest: document
+Accept-Encoding: gzip, deflate, br
+Connection: keep-alive
+Content-Type: application/json
+Content-Length: 2
+
+{}
+可以通过/session/:sessionID/shell此接口命令执行,sessionID为上面返回包里面的id
+本地测试一下，的确可以RCE
+但是4096端口默认是监听在127.0.0.1的，如何远程触发呢？
+使用Hono框架构建了一个http服务器，
+代码中使用了
+cors()
+中间件，但没有传入任何配置参数，这导致默认允许所有来源的跨域请求
+于是我们可以构造一个恶意页面，当用户访问这个页面时，由于存在cors跨域，会请求127.0.0.1:4096
+&lt;!DOCTYPE html&gt;
+&lt;html lang=&#34;zh-CN&#34;&gt;
+&lt;head&gt;
+    &lt;meta charset=&#34;UTF-8&#34;&gt;
+    &lt;meta name=&#34;viewport&#34; content=&#34;width=device-width, initial-scale=1.0&#34;&gt;
+    &lt;title&gt;CVE-2026-22812 漏洞演示&lt;/title&gt;
+    &lt;style&gt;
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: &#39;Segoe UI&#39;, Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+        
+        .container {
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            max-width: 800px;
+            width: 100%;
+            padding: 30px;
+        }
+        
+        h1 {
+            color: #d32f2f;
+            margin-bottom: 10px;
+            font-size: 24px;
+        }
+        
+        .warning {
+            background: #fff3cd;
+            border: 1px solid #ffc107;
+            border-radius: 6px;
+            padding: 15px;
+            margin-bottom: 20px;
+            color: #856404;
+        }
+        
+        .warning strong {
+            color: #d32f2f;
+        }
+        
+        .config-section {
+            margin-bottom: 25px;
+        }
+        
+        label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: 600;
+            color: #333;
+        }
+        
+        input[type=&#34;text&#34;] {
+            width: 100%;
+            padding: 10px;
+            border: 2px solid #ddd;
+            border-radius: 6px;
+            font-size: 14px;
+            transition: border-color 0.3s;
+        }
+        
+        input[type=&#34;text&#34;]:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+        
+        .button-group {
+            display: flex;
+            gap: 10px;
+            margin-top: 20px;
+        }
+        
+        button {
+            flex: 1;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 6px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+     
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

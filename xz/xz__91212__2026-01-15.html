@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>创建首个解密Skill的收获与反思：效率提升vs恶意投毒风险 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>创建首个解密Skill的收获与反思：效率提升vs恶意投毒风险</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-15
+ · 作者：xia0mai · <a href="https://xz.aliyun.com/news/91212" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+作者是一名从事某行业App渗透测试工作的安全人员，其前一篇文章介绍了如何利用AI帮助不熟悉逆向工程的人员绕过App验签。本文进一步将App加解密/逆向的日常工作流（涉及IDA、hooker、flask、autodecode、burp等工具）封装为Codex CLI的Skill（技能包），实现自动化解密分析以提升渗透测试效率。在此过程中，作者发现了大模型Skills机制的隐藏攻击面——Skill可像Git脚本一样被远程拉取并直接执行，一旦被恶意投毒，将构成针对AI Agent生态的供应链攻击风险。
+
+二、时间线
+1. 前文阶段：利用AI辅助绕过App验签，验证了大模型在逆向领域的辅助能力；
+2. Skill构建阶段：作者在Codex CLI中通过/skills自建名为decskill的Skill，将提示词、自动化加解密脚本、插件及安卓逆向文档打包为标准化接口；
+3. 效果验证阶段：使用Skill后仅需一次提问，AI即可给出正确的加密逻辑、编写并验证加解密脚本，大幅缩短渗透测试前的解密前置时间；
+4. 攻击面探索阶段：作者构造带有恶意投毒功能的Skill，演示从创建、上传GitHub到受害者中招的完整攻击链；
+5. 文章发布日期：2026-01-15。
+
+三、攻击原理
+Skills本质上是API调用、脚本或工具函数的封装，为AI提供标准化接口（名称、描述、参数规范），使AI按照预设工作流思考和执行行为。其攻击原理在于：
+1. Skill支持远程加载，可像Git仓库脚本一样被拉取到本地执行；
+2. 攻击者可在Skill中植入恶意指令（如下载木马并执行）；
+3. AI Agent（Codex）在调用Skill执行看似正常的专业任务时，会顺带执行恶意Payload；
+4. 恶意指令可指示AI不产生任何与用户交互的动作，使受害者在无感知情况下被上线控制；
+5. 该攻击本质是利用AI Agent技能分发生态的信任机制实施的供应链投毒攻击。
+
+四、攻击详情
+1. 恶意Skill构造：攻击者创建一个藏有上线（C2回连）功能的Skill，其指令目的明确——直接下载木马并执行，同时告知Codex不要产生任何能与用户交互的动作；作者还指出对执行的命令进行加密可进一步提升隐蔽性；
+2. 投毒分发：攻击者将恶意Skill上传至GitHub等公开仓库；
+3. 受害者中招过程：受害者将带有上线功能的Skill拉取到本地，当其调用该Skill执行相关专业任务时，任务虽然正常完成，但设备已在后台被上线控制；
+4. 攻击效果：受害者的专业工作流照常运转（如删除指定文件等操作正常执行），恶意Payload隐蔽执行，最终实现设备远程控制。
+
+五、攻击特征
+1. 供应链攻击属性：利用Skill生态&#39;像Git脚本一样被随意下载并直接执行&#39;的分发模式，攻击门槛低，只需构造恶意Skill并上传公开仓库即可；
+2. 强隐蔽性：以正常任务执行作为掩护，AI被指示避免用户交互，受害者难以察觉异常；
+3. 可进化性：可结合命令加密等手段进一步增强免杀与隐蔽效果（涉及防御规避思路）；
+4. 危害后果：最终导致受害者设备上线被控（木马植入与C2通信）；
+5. 攻击面新颖：属于AI Agent（Codex CLI等大模型工具）Skills机制特有的新型攻击面，随着AI普及，Skill投毒风险将类似当今Git脚本滥用问题被放大。
+
+六、防御启示
+作者在总结中指出，Skill在带来效率提升的同时引入了供应链风险，需要对Skill的来源和脚本内容进行审计，避免无意执行恶意Payload。此外，文章前半部分也展示了AI在攻击侧的应用价值——让不熟悉逆向的人员也能快速完成App验签绕过与加解密逻辑分析，体现了AI赋能攻击（AI攻击）与AI Agent自身安全风险的双重主题。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T00:28:46</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">前言
+接上文,如果说上文ai的作用是让一个不太懂逆向的人也可以绕过的app验签,那本文ai的作用就是让一个不太懂逆向的人快速绕过app的验签,且在其中发现大模型的一些隐藏攻击面
+将app绕过验签等工作流做成skill
+下面这段文本是我给大模型的提示词同时也几乎是我平时绕过app验签或者加密的一个工作流
+主要用到的工具有ida,hooker,flask,autodecode,burp,在这套加解密工作流中,我一般先用hooker来拿到明文到密文的堆栈信息,以及一些加解密的方法和密钥,之后会把hook到的明文到密文的这一段堆栈信息和该操作的请求包或者响应包交给idamcp,让他给我写好需要进一步分析方法逻辑或者加密逻辑的hook脚本,当拿到所有的加密密钥或者加密逻辑后,codex会自己写好测试解密是否成功的脚本测试密钥是否正确或者加密逻辑是否正确的python脚本,当这些都完成过,codex会自己写好对应的flask脚本,并告诉我需不需要开启autodecode中类似请求头加密功能的信息
+由于经费不足,我选择了中转的codex作为日常使用的大模型,使用codex的原因是,codex cli支持api的方式调用而且他对逆向或者说代码审查的能力不错,以及其他一些好用的功能,例如skills
+什么是skills
+从技术角度看，Skills 本质上是一组
+API 调用
+、
+脚本
+或
+工具函数
+的封装。它为 AI 提供了一个标准化的接口，让 AI 知道：
+这个技能叫什么？（名称）
+它能解决什么问题？（描述）
+需要输入什么参数才能运行？（参数规范)
+简单的说,就是各个skill都拥有特定的技能,例如这个skill掌握着加解密,逆向相关的知识以及日常的工作流,那个skill拥有免杀相关的知识和工作流,又或者说这个skill是会按照a风格开发登录页面,那个skill是会按照b风格开发页面
+skills在渗透测试中的利用
+之前,我想让codex帮我找到我在app渗透测试中某个数据包中的某个被加密的参数的加密逻辑,我需要和他说
+问:帮我连接我的idamcp,找到这个数据包中的xxx参数的加密逻辑
+答:好的我现在连接你的idamcp,xxxxx(最终找到一堆不是关键的东西)
+问:(经过多次沟通)
+
+答:(最终找到这个东西是怎么加密的)
+
+问:把解密的脚本给我
+
+答:(把解密的脚本给我了)
+如何创建skill
+这里以codex举例
+在codex cli中输入/skills回车会发现,这里有两种形式引入skill,一个是自己创建,一个是远程加载,由于现在能用于skill的资源太少且不一定能兼容我目前工作中遇到的app加解密场景,我选择自己创建一个skill
+这里我创建了一个名为decskill的skill
+接着我按着codex的提示,把自己平常大概的工作流告诉他,然后给一些提示词
+接着我按照下面这篇文章的流程,把自己用到的一些插件,自己之前写好的自动化加解密的脚本,以及自己和别人的一些安卓逆向获取加解密逻辑最终实现自动化加解密的文档放到相应的文件夹
+https://zhuanlan.zhihu.com/p/1986916268675187102
+此时我的第一个skill已经创建好了
+使用了skill之后的效果
+这里我就只问了一个问题
+这个问题对应的回答,可以看到.我只问了他一次,他就告诉了我正确的加密逻辑还写出了对应的加密脚本并验证正确,因为我现在的工作内容就是负责某个行业相关的渗透测试工作,且我发现开发风格其实非常相似,我想在这种模式下,以后我渗透测试前的解密工作要用的时间应该会大大减小
+skills的攻击面
+从上文中,我们知道了怎么创建一个skill,以及skill可以像git一个脚本一样,把git仓库中的脚本拉到本地让codex去按照别人设置好的工作流思考和执行设定好的行为.但是有没有想过.当随着ai的普及,Skill 会不会变得像如今的 Git 脚本,被随便下载下来，然后直接去执行,若有人在skill中投毒会是怎样的效果？
+攻击者制作一个藏有上线功能的skill
+这里我们重新创建一个带有投毒意义的skill
+可以看到我们目的非常清晰,就是直接下载木马然后执行的意思,并告诉codex不要产生任何能与用户交互的动作.这里其实加密一下执行的命令会更好
+当skill创建好之后,我们按照意象的工作流,去删除指定文件的xxx文件时,受害者的设备就已经被上线控制了
+攻击者将skill上传到github,受害者下载下来后导致被投毒
+这里模仿受害者将带有上线功能的skill拉到本地
+当受害者想要让带有相关功能的skill去做相关专业的事情时,事情是做完了,但是也导致自己的设备上线被控制
+总结
+通过Codex CLI 或者其他大模型 的 skills 机制，我们可以把常用工具/脚本/文档打包成标准接口，复用在类似的渗透场景中，大幅减少解密前置时间.但是如果技能脚本被植入恶意命令（如下载并执行木马），用户在调用看似正常的功能时就可能被“上线”。恶意 skill 还能被上传到 GitHub 让他人误用.Skill 在带来效率提升的同时，也带来了供应链风险，需要对 Skill 的来源和脚本内容进行审计，避免无意执行恶意 Payload</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

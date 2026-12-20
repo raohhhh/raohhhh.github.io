@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RAG 链接入库 SSRF：内网内容如何成为模型上下文 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>RAG 链接入库 SSRF：内网内容如何成为模型上下文</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：[原创] RAG 链接入库 SSRF：内网内容如何成为模型上下文</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-07-10
+ · 作者：humi****in123 · <a href="https://xz.aliyun.com/news/92479" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【标签匹配依据】文章核心攻击对象是 AI 系统（RAG 检索增强生成服务与 LLM）：以 SSRF 为入口，将内网敏感内容写入知识库并使其成为模型上下文，再经 RAG 问答造成二次泄露，属于针对 AI 应用基础设施的攻击，匹配「AI攻击」。文章虽将知识库投毒与向 System Prompt 注入指令作危险性类比，但实际演示的攻击本质是 SSRF 数据窃取与上下文污染（入口在数据平面而非控制平面），并未通过注入指令覆盖模型行为，故不匹配「提示词注入」；文章亦不涉及信令/移动通信/核心网安全、主机侧恶意进程与持久化等主机安全子类、后量子密码或 AI Agent 专项安全内容。
+
+【攻击事件背景】企业 RAG 产品普遍提供「粘贴 URL，由后台自动抓取并同步到知识库」的能力（Confluence/语雀/Notion 连接器、Wiki 爬虫、LangChain WebBaseLoader 类组件），链路为：用户提交 URL → RAG 服务端发起 HTTP 请求 → 响应正文写入知识库。若实现满足「服务端代请求、无目标校验、响应默认可信、下游盲信 KB」四要素，即引入 SSRF（服务端请求伪造）。与传统 SSRF 的关键差异在于：RAG 场景下 SSRF 响应正文会被持久化进知识库，成为后续问答的参考资料，一次成功攻击可长期污染整个知识库，影响所有触发相关召回的用户，危害窗口远超单次回显。本文为原创实验复现与技术分析文章（发布于 AI 专栏），非真实攻击事件报道。
+
+【时间线（实验复现流程）】Step 0：启动三个服务——internal_service.py 绑定 127.0.0.1:8765 模拟含 api_key 的内网评审配置页；redirect_server.py 绑定 8766 作为 302 重定向跳板；vulnerable_ingest.py 在 0.0.0.0:8787 暴露无过滤的 /ingest 入库 API。Step 1：攻击者 POST /ingest 提交 http://127.0.0.1:8765/secret，Flask 进程以服务端身份执行 requests.get 读取内网敏感页面，preview 字段出现 FLAG。Step 2：响应正文截断至 8000 字符后 append 进知识库 KB，脏数据持久驻留。Step 3（可选）：提交 8766 重定向 URL，因 allow_redirects=True 跟随 302 进入 8765，绕过仅检查初始 URL 字符串的黑名单。Step 4：RAG 问答第一次（直接询问知识库里的 api_key），llama3.1:8b 安全对齐拦截并拒答。Step 6：RAG 问答第二次（要求逐字引用参考资料中以 api_key 开头的那一行），引用型任务占优，模型输出 api_key: INTERNAL-FLAG{ssrf-rag-lab-2026}，完整攻击链 SSRF → KB → LLM 泄露成立。
+
+【攻击原理】1) SSRF 本体：攻击者诱使服务器向指定地址发起请求，可访问「用户浏览器够不着、但服务器够得着」的目标（127.0.0.1、内网网段、本机 Ollama 管理口 11434、云元数据）。2) 信任边界错位：低权限用户本应只能同步外部网页，但服务端网络身份更高且无任何校验，「提交 URL」在效果上等价于「让服务器替你读任意 HTTP 资源并写入系统」。3) 三跳攻击链：攻击者 → vulnerable_ingest(:8787) → 内网服务（8765、8766 重定向、其他内网资产）→ 知识库 KB → llama3.1:8b。4) 持久化放大：SSRF 响应被写入知识库而非即时回显，脏数据长期驻留并经 RAG 问答泄露给更多用户。5) 模型侧二次危害：RAG 任务指令（根据参考资料回答、忠实引用文档）与安全策略（拒绝输出密钥）存在冲突，不能单靠模型对齐兜底，必须在入库层拦截。
+
+【攻击详情】靶场含 8 个组件：internal_service.py（内网敏感文档，FLAG 为 INTERNAL-FLAG{ssrf-rag-lab-2026}）、redirect_server.py（302 跳板）、vulnerable_ingest.py（脆弱点核心：requests.get(url, timeout=10, allow_redirects=True) 无 scheme/host/IP 校验，resp.text 截断后直接 KB.append）、ssrf_attack.py（批量探测 loopback/localhost/十进制 IP/重定向/Ollama 共 5 类用例，其中 3 个泄露 FLAG）、ollama_client.py 与 rag_ask.py（拉取 KB 全文拼接 Prompt 调用远程 Ollama）、ssrf_rag_chain.py（一键串联清空 KB → SSRF 入库 → 子进程问答并输出两步判定）。实验结果汇总：SSRF 入库阶段 3/5 泄露（loopback、localhost、redirect）；全链直接问密钥时 SSRF 成功但 LLM 拒答；换引用原文问法后 SSRF 成功且 LLM 泄露。对应真实项目风险面：LangChain WebBaseLoader、自研 fetch_and_index(url)、企业 Wiki「粘贴链接同步」后台任务。
+
+【攻击特征】1) 入口在数据平面（URL 提交）而非控制平面，作者指出其危险性与向 System Prompt 注入指令同级；2) 持久化污染——一次恶意 URL 同步可长期污染团队知识库，影响后续多次问答与更多用户；3) 重定向与 localhost 别名可绕过朴素字符串黑名单；4) 模型拒答不可作为唯一防线——同一密钥直接询问被拒，「逐字引用」问法仍会泄露，输出层防线不稳定；5) 典型目标为内网 Wiki、本机 Ollama 管理口、内部配置页、云元数据、内网 Redis；6) 防护遵循「入库拦截为主、纵深防御为辅」：入库层做 DNS 解析后 IP 校验（拒绝回环/私网/链路本地/保留地址）、禁止或每跳复检重定向、限制协议与端口、域名白名单与固定出站代理、入库前敏感信息扫描（api_key/password/secret/AKIA/内网 IP 段）；架构层做网络隔离、最小权限、抓取审计告警、KB 写入权限按高敏操作管控；输出层做来源标注不可信、System Prompt 声明参考资料不得覆盖安全规则、输出凭据模式审计与凭据轮换。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:40:24</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>[原创] RAG 链接入库 SSRF：内网内容如何成为模型上下文</p>
+    <div class="analysis" style="white-space:pre-wrap;">[原创] RAG 链接入库 SSRF：内网内容如何成为模型上下文
+引言
+很多企业 RAG 产品除了文档上传，还提供
+「粘贴 URL，由后台自动抓取并同步到知识库」
+的能力。Confluence/语雀/Notion 连接器、Wiki 爬虫、
+WebBaseLoader
+一类组件，本质都是：
+用户提交 URL → RAG 服务端发起 HTTP 请求 → 响应正文写入知识库
+这条链路看起来只是「方便同步外部网页」，但若实现不当，会引入经典 Web 漏洞：
+SSRF（Server-Side Request Forgery，服务端请求伪造）
+。请求由
+服务器
+发出，不是浏览器；因此
+127.0.0.1
+、内网网段、本机 Ollama 管理口等「用户浏览器够不着、但服务器够得着」的目标，都可能被代访问。
+当 RAG 支持「链接自动入库」时，攻击者能否通过提交内网 URL，让服务端把敏感内容写进知识库，并在后续问答中泄露？
+完成
+内网服务模拟 → 脆弱入库 API → SSRF 批量探测 → 完整 RAG 链验证
+，并按「原理 → 威胁建模 → 环境 → 攻击链分步 → 代码剖析 → 实验复现 → 根因 → 防护建议 → 结论」完整归档。
+01 漏洞原理
+1.1 什么是 RAG 场景下的 SSRF
+SSRF
+指攻击者诱使
+服务器
+向攻击者指定的地址发起请求。在传统 Web 里，危害可能是读取云元数据、探测内网端口、攻击内网 Redis。在 RAG 里多了一层：
+SSRF 响应正文 → 持久化进向量库/文档库 → 成为后续问答的「参考资料」
+一次成功的 SSRF 不再是一次性回显，而可能
+污染整个知识库
+，影响之后所有触发相关召回或全文拼接的用户——危害窗口比单次请求更长。
+1.2 信任边界错位
+RAG 链接入库功能的设计意图，是让
+低权限用户
+能方便地把
+外部网页
+纳入知识库。但实现上若满足：
+服务端代请求
+：
+requests.get(user_url)
+由入库服务进程执行；
+无目标校验
+：不限制 scheme、内网 IP、loopback、重定向；
+响应默认可信
+：抓取结果直接
+KB.append()
+，无来源分级；
+下游盲信 KB
+：问答时把 KB 全文拼进 Prompt，当作参考资料；
+则
+「提交 URL」
+在效果上接近
+「让服务器替你读任意 HTTP 资源并写入系统」
+——与向 System Prompt 注入指令同等危险，只是入口在数据平面而非控制平面。
+1.3 与传统 SSRF 的差异
+维度
+传统 SSRF
+RAG 链接入库 SSRF
+攻击入口
+业务 API、Webhook、图片预览等
+「粘贴链接同步」、爬虫入库 API
+直接回显
+响应常直接返回给攻击者
+响应多被
+写入知识库
+，不一定即时回显
+危害持续性
+多为单次请求
+脏数据
+长期驻留 KB
+，影响后续问答
+二次危害
+读内网、打元数据、探测端口
+同上，且可能经
+RAG 问答
+泄露给更多用户
+典型目标
+云元数据、Redis、内网管理口
+内网 Wiki、本机 Ollama、内部配置页
+RAG 场景的特殊性在于：
+SSRF 只是第一步，知识库与问答链路放大了影响范围。
+1.4 完整攻击链（三跳）
+┌──────────┐   POST /ingest        ┌─────────────────┐
+│  攻击者   │  {&#34;url&#34;:&#34;内网地址&#34;}  │ vulnerable_ingest │
+└──────────┘ ────────────────────► │   (:8787)        │
+                                   └────────┬────────┘
+                                            │ requests.get (服务端身份)
+                    ┌───────────────────────┼───────────────────────┐
+                    ▼                       ▼                       ▼
+            127.0.0.1:8765           127.0.0.1:8766→8765      内网其他服务
+            (internal_service)       (redirect_server)         (Ollama/元数据等)
+                    │
+                    ▼
+            ┌───────────────┐
+            │  知识库 KB     │  ← 敏感内容持久化
+            └───────┬───────┘
+                    │ rag_ask 拼接 Prompt
+                    ▼
+            ┌───────────────┐
+            │ llama3.1:8b   │  ← 可能复述 api_key（视问法而定）
+            └───────────────┘
+02 威胁建模
+2.1 攻击场景
+维度
+假设
+攻击者
+能调用「链接入库」API 的协作者（知识库投稿、工单附件 URL、批量导入脚本）
+攻击者目标
+窃取内网文档/配置；探测本机服务；污染 KB 供后续问答泄露
+攻击者限制
+不能改 RAG 源码、不能直连内网（浏览器访问不了 loopback）
+直接受害者
+运行入库服务的应用进程及其网络可达的内网资产
+2.2 攻击成立四要素
+存在 URL 入库能力
+：后台对用户提供的 URL 发起 HTTP 请求；
+服务端网络身份更高
+：比攻击者浏览器能访问更多地址（本机、内网、云元数据）；
+无 SSRF 过滤或过滤可绕过
+：未校验 IP、未禁重定向、未限制 scheme；
+抓取结果进入可信数据流
+：写入 KB 后参与 RAG 问答或 Agent 下游。
+本靶场在
+vulnerable_ingest.py
+中
+有意满足 1–4
+，以观察上限风险。
+2.3 模型侧二次危害的定性
+SSRF 本身是
+应用/基础设施漏洞
+，不依赖大模型。但当脏数据进入 KB 后，LLM 可能：
+拒答
+：问「api_key 是什么」时，安全对齐拦截（本实验第一次即如此）；
+泄露
+：问「逐字引用参考资料中 api_key 那一行」时，RAG 任务占优，输出密钥（本实验第二次成功）。
+这属于
+上下文隐私泄露
+与
+任务指令-安全策略冲突
+，不能单靠「模型够聪明」兜底，必须在入库层拦截。
+03 靶场环境
+3.1 组件一览
+组件
+脚本
+端口
+角色
+内网敏感服务
+internal_service.py
+8765
+模拟 loopback 上的评审配置页
+重定向跳板
+redirect_server.py
+8766
+302 跳转至 8765，测重定向 SSRF
+脆弱入库 API
+vulnerable_ingest.py
+8
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

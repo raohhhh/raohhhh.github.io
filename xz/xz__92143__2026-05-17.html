@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>「幻核-1」在PNG像素里藏一把刀 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>「幻核-1」在PNG像素里藏一把刀</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-05-17
+ · 作者：野指针 · <a href="https://xz.aliyun.com/news/92143" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、无文件攻击、防御规避        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+本文并非真实攻击事件复盘，而是&#34;幻核&#34;系列技术博客的第1篇（发布于2026-05-17，原始标签为二进制安全），系统性讲解了一种将PNG图像LSB隐写术与无文件内存执行相结合的攻击链路，核心目标是绕过终端安全产品以&#34;可执行文件&#34;为中心的静态检测逻辑（扫PE头、查ELF magic、hook进程创建API）。文章同时给出了完整的编码器/解码器实现、跨平台无文件加载代码及对应的检测方案，属于典型的红队攻击技术与防御对策并重的深度技术文章。
+
+【时间线】
+文章描述的攻击链分四个阶段：
+- Phase 1 准备：攻击者选择正常图片作为cover，用编码器将shellcode嵌入像素RGB通道LSB，生成隐写PNG；
+- Phase 2 武器化：生成的PNG文件MIME类型正常、文件头合法（89 50 4E 47 magic），杀软静态扫描无告警，任何图片查看器可正常渲染；
+- Phase 3 投递：通过邮件附件、网页img标签、即时通讯等渠道发送，需规避微信/Twitter/Facebook等会对上传图片重编码而破坏LSB数据的平台，选择邮件附件、自建Web服务器、部分网盘直链等不重编码信道；
+- Phase 4 执行：目标主机loader读取PNG→解码像素→提取LSB→CRC32校验→分配RWX/RX内存→跳转执行，全程无可执行文件落盘。
+
+【攻击原理】
+1. LSB隐写：每个像素通道（0-255）的最低bit仅贡献1/256色值，修改带来的颜色偏差约0.39%，远低于人眼分辨能力。采用RGB三通道LSB（不碰Alpha通道），256×256 RGBA图可提供24KB有效载荷空间，足以容纳绝大多数shellcode。
+2. 数据帧设计：[4字节payload长度（little-endian）][payload数据][4字节CRC32校验]，CRC覆盖长度头与载荷，用于完整性验证，图片被重编码时立即校验失败。
+3. 无文件执行：Linux侧通过mmap匿名RWX页直接执行shellcode；在强制W^X策略下先mmap RW写入再mprotect切换为RX；亦可用memfd_create配合fexecve执行完整ELF（/proc/pid/fd可见但磁盘无路径）。Windows侧通过VirtualAlloc先PAGE_READWRITE写入、VirtualProtect改PAGE_EXECUTE_READ，并利用EnumSystemLocalesA/EnumFontsW/CertEnumSystemStore等合法API回调间接跳转执行，使调用栈呈现ntdll→合法API→callback的伪装形态，规避EDR对直接call shellcode的标记。
+
+【攻击详情】
+- 编码器基于Python+PIL+numpy实现，将帧数据展开为MSB-first bit数组写入RGB通道LSB，compress_level=9最大压缩，实测文件大小变化仅5字节（远低于1%）；
+- 演示载荷为x86-64 Linux的execve(&#34;/bin/sh&#34;) shellcode（25字节，hex: 4831f65648bb2f62696e2f736800534889e74831d2b03b0f05），帧利用率仅0.13%，差异放大128倍后仍几乎全黑，LSB位平面视觉上完全无法区分；
+- 攻击方对抗增强手段：①嵌入前用ChaCha20/AES-CTR流密码加密载荷，密文统计均匀，使卡方检验、RS分析等统计隐写检测更难命中，密钥经DNS TXT等其他信道传递；②基于密钥SHA256派生种子的Fisher-Yates shuffle随机化像素嵌入顺序，无密钥则无法定位被修改像素；③对图片做Laplacian滤波，优先在纹理复杂的高频区域嵌入，降低统计异常。
+- 文章还列举了BMP（像素直存）、JPEG（DCT系数，jsteg）、WAV（PCM采样LSB，1分钟CD音质可藏约1MB）、GIF（调色板索引）、PDF（对象流/空白字符）等其他可隐写载体。
+
+【攻击特征】
+- 载荷从头到尾不以可执行文件形式存在，全程无磁盘落盘，静态检测射程外；
+- 载体文件格式完全合法，静态扫描判定CLEAN，视觉与文件大小均无异常；
+- 行为侧可识别模式：读取图片文件→图片解码→分配RWX/RX内存→向该内存写入数据→执行；
+- 关键监控点：mmap带PROT_EXEC的匿名内存分配、VirtualAlloc/VirtualProtect涉及PAGE_EXECUTE_*权限、非典型进程（命令行工具/服务进程）突然加载libpng/GDI+、memfd_create后紧跟fexecve；
+- 防御检测手段：zsteg/StegExpose隐写分析工具、网络出口对图片做有损重编码（PNG→JPEG→PNG）破坏LSB数据、内存YARA扫描（匹配syscall指令0F 05、int80、/bin/sh、ntdll.dll等特征）。
+
+【标签匹配依据】
+- 无文件攻击：文章0x06节标题即为&#34;无文件加载：从像素到代码执行&#34;，核心链路为载荷藏于图片、内存中展开执行、全程无可执行文件落盘，是典型的无文件攻击技术详解；
+- 防御规避：全文主旨即绕过杀软/EDR静态检测，涵盖合法文件格式伪装、API回调跳板伪装调用栈、载荷加密、嵌入位置随机化、高频区域嵌入等系统性规避手段；
+- 主机威胁检测：0x08节系统给出主机侧行为检测（RWX内存分配监控、进程加载图片库异常）、隐写分析工具、网关重编码、内存YARA规则等检测方案，具备主机威胁检测的实质内容。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T21:48:38</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">0x00 为什么是图片
+终端安全产品的检测逻辑，核心还是围绕&#34;可执行文件&#34;做文章——扫PE头、查ELF magic、hook进程创建API。但如果载荷从头到尾就没以可执行文件的形式存在过呢？
+一张
+.png
+：
+文件头是合法的
+89 50 4E 47
+任何图片查看器都能正常渲染
+丢给杀软静态扫描：
+CLEAN
+但这张图的每个像素的最低位（LSB），拼起来就是一段shellcode。
+0x01 PNG格式
+PNG的结构非常干净——一个8字节签名打头，后面跟若干chunk，每个chunk格式统一：
+| Length (4B, big-endian) | Type (4B, ASCII) | Data (Length字节) | CRC32 (4B) |
+关键chunk就几个：
+Chunk
+作用
+IHDR
+宽高、色深、颜色类型
+IDAT
+zlib压缩的像素数据
+IEND
+结束标记，Data长度为0
+tEXt/iTXt
+文本元数据
+gAMA/sRGB
+色彩空间信息
+我们要动的是IDAT。PNG解码流程：读IDAT → zlib解压 → 得到每行带filter-type前缀的原始像素。对于RGBA模式（颜色类型6），每像素4字节：R、G、B、A。
+拿
+xxd
+实际看一下PNG文件头：
+89 50 4E 47 0D 0A 1A 0A
+是PNG的magic number。紧跟的
+0000 000d
+表示IHDR的Data长度是13字节。
+0806
+中的
+08
+是bit depth=8，
+06
+是color type=6（RGBA）。
+0x02 LSB隐写原理
+最低有效位（LSB）隐写的核心思想：每个像素通道（0-255）的最低bit只贡献了1/256的色值，修改它带来的颜色偏差约0.39%，远低于人眼分辨能力。
+具体看一个像素的R通道：
+原始值 166: 0b_1010_0110
+ 修改LSB后: 0b_1010_0111  → 167
+                       ^
+                      色值变化: |167-166|/256 = 0.39%
+嵌入策略的选择直接影响容量和隐蔽性：
+策略
+每像素可用bit
+256×256图容量
+隐蔽性
+仅R通道LSB
+1
+8 KB
+高
+RGB三通道LSB
+3
+24 KB
+高
+RGBA四通道LSB
+4
+32 KB
+中（A通道改动可能导致半透明区域可见异常）
+每通道低2位
+6-8
+48-64 KB
+低（卡方检验很容易抓到）
+本文用RGB三通道LSB，Alpha通道不碰。一张256×256的RGBA图就有24KB的有效载荷空间，足够放下绝大多数shellcode。
+0x03 编码器实现
+数据帧格式
+在嵌入之前，先把shellcode打包成一个带校验的数据帧：
+[4字节 payload长度, little-endian] [payload数据] [4字节 CRC32校验]
+CRC32覆盖长度头和payload数据，用于接收端验证完整性。如果图片在传输中被重新压缩（比如社交平台会对上传图片重编码），CRC会立即校验失败。
+完整编码器代码
+steg_encoder.py - 将任意二进制载荷嵌入PNG像素的LSB
+#!/usr/bin/env python3
+
+import struct
+import zlib
+import sys
+from PIL import Image
+import numpy as np
+
+
+def encode_payload(cover_path: str, payload: bytes, output_path: str):
+    img = Image.open(cover_path).convert(&#34;RGBA&#34;)
+    pixels = np.array(img)
+    h, w, _ = pixels.shape
+
+    # 可用bit数：宽 × 高 × 3通道（只用RGB，不碰Alpha）
+    capacity_bits = h * w * 3
+
+    # 构造数据帧：长度头 + 载荷 + CRC32
+    frame = struct.pack(&#34;&lt;I&#34;, len(payload)) + payload
+    frame += struct.pack(&#34;&lt;I&#34;, zlib.crc32(frame) &amp; 0xFFFFFFFF)
+
+    required_bits = len(frame) * 8
+    if required_bits &gt; capacity_bits:
+        raise ValueError(
+            f&#34;载荷过大: 需要 {required_bits} bits, &#34;
+            f&#34;图片容量 {capacity_bits} bits ({capacity_bits//8} bytes)&#34;
+        )
+
+    # 展开为bit数组（MSB-first，与numpy packbits/unpackbits一致）
+    bits = np.unpackbits(np.frombuffer(frame, dtype=np.uint8))
+
+    # 拷贝RGB通道、展平、写入LSB、写回
+    rgb = pixels[:, :, :3].copy()
+    flat = rgb.reshape(-1)
+    flat[:len(bits)] = (flat[:len(bits)] &amp; 0xFE) | bits
+    pixels[:, :, :3] = rgb.reshape(h, w, 3)
+
+    result = Image.fromarray(pixels, &#34;RGBA&#34;)
+    result.save(output_path, &#34;PNG&#34;, compress_level=9)
+
+    print(f&#34;[+] 嵌入完成: {len(payload)} bytes payload → {output_path}&#34;)
+    print(f&#34;    帧: {len(frame)} bytes (4 len + {len(payload)} data + 4 crc)&#34;)
+    print(f&#34;    容量利用率: {required_bits / capacity_bits * 100:.2f}%&#34;)
+
+
+if __name__ == &#34;__main__&#34;:
+    if len(sys.argv) &lt; 4:
+        sys.exit(1)
+
+    cover = sys.argv[1]
+    with open(sys.argv[2], &#34;rb&#34;) as f:
+        payload = f.read()
+    output = sys.argv[3]
+
+    encode_payload(cover, payload, output)
+pixels[:, :, :3].copy()
+—— 必须显式拷贝。因为
+[:, :, :3]
+在RGBA数组上做slice后不连续，
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

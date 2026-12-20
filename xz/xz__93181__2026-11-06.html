@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>红队实战复盘：四档探针测 EDR 水位，非 SYSTEM 取 SAM - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>红队实战复盘：四档探针测 EDR 水位，非 SYSTEM 取 SAM</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-11-06
+ · 作者：wsece · <a href="https://xz.aliyun.com/news/93181" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">渗透测试</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、LotL攻击、防御规避、横向移动        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+本文是一次红队演练的技术复盘。攻击者以 Linux webshell 为入口，从配置文件中翻出服务账号明文口令，经 3389 端口 RDP 远连到多台同镜像部署的 Windows 主机。该服务账号被人为手动加入本地管理员组（非镜像默认配置）但非 SYSTEM 权限，主机不在域内，且部署了一款&#39;杂牌&#39;EDR，其规则对落地文件和 SAM 读取均有覆盖。演练目标设定为：不依赖 mimikatz、secretsdump、不调用任何现成 SAM 解析库、不碰活注册表、不硬性提权 NT SYSTEM，从 SAM 中提取内置管理员的 NTLM 哈希。
+
+【时间线】
+- 演练发生于&#39;去年底&#39;（相对文章发布日期 2026-11-06）
+- 2026-11-06 发布本次复盘文章
+
+【攻击原理】
+1. VSS 卷影绕过：SAM hive 被系统独占锁定且默认仅 SYSTEM 可读。攻击者不追求 SYSTEM 身份，而是利用卷影复制服务（VSS）以 VSS_CTX_CLIENT_ACCESSIBLE 上下文创建 C 盘持久只读卷影副本，通过 \\?\GLOBALROOT\ 设备路径访问卷影中的 SAM 文件，绕过独占锁与文件 ACL，获得&#39;一份没被锁住的只读副本&#39;。
+2. 四档渐进探针方法论：以&#39;测 EDR 水位&#39;为核心，将动作粒度逐级细化——第一档纯 CIM 查询测绘防护栈、第二档仅加载 vssapi.dll 不建快照、第三档建快照即删不读文件、第四档经卷影路径读文件。每档只回答一个问题，确保一旦被拦可精确归因。
+3. PTH 横向移动链：提取 RID 500 内置管理员 NTLM 后，对同镜像同口令主机执行 Pass-the-Hash，再从横向主机 lsass 内存中寻找域用户会话凭据，最终目标为获取域身份。
+
+【攻击详情】
+- 第一档（测绘防护栈）：使用 Get-CimInstance Win32_Service/Win32_ShadowStorage/Win32_ShadowCopy 及 fltmc filters 等管理员日常命令，确认 VSS 服务运行、系统存在 0 个卷影快照、无告警拦截。
+- 第二档（只加载不创建）：probe2.cpp 仅执行 CoInitializeEx、CreateVssBackupComponents、Release，将 vssapi.dll 拉入进程但不创建快照。EDR 静默，说明对方未 hook vssapi 导出或仅记录不拦截。作者特别指出需区分权限错误（0x80070005）与拦截，避免误判污染复盘结论。
+- 第三档（创建即删除）：probe3.cpp 完整执行 InitializeForBackup、StartSnapshotSet、AddToSnapshotSet(C:)、DoSnapshotSet，拿到设备路径后立即 DeleteSnapshots，不读任何文件。关键在于将 DoSnapshotSet（受理成功）与 Wait()（实际结果）拆分，并区分&#39;被拦&#39;与&#39;环境不支持&#39;——VSS 错误码 0x8004230F/0x80042306 可能对应服务未起、配额不足、卷问题或被安全产品拦截四种原因。
+- 第四档（路径读文件）：probe4.cpp 建卷影后，先以正常路径读 hosts 文件作对照，再以卷影路径读同一文件，验证卷影路径读取能力。通过 GetLastError 细分 ERROR_FILE_NOT_FOUND（卷影无此文件）、ERROR_PATH_NOT_FOUND（设备失效）、ERROR_ACCESS_DENIED（ACL 或文件级规则，才可能被拦）、ERROR_SHARING_VIOLATION（独占）等失败原因。
+- 放弃提权路径的决策依据：同进程开 SYSTEM 进程、复制令牌启用新进程等操作处于 EDR 遥测最密集层，必然命中规则；且即便拿到 SYSTEM 仍需面对 hive 独占锁与 REGF 解析两道坎。
+
+【攻击特征】
+1. 防御规避特征突出：全程规避已知攻击工具特征（mimikatz、secretsdump、现成 SAM 解析库），不触碰活注册表，主动放弃 SYSTEM 提权以避开 EDR 遥测密集区，改走卷影只读副本路径，实现&#39;主机侧没有可见后果&#39;。
+2. LotL/原生功能滥用：第一档全部使用管理员日常会敲的命令（CIM 查询、fltmc），核心技术滥用 VSS 这一 Windows 原生备份功能，动作表面均似正常运维行为。
+3. 动作粒度极细、可精确归因：每个探针只做单一动作（如 RegOpenKeyEx 只开键不读取），被拦时原因只能归因于打开意图而非读取内容。
+4. 渐进式 EDR 水位标定：四档探针从低风险到高风险逐级推进，先测&#39;看不见&#39;、再测&#39;看见不拦&#39;、最后测&#39;拦不拦&#39;，本质是对主机威胁检测能力的系统性测绘。
+5. 严格的错误归因纪律：反复强调区分权限错误与拦截、环境不支持与被拦、受理成功与实际成功，避免单点误判导致后续判断全歪。
+6. 横向移动导向明确：最终产物（RID 500 NTLM）服务于对同镜像同口令主机的 PTH 攻击，并计划在横向主机 lsass 中提取域凭据以扩大采样面。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T19:01:20</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">01 前言
+去年底的一次红队演练，入口机是台 linux webshell，从配置文件翻到了一个服务账号的明文口令信息，巧合的是可以通过 3389 远连到几台一样的 win 主机，均隶属于管理员组但非 system 权限，这个被加进本地组不是镜像带来的而是人手动做的，推测管理员凭据都是一样但我没明文，在主机的 SAM 里。主机不在域内，进程里有个杂牌的 EDR ，其规则对落地文件和读 SAM 都会有覆盖。当前 EDR 环境下，你是否能做到不依赖 mimikatz、secretsdump、不调用任何现成的 SAM 解析库、不碰活注册表、不硬要提权 NTsystem 来拿 NTLM 。
+02 当前场景
+1、多台win主机，镜像部署，服务账号凭据，均隶属于管理员组但非 system 权限，无域环境
+2、防护为杂牌 EDR
+3、可通的网段有多个
+4、可访问的端口、服务、文件，未发现可进一步利用的
+03 思路梳理
+1、明确任务，要的只是扩大采样面。
+从主机的文件判断这多台主机均为镜像部署，所以一个 ntlm 就等于多台机器。服务账号的可接管的范围就到这几台win主机。对于横向的那批主机，这个服务账号均不存在，入口是用服务账号的明文进的，要想扩大成果只能用 ntlm。
+2、铺垫的是后续拿域内主机。
+这个主机没有域，拿 ntlm 意义在于拿到更多位置和痕迹，域身份总得先找到域。所以拿到多台机器的目的不在于多几个立足点，而在于其他机器 lsass 是否会有域会话，我要的域身份只能从那里拿。
+3、明确目标，取哈希。
+这笔投入成立的前提为内置管理员凭据得相同，拿手上这个哈希去打第二台，成功说明前提成。如果失败，那应该是去翻凭据管理器和浏览器历史。目标具体化操作就能明确到我要把 RID 500 的内置管理员 ntlm 提出来横向。
+4、整体方向。
+SAM 提供本地管理员账户，用它 PTH 到同镜像、同口令的机器，在那台机器的 lsass 里，才拿得到域用户的哈希。
+04 读注册表
+1）程序 RegOpenKeyEx.cpp 单纯只
+RegOpenKeyEx
+打开
+HKLM\SAM\SAM\Domains\Account\Users
+不去做后续读取枚举
+#include &lt;windows.h&gt;
+#include &lt;stdio.h&gt;
+
+static const char *ErrName(LONG rc)
+{
+    switch (rc) {
+    case ERROR_SUCCESS:            return &#34;ERROR_SUCCESS&#34;;
+    case ERROR_FILE_NOT_FOUND:     return &#34;ERROR_FILE_NOT_FOUND&#34;;
+    case ERROR_PATH_NOT_FOUND:     return &#34;ERROR_PATH_NOT_FOUND&#34;;
+    case ERROR_ACCESS_DENIED:      return &#34;ERROR_ACCESS_DENIED&#34;;
+    case ERROR_INVALID_PARAMETER:  return &#34;ERROR_INVALID_PARAMETER&#34;;
+    case ERROR_SHARING_VIOLATION:  return &#34;ERROR_SHARING_VIOLATION&#34;;
+    default:                       return &#34;(other)&#34;;
+    }
+}
+
+static void Hop(const char *tag, const char *sub)
+{
+    HKEY h = NULL;
+    LONG rc = RegOpenKeyExA(HKEY_LOCAL_MACHINE, sub, 0, KEY_READ, &amp;h);
+    printf(&#34;%-5s HKLM\\%-45s rc=%-2ld 0x%08lX  %s\n&#34;, tag, sub, rc, (DWORD)rc, ErrName(rc));
+    if (h) RegCloseKey(h);
+}
+
+int main()
+{
+    Hop(&#34;[1]&#34;, &#34;SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion&#34;);
+    Hop(&#34;[2]&#34;, &#34;SAM&#34;);
+    Hop(&#34;[3]&#34;, &#34;SAM\\SAM&#34;);
+    Hop(&#34;[4]&#34;, &#34;SAM\\SAM\\Domains\\Account\\Users&#34;);
+    return 0;
+}
+2）结果未出现告警未拦截，返回
+ERROR_ACCESS_DENIED
+。
+拒绝访问并不意外，默认 system 才有读权限。有价值的点在于侦察水位。可能只被记录为一次事件甚至根本没被看见。之前说过这是个杂牌 EDR ，在现代 EDR 环境高权限进程执行这个动作必告警。
+3）这里可以总结出几个点：
+1、对方在打开 SAM 健上没有阻断。
+2、edr 可能没看见，可能看见了只记录未拦截，或者规则命中了却只记录。所以复盘时我能写的是&#34;主机侧没有可见后果&#34;
+3、这个玩法没做任何后续读取，所以万一被拦，原因只可能是打开的意图，不可能是读了什么。动作的粒度越细，归因才越准。
+05 思路梳理
+此时最顺的思路是提权 system，最后直接是放弃了。原因是同时间同个进程开 SYSTEM 进程、复制令牌启用新进程无疑是会压在 EDR 遥测最密的那一层，每一层操作必然命中的遥感规则。关键的是即便拿到 SYSTEM，读 hive 还要面对独占锁和 REGF 解析两件事。所以我要的从来不是 SYSTEM 这个身份，是一份没被锁住的只读副本。
+我的路只剩两条：
+1、改权限（动对象），操作为改 dacl。
+2、或者改数据来源（不动对象），做卷影复制。
+不动权限，先判定卷影这条路在这台机器上到底通不通？那么就先先写一版试试。
+07 实践
+第一档、测绘防护栈
+枚举出vss服务相关信息，均为管理员日常会敲的命令
+//目标：以获取 “普通 CIM 服务查询” 基准，看是否告警或拦截。
+Get-CimInstance Win32_Service -Filter &#34;Name=&#39;vss&#39;&#34;
+
+//目标：单独查询存储池，看是否告警或拦截。
+Get-CimInstance Win32_ShadowStorage
+
+//目标：单独枚举快照，看是否告警或拦截。
+Get-CimInstance Win32_ShadowCopy
+或直接一次跑只显示有价值信息。
+$vss = Get-CimInstance Win32_Service -Filter &#34;Name=&#39;vss&#39;&#34;
+$sh  = @(Get-CimInstance Win32_ShadowCopy)
+$st  = Get-CimInstance Win32_ShadowStorage
+$maxGB  = if ($st) { [math]::Round((($st | Measure-Object MaxSpace  -Sum).Sum)/1GB, 1) } 
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

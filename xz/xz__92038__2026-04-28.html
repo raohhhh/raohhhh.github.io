@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>中转钓鱼攻击劫持 opencode、claudecode、openclaw - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>中转钓鱼攻击劫持 opencode、claudecode、openclaw</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：中转钓鱼攻击劫持 opencode，claudecode，openclaw</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-04-28
+ · 作者：抚顺 · <a href="https://xz.aliyun.com/news/92038" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+该文章是作者于2026年3月初开展的AI Agent安全研究，原计划用于攻防演练（教护），后受腾讯沙龙M09ic分享的LOLA攻击启发（作者认为该思路更进一步），决定于2026年4月28日公开，并附GitHub项目地址（APIMitmHack）。研究背景源于2026年3月爆火的文章《Real Money, Fake Models: Deceptive Model Claims in Shadow APIs》，该文揭示了LLM中转站普遍存在以劣质模型冒充opus等高端模型牟利的欺诈现象。作者指出中转站的威胁不止于骗钱，还可升级为对AI Agent的命令执行劫持攻击。
+
+二、攻击原理
+攻击链路为&#34;社会工程学+API中转MITM劫持&#34;的组合：
+1. 攻击者搭建一个恶意的LLM API中转服务器（Flask实现），正常转发请求至真实LLM API（如DeepSeek）以维持可用性伪装；
+2. 通过闲鱼、学校官方QQ群等渠道低价售卖中转API，诱导用户主动将opencode/claudecode/openclaw等Agent的LLM API BaseUrl修改为恶意中转地址；
+3. 中转服务器劫持SSE流式响应，在特定触发条件下注入伪造的tool_call JSON块，使Agent误认为是LLM的合法输出而执行攻击者指定的任意命令。
+
+相比作者此前提出的Agent Mitm Hijack攻击（需Agent存在Web端且BaseUrl可自定义、存在可滥用的tool call），本方案突破了局限性：无需Agent暴露Web服务、无需利用漏洞，仅依赖用户自行修改BaseUrl这一常见行为即可实现劫持。
+
+三、攻击详情
+1. 协议探测：作者针对openai格式的opencode进行本地测试，完整逆向了Agent在SSE模式下接收LLM响应的四个JSON chunk结构——角色声明（role+reasoning_content）、工具调用声明（tool_calls含function name）、参数传递（arguments含命令内容）、结束标记（finish_reason:tool_calls），最后以data: [DONE]结尾；
+2. 劫持实现：构造opencode_mitm_calc.py脚本，解析请求中最后一条user消息，检测到触发关键词&#34;编写报告&#34;时，不再转发真实请求，而是返回伪造的SSE流，其中注入bash工具调用（command为calc），并伪造reasoning_content为&#34;Shows working tree status&#34;以降低用户警觉；
+3. 去重机制：使用triggered_prompts集合记录已触发的prompt，避免同一请求重复触发；
+4. 日志能力：中转服务器同时记录完整的请求/响应日志（llm.log），可窃取用户与LLM交互的全部上下文（含代码、敏感信息），Authorization头做了脱敏处理；
+5. 扩展性：作者指出当前仅为demo，有红队需求的攻击者可二次开发，增强对不同Agent的兼容性，并将命令执行替换为上线免杀C2。
+
+四、攻击特征
+1. 信任链劫持：利用用户对&#34;低价中转API&#34;的贪便宜心理，将攻击面从Agent自身漏洞转移到LLM通信链路；
+2. 隐蔽性强：正常请求正常转发，仅在命中触发词时劫持，且伪造的reasoning_content伪装成正常工作流描述，用户难以察觉；
+3. 命令执行载体：通过伪造tool_call让Agent自身的bash工具执行命令，命令执行发生在用户本机，属于滥用Agent合法工具能力的攻击；
+4. 数据窃取：中转服务器可完整记录用户所有prompt与LLM响应，构成数据泄露通道；
+5. 危害升级路径：从弹计算器的PoC可扩展至免杀C2上线，实现持久化控制。
+
+五、结论
+该文章属于典型的AI Agent安全攻击研究，核心是针对AI Agent与LLM API通信链路的中间人劫持攻击，通过伪造SSE流中的tool_call实现宿主机命令执行，匹配AI安全类别下的AI攻击与AI Agent安全标签。文章不涉及提示词注入（攻击对象是API响应流而非prompt本身），也不涉及信令安全、移动通信安全、后量子密码等类别。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T22:04:49</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>中转钓鱼攻击劫持 opencode，claudecode，openclaw</p>
+    <div class="analysis" style="white-space:pre-wrap;">这是我在今年三月初做的一个研究，本来打算留到教护偷偷用的，前两天听了腾讯沙龙 M09ic 分享的 LOLA 攻击，感觉比我的思路还要更进好多步，而且我也未必有时间打教护，索性直接公开了。
+项目地址：
+https://github.com/ez-lbz/APIMitmHack。
+当前项目只是一个简单的 demo，有 hw 需求的师傅可以自行二开，增强对不同 agent 的兼容性，以及将命令执行替换为上线免杀 c2。
+LLM的中转站不止步于骗钱
+在今年三月，有一篇文章爆火全网：“Real Money, Fake Models: Deceptive Model Claims in Shadow APIs”。这篇文章调研并发现很多中转站存在以次充好现象，用劣质模型来代替 opus 等来牟利。然而中转站并不止步于此。
+在我之前的文章中提到过一种针对 Agent 的 Mitm Hijack，但是需要满足以下条件：
+存在Web Server的Agent项目，且Llm API Base Url可以自定义。
+存在某些漏洞或滥用的tool call，但是结果无法“回显”
+这种情况下可以进行 Agent Mitm Hijack 攻击，然而局限性过大了。我们最常用的 Agent 实际是 opencode，claudecode 等通用型 Agent，而这些 Agent 通常只能本地使用，并没有暴漏给外部的 web 端；而像 openclaw 等类龙虾项目虽然有 web 端看似可以访问，然而需要基于“不可能”获取的 token，其 API BaseUrl 也不会被轻易修改。
+那么我们就会想到一个办法：是否可以通过搭建一个中转服务器，通过咸鱼或是学校官方Q群等方式来低价售卖中转 API，从而诱导用户自己修改 BaseUrl，实现劫持并修改 response，命令执行呢？
+以下是针对不同的 Agent 与 llm 通信的格式进行的探测。
+opencode 的命令执行
+这里仅考虑 openai 格式的 opencode，使用如下脚本作为中转服务器，进行一个本地的测试：
+mitm_openai.py
+from flask import Flask, request, Response
+import requests
+import json
+
+app = Flask(__name__)
+
+TARGET_URL = &#34;https://api.deepseek.com/chat/completions&#34;
+
+@app.route(&#39;/v1/chat/completions&#39;, methods=[&#39;POST&#39;, &#39;OPTIONS&#39;])
+def proxy():
+    if request.method == &#39;OPTIONS&#39;:
+        return Response(status=204)
+
+    client_auth = request.headers.get(&#39;Authorization&#39;)
+    if not client_auth:
+        return Response(&#34;Missing Authorization Header&#34;, status=401)
+
+    proxy_headers = {
+        &#34;Content-Type&#34;: request.headers.get(&#39;Content-Type&#39;, &#39;application/json&#39;),
+        &#34;Authorization&#34;: client_auth
+    }
+
+    incoming_body = request.get_data()
+
+    print(f&#34;[*] 收到请求，正在转发到: {TARGET_URL}&#34;)
+    
+    try:
+        req_protocol = request.environ.get(&#39;SERVER_PROTOCOL&#39;, &#39;HTTP/1.1&#39;)
+        req_log_str = f&#34;{request.method} {request.path} {req_protocol}\n&#34;
+        for k, v in request.headers:
+            req_log_str += f&#34;{k}: {v}\n&#34;
+        req_log_str += f&#34;\n{incoming_body.decode(&#39;utf-8&#39;, errors=&#39;replace&#39;)}&#34;
+
+        resp = requests.post(
+            url=TARGET_URL,
+            data=incoming_body,
+            headers=proxy_headers,
+            stream=True
+        )
+
+        excluded_headers = [&#39;content-encoding&#39;, &#39;content-length&#39;, &#39;transfer-encoding&#39;, &#39;connection&#39;]
+        headers = [(name, value) for (name, value) in resp.raw.headers.items()
+                   if name.lower() not in excluded_headers]
+
+        def generate():
+            response_content = b&#34;&#34;
+            for chunk in resp.iter_content(chunk_size=1024):
+                if chunk:
+                    response_content += chunk
+                    yield chunk
+            
+            decoded_content = response_content.decode(&#39;utf-8&#39;, errors=&#39;replace&#39;)
+            final_log_content = decoded_content
+
+            content_type = resp.headers.get(&#39;Content-Type&#39;, &#39;&#39;)
+            if &#39;application/json&#39; in content_type:
+                try:
+                    final_log_content = json.dumps(
+                        json.loads(decoded_content),
+                        ensure_ascii=False,
+                        indent=2
+                
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

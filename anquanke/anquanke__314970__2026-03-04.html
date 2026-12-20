@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Windows错误报告服务ALPC权限提升漏洞PoC已公开 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>Windows错误报告服务ALPC权限提升漏洞PoC已公开</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">anquanke</span>
+        发布日期：2026-03-04
+ · 作者：安全客 · <a href="https://www.anquanke.com/post/id/314970" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">安全资讯</span>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">漏洞情报</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：权限提升        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+该文章披露了微软Windows系统中一处关键本地权限提升（LPE）漏洞，编号CVE-2026-20817，存在于Windows错误报告服务（WER）内部。该漏洞可让低权限已认证用户执行任意恶意代码并获取完整SYSTEM系统权限。安全研究员@oxfemale（X/Twitter账号@bytecodevm）已在GitHub上公开详细研究内容及配套C++ PoC利用代码，意味着攻击门槛大幅降低，任何具备本地低权限账户的攻击者均可尝试利用。
+
+【时间线】
+- 漏洞影响2026年1月之前的所有Windows 10、Windows 11版本，以及Windows Server 2019、Windows Server 2022企业服务器环境；
+- 微软已在2026年1月安全更新中正式修复此漏洞；
+- 2026年3月4日文章发布时，PoC利用代码已在GitHub公开，未打补丁的系统面临现实威胁。
+
+【攻击原理】
+漏洞核心涉及高级本地过程调用（ALPC）协议。WER服务对外开放名为\WindowsErrorReportingService的ALPC端口用于进程间通信。漏洞具体存在于SvcElevatedLaunch方法（方法号0x0D），该服务未对调用用户的权限进行任何有效校验。攻击者可通过共享内存传入自定义命令行参数，强制服务启动WerFault.exe。由于WER服务以高权限（SYSTEM）运行，新建进程会继承SYSTEM令牌，从而完成提权。
+
+【攻击详情】
+攻击者仅需四步即可触发漏洞：
+1. 创建共享内存块，写入构造好的恶意命令行；
+2. 本地连接至WER服务的ALPC端口；
+3. 使用方法0x0D发送ALPC消息，携带客户端进程ID、共享内存句柄及命令行长度；
+4. WER服务复制句柄，并使用传入的命令行启动WerFault.exe。
+获取的SYSTEM令牌包含SeDebugPrivilege（可调试任意进程）和SeImpersonatePrivilege（可模拟任意用户）等高危权限，虽不含操作系统核心级的SeTcbPrivilege，但已足以实现对系统的完全控制，并可作为后续横向移动、持久化等攻击链的起点。
+
+【攻击特征】
+- 属于典型的本地权限提升（LPE）攻击，前提是攻击者已持有低权限已认证账户（如结合钓鱼、Webshell等初始入侵手段使用）；
+- 利用面向进程间通信的ALPC机制中权限校验缺失的设计缺陷，属于逻辑类提权漏洞而非内存破坏类漏洞；
+- 借用合法系统服务WER与WerFault.exe作为提权载体，隐蔽性较强；
+- 攻击痕迹表现为异常的WerFault.exe子进程及不规范的SYSTEM令牌行为；
+- 影响范围极广，覆盖主流桌面端与服务器端Windows版本。
+
+【防御建议】
+企业与系统管理员应立即安装2026年1月及之后的最新安全补丁；安全团队应监控环境中是否出现异常的WerFault.exe子进程与不规范的SYSTEM令牌行为，以及时发现潜在的漏洞利用活动。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T02:20:32</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">随着概念验证（PoC）利用代码公开，微软 Windows 系统中一处
+关键本地权限提升（LPE）漏洞
+随之曝光。
+该漏洞编号为
+CVE-2026-20817
+，存在于
+Windows 错误报告服务（WER）
+内部。
+此漏洞可让
+低权限已认证用户
+执行任意恶意代码，并
+获取完整 SYSTEM 系统权限
+。
+安全研究员 @oxfemale（X/Twitter 账号 @bytecodevm）已在 GitHub 上发布了详细研究内容及配套
+C++ PoC 利用代码
+。
+此次公开暴露出 Windows 面向进程间通信的错误报告机制中存在
+重大安全隐患
+。
+漏洞核心涉及
+高级本地过程调用（ALPC）协议
+。
+WER 服务对外开放了一个名为
+\WindowsErrorReportingService
+的 ALPC 端口，用于与其他进程通信。
+根据研究员分析，漏洞具体存在于
+SvcElevatedLaunch 方法
+，对应方法号为
+0x0D
+。
+该服务
+未对调用用户的权限进行任何有效校验
+。
+因此，攻击者可通过共享内存传入自定义命令行参数，强制服务启动
+WerFault.exe
+。
+漏洞利用执行步骤
+攻击者只需执行以下简单步骤即可成功触发漏洞：
+操作
+说明
+Create Shared Memory
+创建共享内存块，并在其中写入构造好的恶意命令行
+Connect to WER ALPC Port
+本地连接至 Windows 错误报告服务（WER）的 ALPC 端口
+Send ALPC Message (Method 0x0D)
+使用
+方法 0x0D
+发送 ALPC 消息，携带客户端进程 ID、共享内存句柄及命令行长度
+Trigger Command Execution
+WER 服务复制句柄，并使用传入的命令行启动
+WerFault.exe
+由于 WER 服务以
+高权限
+运行，新建进程会
+继承 SYSTEM 令牌
+。
+该令牌包含多项高危权限，例如：
+SeDebugPrivilege
+（可调试任意进程）和
+SeImpersonatePrivilege
+（可模拟任意用户）。
+尽管该令牌不包含操作系统核心级别的 SeTcbPrivilege，但获取到的权限已足以
+实现对系统的完全控制
+。
+该漏洞影响范围极广，包括：
+2026 年 1 月之前的所有
+Windows 10、Windows 11
+版本，
+以及运行
+Windows Server 2019、Windows Server 2022
+的企业服务器环境。
+微软已在
+2026 年 1 月安全更新
+中正式修复此漏洞。
+鉴于 GitHub 已公开 PoC，强烈建议企业与系统管理员
+立即安装最新安全补丁
+，保障网络安全。
+安全团队还应监控环境中是否出现
+异常的 WerFault.exe 子进程
+与
+不规范的 SYSTEM 令牌行为
+，以发现潜在的漏洞利用行为。</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：anquanke    </footer>
+</body>
+</html>

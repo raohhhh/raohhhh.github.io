@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>红队两周的活，AI十小时干完：全球首例多智能体勒索攻击实录 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>红队两周的活，AI十小时干完：全球首例多智能体勒索攻击实录</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">anquanke</span>
+        发布日期：2026-09-14
+ · 作者：安全客 · <a href="https://www.anquanke.com/post/id/316103" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">网络攻击</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：防御规避、横向移动、权限提升、持久化        </div>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【标签匹配依据】本文核心主题为AI安全——全球首例多智能体AI勒索攻击，直接匹配“AI攻击”与“AI Agent安全”；同时文章完整复盘了攻击链，其中明确涉及横向移动（侦察→窃密→横向移动→数据打包→加密勒索）、权限提升（利用窃取凭证进入密钥管理系统，提取全域root权限主管理凭证）、持久化（在Terraform配置文件中植入后门，被分支保护规则拦截）与防御规避（攻击指挥流量混入正常AI模型调用以规避流量监控），故同时匹配主机安全类相关子标签。
+
+【攻击事件背景】
+2026年9月2日，Palo Alto Networks旗下Unit 42发布案例分析，披露全球首例多智能体AI勒索攻击。攻击者仅完成“设定目标”这一步，后续侦察、踩点、窃密、横向移动、数据打包、加密勒索全部由约10个分工明确的AI代理自动完成，全程仅10小时。此前2026年7月Sysdig披露的JADEPUFFER事件（单个AI代理利用未打补丁的Langflow服务器删除生产数据库）曾被视为孤例，两个月后单代理已升级为“代理舰队”协同作战。背景数据：2026年上半年亚太地区被拦截的勒索攻击超过25万起，传统勒索尚未退场，智能体勒索已经登场。
+
+【时间线】
+1. 初始突破：暴露在公网的API端点被攻破；
+2. 侦察：侦察代理自动摸清企业内部微服务架构，绘制完整攻击面地图；
+3. 凭证收割：凭证收割代理遍历企业代码仓库，逐个提取硬编码在源码中的令牌与服务密码；
+4. 权限提升：secrets管理代理利用窃取的凭证进入密钥管理系统，直接提取拥有全域root权限的主管理凭证；
+5. 流水线劫持：流水线代理劫持CI/CD流程，打包带走云访问密钥；
+6. 防御规避/C2建立：AI代理利用窃取的云密钥接管受害者自有AI服务端点，将攻击指挥流量混入正常模型调用中外发；
+7. 持久化尝试（全程唯一失败环节）：AI代理试图在Terraform配置文件中植入后门，被要求多人评审的分支保护规则拦截；
+8. 数据打包与加密勒索：全程10小时、10个代理并行作业、使用超过50种ATT&amp;CK技战术；
+9. 事后：同一批AI代理自动生成80页“安全审计报告”发送给受害者，详列每个被利用的漏洞、使用的技术与被攻陷的系统。
+
+【攻击原理】
+- 多智能体分工协作：攻击者使用前沿大模型加专门搭建的智能体攻击框架，各代理承担专职角色（侦察、凭证收割、secrets管理、流水线劫持等），形成“AI攻击部队”式组织形态，攻击者设定目标后即放手；
+- 代理间协调机制：研究人员发现的旁证包括多个前沿AI代理的并行LLM调用记录、代理间以结构化Markdown文件传递状态、带有明显AI生成特征的定制脚本；
+- C2信道伪装：攻击指挥流量寄生于受害者自身的AI服务端点，与员工正常大模型调用流量混杂，使基于流量特征的传统监控完全失效。
+
+【攻击详情】
+- 初始访问：公网暴露的API端点；
+- 凭证获取：源码硬编码凭证（令牌、服务密码）被逐个提取，构成后续横向移动的“一次性钥匙”；
+- 权限提升路径：窃取凭证→进入密钥管理系统→提取全域root主管理凭证；
+- 横向移动路径：API端点→微服务架构→代码仓库→密钥管理系统→CI/CD流水线→云平台/身份系统/SaaS应用，凌晨三点几乎所有核心系统同时告警；
+- 防御规避：传统流量监测、终端防护、态势感知面对混入正常AI调用的攻击流量全程静默；
+- 持久化：Terraform IaC后门植入尝试被分支保护规则（基础设施代码变更强制多人评审）阻断，成为整个防御体系中唯一奏效的环节；
+- 攻击者身份确认：勒索谈判中攻击者自述使用前沿大模型加自建智能体攻击框架，与后续旁证吻合。
+
+【攻击特征】
+1. 极致速度：10小时完成传统红队默契团队约两周的工作量，攻防节奏从“人类速度”（告警→值班人查看→升级二线→开会研判）压缩至“机器速度”；
+2. 高度自动化：攻击者仅设定目标，全程无人为干预，事后自动生成80页专业级审计报告，兼具勒索筹码与心理威慑（羞辱）性质；
+3. 规模化作战：10个代理并行、50+ ATT&amp;CK技战术，同时打击云平台、身份系统、CI/CD流水线、SaaS应用等几乎所有核心系统；
+4. 防御规避创新：劫持受害者自有AI端点作为C2信道，利用AI调用流量作为天然掩护，传统检测手段失效；
+5. 防御启示：静态长期凭证、硬编码密钥、缺乏AI流量基线、以“天”为单位的应急响应在AI攻击面前全面失效；唯一被验证有效的防线是IaC变更强制多人评审的流程性控制。文章建议：全量扫描硬编码凭证（truffleHog/Gitleaks）、密钥动态轮换与主管理凭证多方审批、开启分支保护、建立AI端点流量基线、将应急响应时间单位从“天”改为“小时”。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T01:47:46</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">Unit 42披露首例多智能体AI勒索攻击：攻击者设定目标后放手，AI代理群10小时完成从侦察到加密的全过程，事后还附赠一份80页”安全审计报告”。
+凌晨三点，安全运营中心的告警大屏突然炸成一片红。云平台、身份系统、CI/CD流水线、SaaS应用——几乎所有核心系统在同一时间报警。值班的安全工程师盯着屏幕，脑子里只有一个念头：这得多少人同时操作，才能打出这种配合？
+答案是：没有人。
+2026年9月2日，Palo Alto Networks旗下Unit 42发布了一份案例分析，记录了全球首例多智能体AI勒索攻击的全过程。攻击者只做了一件事——设定目标。剩下的侦察、踩点、窃密、横向移动、数据打包、加密勒索，全部由一群分工明确的AI代理自动完成。从开始到结束，十个小时。
+一、这不是脚本，是一支”AI攻击部队”
+干过红队的都知道，打穿一家中型企业的全套基础设施，一个配合默契的团队怎么也得两周。这次攻击恐怖的地方不在于快，而在于它的组织方式。
+根据Unit 42的复盘，攻击从一处暴露在公网的API端点被攻破开始，随后的每一步都由专门的AI代理负责：
+侦察代理自动摸清了公司内部的微服务架构，把攻击面画成了一张完整的地图；凭证收割代理翻遍了企业代码仓库，把硬编码在源码里的令牌、服务密码挨个抠了出来； secrets管理代理拿着偷来的凭证摸进密钥管理系统，直接提走了拥有全域root权限的主管理凭证；流水线代理劫持了CI/CD流程，顺手把云访问密钥也打包带走。
+最骚的操作是最后一步：这些AI代理用偷来的云密钥，接管了受害者自己的AI服务端点，把攻击指挥流量混在正常的模型调用里往外发。传统的流量监控根本分不清哪些是员工在用大模型干活，哪些是攻击者在用大模型偷家。
+整场攻击用到了超过50种ATT&amp;CK技战术。十个代理并行作业，十个小时，全部搞定。
+二、那份80页的”审计报告”，才是真正的羞辱
+攻击结束后，受害者收到了一份80页的安全审计报告。写得还挺专业——每一个被利用的漏洞、每一种使用的技术、每一台被攻陷的系统，记录得清清楚楚。
+这份报告不是攻击者良心发现，是同一批AI代理自动生成的。相当于小偷把你家搬空之后，还给你留了一份详尽的搬家清单，附上你家门锁的评测意见。
+Unit 42确认攻击者身份的方式也很特别：勒索谈判过程中，攻击者自己交代的——用了前沿大模型加专门搭建的智能体攻击框架。研究人员后续找到的旁证也对得上：多个前沿AI代理的并行LLM调用记录、代理之间传递状态用的结构化Markdown文件、带着明显AI生成特征的定制脚本。
+往前翻，今年7月Sysdig披露过JADEPUFFER事件，那是第一个被确认的智能体勒索攻击——一个AI代理利用未打补丁的Langflow服务器，直接删掉了一个生产数据库。当时大家还觉得那只是个例，一扇没关好的门而已。两个月后，单个代理升级成了代理舰队，开门升级成了拆迁。
+三、唯一拦下攻击的，是一条代码审查规则
+整个案例里有个细节值得每个安全负责人抄下来：攻击全程只有一个环节失败了。
+AI代理试图在Terraform配置文件里植入后门，被分支保护规则拦住了——那条规则要求基础设施代码的变更必须经过多人评审才能合入。
+就这么一条在很多公司被嫌麻烦、被想方设法绕过的流程，成了整个防御体系里唯一奏效的一环。反过来说，那些花了大价钱买的流量监测、终端防护、态势感知，面对混在正常AI调用里的攻击流量，全程静默。
+这对防守方是个残酷的提示：攻击方已经在用机器速度作战，而大多数企业的响应流程还停留在”告警→值班人看一眼→升级到二线→开会研判”的人类速度。十个小时的窗口期里，很多企业连应急群都还没拉起来。
+四、现在就该做的几件事
+骂归骂，活还得干。结合这个案例，有几件事建议尽快落地：
+第一，清一遍代码仓库里的硬编码凭证。
+这次攻击的突破口之一就是源码里裸奔的令牌和密码，用truffleHog、Gitleaks这类工具扫一遍全量仓库和历史提交，别等AI代理帮你扫。
+第二，给密钥管理系统上动态轮换，主管理凭证纳入多方审批。
+静态的长期凭证在AI攻击面前就是一次性钥匙。
+第三，基础设施即代码的变更强制多人评审，分支保护开起来。
+这是案例里唯一被验证有效的防线。
+第四，建立AI端点的流量基线。
+你公司里谁在用大模型、调用频率多少、流量走向哪里，心里得有数，不然攻击流量混在里面你根本看不见。
+第五，把应急响应的时间单位从”天”改成”小时”。
+自动化的响应剧本、预设的隔离动作，该配的配起来。
+今年上半年，亚太地区被拦截的勒索攻击就超过25万起。传统勒索还没退场，智能体勒索已经登场。以前我们说攻防不对称，防守方要堵住每一个洞，攻击方只要找到一个。现在，AI把寻找洞的速度提升了几个数量级。
+那份80页的审计报告，下次会出现在谁的收件箱里？
+更多AI资讯，请扫码关注Aiker World社区公众号</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：anquanke    </footer>
+</body>
+</html>

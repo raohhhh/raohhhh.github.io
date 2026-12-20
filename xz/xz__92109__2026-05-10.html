@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>伪装为HelloGPT安装程序的银狐木马样本分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>伪装为HelloGPT安装程序的银狐木马样本分析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-05-10
+ · 作者：AHJ4SDL1111KK · <a href="https://xz.aliyun.com/news/92109" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、LotL攻击、防御规避        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+该文章是对银狐木马家族新变种的样本逆向分析。样本通过钓鱼网站分发，伪装为AI应用HelloGPT的安装程序，用户在Chrome中搜索HelloGPT即可轻易触达钓鱼站点，属于蹭AI应用热度的社工诱骗手法。作者受腾讯安全威胁情报中心披露启发自行取样分析，发现同一钓鱼站点在不同时间下发的样本与官方分析的样本完全不同，但同属银狐家族分支变种，体现出该黑产团伙高度专业化、工程化以及变种快速迭代的能力。银狐木马长期针对中文用户，惯用伪装成常用软件安装包实施投递。
+
+二、时间线
+- 2026-05-10：文章发布（样本分析时间）。
+- 攻击链：受害者搜索HelloGPT进入钓鱼网站 → 下载伪装安装程序 → UAC弹框以管理员权限执行 → 反虚拟机/反沙箱环境检测 → 释放并启动真实HelloGPT安装程序（维持正常表象）→ 从远程服务器拉取RC4加密的CAB文件 → 写入%TEMP%随机目录payload.cab → 调用expand.exe解压 → 释放ttd.exe、liblua.dll、guofu.txt三文件 → 执行ttd.exe -k TCBIA007 → DLL侧加载liblua.dll → 读取并解密guofu.txt为PIC shellcode → 内存执行并连接C2（43.229.215.74）→ 拉取后续载荷、收集文件并回传C2。
+
+三、攻击原理
+1. 防御规避（多层环境感知）：
+- 反沙箱：通过Hash算法解析获取GetTickCount类API（实际调用GetTickCount64），先Sleep 2秒再取时间差，若差值小于1.8秒则判定为沙箱时间加速环境而拒绝执行。
+- 反虚拟机（一）：LoadLibraryA尝试加载vmGuestLib.dll（VMware Tools组件），加载失败即退出，字符串经加密存储以规避静态检测。
+- 反虚拟机（二）：通过COM接口执行WMI查询&#34;SELECT * FROM MSAcpi_ThermalZoneTemperature&#34;，利用虚拟机默认不支持ACPI热区监控的特征判断物理机。
+- 反虚拟机（三）：对\\.\PhysicalDrive0设备对象发送IOCTL 0x7405C（IOCTL_DISK_GET_LENGTH_INFO），从DEVICE_OBJECT的DeviceExtension[12]读取磁盘容量，判断磁盘总量是否小于250GB。
+- 另含UAC管理员权限判断及双重Mutex互斥检查。
+
+2. 白加黑（DLL侧加载）与LotL攻击：
+- 先释放真实安装程序到%TEMP%并启动，保证受害者感知到正常安装流程。
+- 从远程拉取RC4加密的CAB文件，调用系统自带的expand.exe进行解压，属于典型的LOLBins（LotL）滥用，利用可信系统二进制规避检测。
+- 解压释放ttd.exe（VMP商用壳保护）、liblua.dll（黑DLL）、guofu.txt（加密核心载荷），执行ttd.exe -k TCBIA007时由进程侧加载liblua.dll。
+
+3. 载荷解密与内存执行：
+- liblua.dll通过解密字符串获得载荷文件名，读取高熵加密文件guofu.txt（代码中存在ReadEncryptedFile提示）。
+- 使用单字节key XOR解密并通过CRC校验，解密结果为无MZ头的PIC（位置无关）shellcode，直接在内存中执行，无落地PE文件。
+
+4. C2通信与后续阶段：
+- 通过ws2_32.dll的socket、connect、send等API与C2（43.229.215.74，与下发CAB文件的IP一致）建立通信。
+- 从远端拉取密钥与加密PIC代码，分别写入C:\ProgramData\h_x86_A0C1853B9682483C865C3144B04ABD5C_0.dat与s_x86_..._0.dat。
+- 继续拉取PE文件写入Temp目录（00-0C-29-9D-F8-AC_220bb9_x86_dump_*.bin）。
+- 调用schtask查询\Microsoft\Windows\AppID\Converter，作者确认并非用于创建计划任务做权限维持。
+- 涉及飞书目录、QLY2025Dumps等路径的文件收集，并向C2回传文件内容，具备窃密能力。
+
+四、攻击详情（IOC与关键痕迹）
+- C2/分发IP：43.229.215.74。
+- 执行命令：ttd.exe -k TCBIA007。
+- 释放组件：ttd.exe（VMP壳）、liblua.dll（黑DLL）、guofu.txt（加密载荷）。
+- 关键文件路径：C:\ProgramData\goufu.txt、C:\ProgramData\interfaceNT、C:\QLY2025Dumps、C:\Users\xxx\AppData\Roaming\Feishu、Temp下8位大写字母随机目录、00-0C-29-9D-F8-AC_220bb9_x86_dump_*.bin、h_/s_x86_*.dat。
+
+五、攻击特征
+- 伪装AI应用（HelloGPT）安装程序，利用AI工具热度实施社工诱骗，针对中文用户群体。
+- 多层反虚拟机/反沙箱：时间加速检测、vmGuestLib.dll探测、ACPI热区WMI查询、磁盘容量IOCTL检测，对抗自动化分析能力强。
+- 白加黑DLL侧加载配合expand.exe LOLBins滥用，结合VMP商用壳、RC4与单字节XOR多级加密、CRC校验、PIC shellcode内存执行，层层规避静态与行为检测。
+- 同源钓鱼站点样本快速轮换、变种迭代迅速，检测特征易失效。
+- 具备窃密与远控能力：从C2拉取多阶段载荷、收集飞书等本地应用数据并回传。
+- 文章属于典型的主机侧恶意样本分析（主机威胁检测范畴），核心内容覆盖防御规避与LotL攻击技术，与信令安全、移动通信安全、后量子密码及AI安全类标签无关联（HelloGPT仅为伪装诱饵，不涉及AI攻击技术）。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T21:51:47</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">0x01.前言
+这个是我在腾讯安全威胁情报中心看到的一个样本：
+https://mp.weixin.qq.com/s/Ab-21iUmfxeg3z4EcjW6eA
+，感觉还涉及挺多技术的，分析一下。
+在钓鱼网站下载一个样本，这个样本伪装成了HelloGPT安装程序，在Chrome搜索HelloGPT，可以很轻松的看到钓鱼网站。就直接下这个来分析吧。
+离谱的是，我从同一网站下载的样本和腾讯安全威胁情报中心中分析的样本竟然完全不一样，但仍属于银狐（SilverFox）木马家族分支变种，不得不说此团体技术迭代速度快，高度专业化、工程化。
+0x02.反虚拟机和反沙箱
+下载后我在虚拟机执行此安装程序，抛出了一个异常，我们都知道一个程序崩溃了，可以在eventvwr查看到相关错误代码，但是这个程序没有，并且在物理机这个程序正常运行，显然存在反虚拟机。
+分析后确实如猜想的那样，有相关逻辑，还存在反沙箱相关的。
+判断中的第一个函数，经过分析是反沙箱逻辑，利用了沙箱的时间加速来绕过，通过某种Hash算法获取到了
+GetTickCount
+类似API，然后Sleep 2s，在调用一次
+GetTickCount
+，最后获取时间差值，如果比
+1.8s
+小，说明时间加速了，以此来绕过反沙箱。
+实际调用的API为
+GetTickCount64
+。
+第二个函数显然就是反虚拟机了，首先可以看到一串加密字符串，猜测为虚拟机字符串相关（VMware、VIrtualVBox等等）。
+后续分析得到这串字符串其实为
+vmGuestLib.dll
+（VmTools的一部分）。所以调用第一个API为
+LoadLibraryA
+，如调用失败，则返回。
+这大概就是这个样本的反沙箱、反虚拟机逻辑。Return的时候patch一下返回值，就能进入正常逻辑。以为到这里就完了吗？其实还没有，继续往下看。
+然后在这里需要进入else分支中。
+第一个判断函数是UAC判断，即是否具有管理员权限，由于安装默认是弹UAC框的，是以管理员权限启动的，所以这里返回1。
+第二个判断函数稍显复杂，主要就是通过COM接口执行WMI，执行的语句为
+L&#34;SELECT * FROM MSAcpi_ThermalZoneTemperature&#34;
+，利用了ACPI Thermal Zone来检测虚拟机，因为虚拟机默认不支持热力监控。
+第三个判断函数中，利用
+\\.\PhysicalDrive0
+这个符号链接创建设备对象，发送
+0x7405C(IOCTL_DISK_GET_LENGTH_INFO)
+的IOCTL_CODE。在
+disk.sys
+驱动中看一下这个IOCTL码，看这个函数名称就像是读长度啥的。
+从DEVICE_OBJECT结构的
+DeviceExtension[12]
+获取磁盘容量。返回到应用层。
+所以这个反虚拟机逻辑就是，判断磁盘总数量是否小于
+250 GB
+。
+正常情况下三个函数判断都返回1，还是patch的方法绕,，往正常的逻辑走，在正常逻辑中还存在两个判断，一个是单Mutex检查，第二个是判断Mutex是否真实存在了，所以这两个判断都没啥问题。
+往下正常运行安装逻辑了并且执行恶意功能。
+0x03.释放白加黑执行
+首先会释放真正的安装程序到
+%TEMP%
+，然后启动真正HelloGPT安装程序。
+往下会从从远程服务拉取数据，然后在进行RC4解密。
+（下图有点错误，不能叫做payload。叫加密的CAB文件）
+接着获取
+%TEMP%
+目录，然后生成一个随机的目录名称，将payload写入到此目录的
+payload.cab
+文件中，然后调用
+expand.exe
+解压CAB，expand是一个系统自带算是LOLBins吧。
+CAB解压完后释放了三个文件（
+ttd.exe
+、
+liblua.dll
+、
+guofu.txt
+），其中
+liblua.dll
+为此程序所需DLL，
+ttd.exe
+加了VMP商用壳，
+guofu.txt
+猜测为加密的核心载荷，最终执行了
+ttd.exe -k TCBIA007
+。
+最初我看
+liblua.dll
+怎么看也不像黑DLL（VT两个检出），所以猜测是白文件patch利用。但经过分析发现
+guofu.txt
+加载是从
+liblua.dll
+加载的，所以应该是白加黑烂大街套路。
+0x04.liblua黑Dll分析
+首先是
+guofu.txt
+载荷的加载，加载获取的文件名是从
+vd~wd?eie
+这个字符串解密出来的，并且根据下面的打印提示（
+ReadEncryptedFile
+），显然这个读取的载荷是加密，一眼也能看出熵值过大（加密）。
+一加载到内存即开始解密，解密通过单字节key XOR，还通过CRC校验。解密出的shellcode没有MZ头，一段PIC代码。
+最终直接在解密的载荷执行：
+载荷使用
+ws2_32.dll
+库与C2服务器进行通信。
+connect函数连接的IP地址为
+43.229.215.74
+和安装包中拉取CAB文件的IP地址一致。
+0x05.核心载荷行为分析及文件排查
+此载荷会通过LoadLibraryA加载一些库（
+user32.dll
+、
+ws2_32.dll
+、
+shell32.dll
+等），使用
+ws2_32.dll
+库中的一些API（socket、connect、send等）向C2发起了连接请求。
+从远端C2再次拉取恶意代码，恶意内容放到
+C:\ProgramData\h_x86_A0C1853B9682483C865C3144B04ABD5C_0.dat
+（猜测为密钥）以及
+C:\ProgramData\s_x86_A0C1853B9682483C865C3144B04ABD5C_0.dat
+（加密的PIC代码）。
+然后继续从远端拉取恶意代码，内容写入
+C:\Users\EDRUser\AppData\Local\Temp\00-0C-29-9D-F8-AC_220bb9_x86_dump_1408250.bin
+。此bin文件为一个PE文件。
+调用schtask查询了
+\Microsoft\Windows\AppID\Converter
+，并不是创建计划任务来权限维持。
+后续涉及了从远端C2拉取多种恶意内容写入到多个文件，并向C2发送文件内容。文件（包括目录）排查：
+C:\Users\xxxxxx\AppData\Roaming\Feishu
+C:\Users\xxxxxx\AppData\Local\Temp\8个大写字母的随机目录
+C:\Users\xxxxxx\AppData\Local\Temp\00-0C-29-9D-F8-AC_220bb9_x86_dump_xxxxxxx.bin
+C:\QLY2025Dumps
+C:\ProgramData\s_x86_A0C1853B9682483C865C3144B04ABD5C_0.dat
+C:\ProgramData\h_x86_A0C1853B9682483C865C3144B04ABD5C_0.dat
+C:\ProgramData\goufu.txt
+C:\ProgramData\interfaceNT</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>免杀对抗之睡眠混淆技术深度解析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>免杀对抗之睡眠混淆技术深度解析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-08-02
+ · 作者：ybdt · <a href="https://xz.aliyun.com/news/92621" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：防御规避        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+本文系统解析红队免杀对抗中的&#34;睡眠混淆&#34;（Sleep Obfuscation）技术。免杀对抗已从文件对抗、行为对抗演化到内存对抗阶段，EDR通过扫描内存数据是否包含已知恶意代码（如YARA特征）、内存类型（Private/Mapped/Image Memory）、调用栈是否可疑等维度进行检测。睡眠混淆技术旨在恶意载荷（如Cobalt Strike Beacon，其99%时间处于睡眠状态，执行仅为毫秒级）休眠期间对内存加密，使EDR内存扫描失效，属于典型的防御规避（Defense Evasion）类技术。
+
+【时间线】
+- 2021年：github @mgeeky提出ShellcodeFluctuation，实现内存睡眠时加密、使用时解密，但必须保留一块RX内存作为加解密载体，该RX内存本身成为EDR检测点；
+- 2022年：twitter @C5pider提出Ekko技术，创新性利用CreateTimerQueueTimer借助Windows内核（线程池）完成内存加解密，消除RX内存特征；
+- 2022年：github @Idov31提出Cronos，针对Ekko定时器队列易被扫描的弱点，改用WaitableTimer配合RC4加密绕过检测；
+- 2022年：linkedin @Austin H.等人提出FOLIAGE，改用APC（NtQueueApcThread + NtTestAlert）构建ROP链，绕过大量基于定时器检测的EDR；
+- 2023年起：EDR将检测重心转向&#34;调用堆栈&#34;维度，催生DreamWalkers、SilentMookwalk等调用栈伪造与堆栈加密技术。
+
+【攻击原理】
+Ekko核心思路：不保留任何RX内存，借助外部线程（Windows定时器队列线程池）完成加解密。关键技术要素：
+1. CONTEXT结构体：CPU寄存器在内存中的完整镜像，x64下RIP指向下一条指令地址，RCX/RDX/R8/R9分别存储函数前4个参数；
+2. RtlCaptureContext：捕获当前CPU全部寄存器状态到CONTEXT；
+3. NtContinue：从CONTEXT恢复寄存器，将执行流劫持到RIP指向的函数；
+4. SystemFunction032：Advapi32.dll未导出函数，底层实现RC4对称加密；
+5. CreateTimerQueueTimer：创建基于线程池的定时器，由Windows内核调度线程池线程执行回调，无需程序自身执行。
+
+【攻击详情】
+Ekko完整实现流程：
+1. 初始化RC4密钥（USTRING Key结构）及目标内存信息（GetModuleHandleA获取ImageBase，解析PE头获取SizeOfImage）；
+2. 通过GetProcAddress动态解析NtContinue与SystemFunction032地址，避免敏感API出现在PE导入表（RtlCaptureContext相对无害可保留在导入表）；
+3. 创建定时器让线程池线程执行RtlCaptureContext，捕获当前寄存器状态存入CtxThread，主线程等待0x32毫秒；
+4. 将CtxThread拷贝6份，分别伪造ROP链各环节的寄存器值（设置RIP指向目标函数、RCX/RDX/R8/R9传参、Rsp减8对齐）：第1份VirtualProtect改RW权限、第2份SystemFunction032加密、第3份WaitForSingleObject延时睡眠、第4份SystemFunction032解密、第5份VirtualProtect恢复RX/RWX权限、第6份SetEvent触发事件；
+5. 依次注册6个定时器（均带WT_EXECUTEINTIMERTHREAD标志）：100ms改权限RW→200ms加密→300ms睡眠→400ms解密→500ms恢复权限→600ms触发事件唤醒主线程；
+6. 主线程通过WaitForSingleObject(hEvent, INFINITE)阻塞等待，事件触发后继续执行。
+
+【攻击特征】
+- 睡眠期间进程Image内存整体处于RC4加密状态，EDR内存扫描无法命中已知恶意代码特征；
+- 依赖定时器队列机制，这是Ekko的固有检测点（Cronos以WaitableTimer规避、FOLIAGE以APC规避）；
+- 存在内存权限RW/RX周期性切换行为；
+- 调用栈异常是后续EDR检测重心，催生调用栈伪造与堆栈加密对抗技术；
+- 文章还提及运行期混淆演进方向：Raphael Mudge提出的Page Streaming按页解密（最多保留3个解密内存页，规避内存YARA特征）、@tijme提出的kong-loader按指令解密（CPU每执行一条指令触发单步调试异常，VEH拦截后动态解密下一条指令，EDR每次只能看到一条指令），但运行效率损失较大，实战中红队多采用效率更高的睡眠期内存混淆技术。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:16:50</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">​
+0x01 前言
+免杀对抗已经从 文件对抗 到 行为对抗，现在演化到 内存对抗，内存对抗分为很多维度，比如内存类型是Private Memory、Mapped Memory还是Image Memory，内存中的数据是否包含已知的恶意代码，调用栈是否可疑等等，其中内存混淆是用来解决内存数据中包含已知的恶意代码
+提到内存混淆技术，大家都会想到c5pider的ekko，其实ekko只是内存混淆技术发展史的一环
+2021年，github @mgeeky提出了ShellcodeFluctuation技术，实现了内存睡眠时混淆，使用时解密，不过有一个缺点，至少要有一块RX内存来做这件事，做这件事的RX内存也就成了EDR的检测点
+2022年，twitter @C5pider改进后提出了Ekko技术，创新性的通过CreateTimerQueueTimer，借助Windows内核实现内存的加密解密，完美规避需要一块RX内存这个特征
+2022年，github @Idov31改进后提出了Cronos技术，Ekko使用的是CreateTimerQueueTimer，在EDR扫描定时器队列时易被检测到，于是改用WaitableTimer，再配合RC4加密，可以绕过针对Ekko定时器队列的检测
+2022年，linkedin @Austin H.等人改进后提出了FOLIAGE技术，转变了思路改用APC，通过NtQueueApcThread + NtTestAlert实现ROP链，一度绕过大量基于定时器检测的EDR
+2023年起，EDR厂商发现，检测重心是定时器或其他的ROP链，攻击者还会发明新的ROP链，于是转向另一个维度，“调用堆栈”，基于此，DreamWalkers、SilentMookwalk等技术相继被提出，实现了调用栈伪造和堆栈加密
+其实，像ShellcodeFluctuation、Ekko、Cronos、FOLIAGE这类技术，属于睡眠期内存混淆技术，还有一类运行期内存混淆技术，可以实现用到哪个内存页，解密哪个内存页，最多保留3个内存页被解密，其余内存页均被加密，这样可以有效规避基于内存YARA特征的检测，比如Cobalt Strike的创造者Raphael Mudge提出的Page Streaming，不过执行效率会受到一定影响
+更有甚者，实现了按指令解密，比如github @tijme提出的kong-loader，CPU每执行完一条指令，触发一次单步调试异常，VEH拦截到这个异常后，动态解密下一条指令，这样EDR每次只能看到一个指令，更加难以检测，不过这会导致运行效率低很多很多
+也许免杀对抗演进的后面会用到运行时内存混淆技术，不过当前的实际攻防中，Beacon在99%的时间都是睡眠的，执行时间为毫秒级别，而且 睡眠期内存混淆技术 相对 运行期内存混淆技术 运行效率也更高，所以多数红队武器研发人员都会采用睡眠期内存加密技术，本文基于Ekko，将睡眠期内存加密技术讲清楚，从技术细节，到代码实现
+0x02 技术细节
+如果一块RX内存都不留，还要做加密解密操作，自身是无法实现的，就需要借助外界的进程（线程）来做这件事，这里借助的是Windows定时器队列（Windows Timer Queue）
+想掌握技术细节，需要依次掌握下面几个概念
+CONTEXT结构体
+在 Windows 操作系统中，CONTEXT 结构体是一个极其核心的底层数据结构。它本质上是 CPU 寄存器在内存中的一份完整镜像。
+当系统进行线程切换、发生异常（Exception），或者像 EKKO 技术这样进行线程劫持时，Windows 都会把当前 CPU 的所有寄存器状态（如当前执行到哪行代码、栈顶在哪里、通用寄存器里存了什么）打包存入一个 CONTEXT 结构体中。
+由于不同的 CPU 架构（如 x86、x64、ARM）拥有完全不同的寄存器，因此 CONTEXT 结构体在不同的架构下原型是完全不同的。
+下面重点展示 x64 (AMD64) 架构下的 CONTEXT 结构体原型，在 Windows SDK 的 WinNT.h 头文件中，x64 架构的 CONTEXT 完整定义如下（为了便于阅读，已省略部分对齐填充和不常用的调试寄存器）
+typedef struct DECLSPEC_ALIGN(16) _CONTEXT {
+    // 1. 控制标志：决定了当下这个结构体里哪些寄存器数据是有效的
+    DWORD ContextFlags;
+
+    // 2. 调试寄存器 (Debug Registers)
+    DWORD Dr0;
+    DWORD Dr1;
+    DWORD Dr2;
+    DWORD Dr3;
+    DWORD Dr6;
+    DWORD Dr7;
+
+    // 3. 段寄存器 (Segment Registers)
+    WORD   SegCs;
+    WORD   SegDs;
+    WORD   SegEs;
+    WORD   SegFs;
+    WORD   SegGs;
+    WORD   SegSs;
+    DWORD  EFlags;
+
+    // 4. 通用寄存器 (整数寄存器 - Integer Registers)
+    // EKKO 技术中重点伪造和利用的就是这一部分
+    DWORD64 Rax;
+    DWORD64 Rcx;    // EKKO 用来传参数 1 (如 ImageBase)
+    DWORD64 Rdx;    // EKKO 用来传参数 2 (如 ImageSize)
+    DWORD64 Rbx;
+    DWORD64 Rsp;    // 栈指针寄存器：指向当前线程的栈顶
+    DWORD64 Rbp;
+    DWORD64 Rsi;
+    DWORD64 Rdi;
+    DWORD64 R8;     // EKKO 用来传参数 3 (如 PAGE_READWRITE)
+    DWORD64 R9;     // EKKO 用来传参数 4 (如 &amp;OldProtect)
+    DWORD64 R10;
+    DWORD64 R11;
+    DWORD64 R12;
+    DWORD64 R13;
+    DWORD64 R14;
+    DWORD64 R15;
+
+    // 5. 指令寄存器 (Instruction Pointer)
+    // 指向当前 CPU 要执行的指令地址
+    DWORD64 Rip;
+
+    // 6. 浮点与流式 SIMD 扩展寄存器 (Floating Point / MMX / SSE)
+    union {
+        XMM_SAVE_AREA32 FltSave;
+        struct {
+            M128A Header[2];
+            M128A Legacy[8];
+            M128A Xmm0;
+            M128A Xmm1;
+            ...
+ 
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>记攻防中的钓鱼样本分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>记攻防中的钓鱼样本分析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-04-27
+ · 作者：蓝*澪 · <a href="https://xz.aliyun.com/news/92026" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、防御规避        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+本文是攻防演练（红蓝对抗）场景下的一篇钓鱼木马样本分析实录。攻击者伪造“xxx集团数字供应链平台——数字签名服务重要更新补丁包”作为邮件附件投递，诱导目标用户下载运行。样本解压后包含伪装成Word文档的双扩展名可执行文件（xxx....docx.exe）、白EXE（数字签名服务重要更新补丁.exe）以及做了隐藏属性处理的黑DLL，属于典型的“白加黑”钓鱼木马。若目标主机未开启文件扩展名显示和隐藏文件显示，伪装效果较好。
+
+二、时间线
+1. 钓鱼投递：以“数字签名服务重要更新补丁”为诱饵发送钓鱼邮件；
+2. 落地执行：用户解压并运行伪装EXE，白EXE通过DLL侧加载调用同目录下隐藏的黑DLL；
+3. 初始化：Go编译的DLL利用init()函数在main之前自动执行，从kernel32.dll和ntdll.dll动态解析VirtualAlloc与RtlCopyMemory函数地址；
+4. 载荷执行：白EXE调用黑DLL导出函数GetInstallDetailsPayload()，隐藏窗口后对加密shellcode依次进行十六进制解码、RC4解密、ASCII85解码；
+5. 上线C2：VirtualAlloc分配可执行内存、RtlCopyMemory写入shellcode，以syscall方式直接执行，最终上线C2（CobaltStrike Beacon）。
+
+三、攻击原理
+1. 白加黑（DLL侧加载/搜索顺序劫持）：利用白程序加载恶意DLL，绕过信任校验；
+2. 多层免杀：Go语言编译并对静态特征做处理，微步沙箱检测仅0/28检出率，上传压缩包未发现告警，无加壳；
+3. Shellcode内存加载：VirtualAlloc分配可执行内存+RtlCopyMemory复制+syscall直接执行，shellcode全程不落盘；
+4. 多层加密：shellcode采用十六进制编码+RC4加密+ASCII85编码三层处理，规避静态查杀；
+5. 动态API解析：运行时从kernel32.dll/ntdll.dll获取VirtualAlloc、RtlCopyMemory，降低静态特征暴露（但导入表仍存在高危函数组合）。
+
+四、攻击详情
+1. 静态分析：DIE查壳显示无加壳；CFF Explorer分析导入表发现大量高危函数，VirtualAlloc+VirtualProtect+WaitForSingleObject组合常用于加载shellcode，据此基本确定为加载shellcode上线C2的黑DLL；
+2. 逆向分析：Go编译的DLL与C家族编译存在差异，利用Go的init()函数在包首次导入时、main之前自动执行的特性，在IDA中直接定位init函数作为入口；VirtualAlloc地址保存于全局变量qword_2481F5030，通过交叉引用(X)跳转定位调用点，函数前存在一片十六进制数与加密key，确认为加密shellcode；
+3. 导出函数分析：DLL存在三个导出函数（GetInstallDetailsPayload、SignalInitializeCrashReporting、_cgo_dummy_export），逐一排查确认loader代码位于GetInstallDetailsPayload中；
+4. 动态分析：在VirtualAlloc函数下断点，因样本先解密再写入内存，直接查看内存即可提取解密后的shellcode，shellcode尾部包含上线IP；也可通过Python脚本静态解密；
+5. IOC：C2地址82.157.118.84，最终载荷确认为CobaltStrike（CS）远控。
+
+五、攻击特征
+1. 伪装性强：双扩展名伪装（xxx.docx.exe）+黑DLL隐藏属性+邮件主题伪装为企业数字供应链平台补丁；
+2. 免杀效果好：Go语言编译、静态特征处理、多层加密shellcode，沙箱0/28检出；
+3. 内存执行：shellcode解密后直接在VirtualAlloc分配的内存中执行，配合syscall规避用户态Hook；
+4. 行为隐蔽：执行前隐藏窗口避免被发现；
+5. 检测要点：高危API组合（VirtualAlloc+VirtualProtect+WaitForSingleObject）、Go init()初始化、导出函数触发loader、C2硬编码于shellcode尾部、双扩展名与隐藏文件属性等均可作为主机侧威胁检测的研判特征。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T22:06:45</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">基础静态分析
+从拿到附件文件，附件名为xxx集团数字供应链平台--数字签名服务重要更新补丁包，解压附件看到文件名xxx....docx.exe、数字签名服务重要更新补丁.exe，黑dll还做了隐藏处理，一眼鉴别为钓鱼木马。如果没有开启文件扩展名显示和隐藏文件显示，伪装还可以。
+未开启文件扩展名显示和隐藏文件显示如下：
+开启文件扩展名显示和隐藏文件显示如下：
+微步沙箱检测
+die查壳分析
+CFF Explorer分析
+简要总结：
+白加黑exe钓鱼木马、微步上传压缩包未发现告警，无加壳，GO语言编译的dll文件，从静态特征做了处理，免杀效果不错！
+微步检测：0/28检出率
+基础行为分析
+DLL导入表挺多高危函数，DLL导入表的API函数没有做隐藏处理。
+VirtualAlloc + VirtualProtect + WaitForSingleObject   //高危函数，常用于加载shellcode
+简要总结
+从导入表来看，基本确定为黑DLL，用于加载shellcode上线C2，那么下面就来详细分析！
+样本详细分析
+GO编译的dll和C家族编译的dll，还是有一定的差别。Go提供了init()函数，它会在包被首次导入时、main函数之前自动执行，是进行初始化操作的标准位置。那么我们在IDA静态分析上直接寻找init函数找到入口点：
+F5查看伪代码，可以看到初始化从kernel32.dll和ntdll.dll分别获取VirtualAlloc、RtlCopyMemory函数，VirtualAlloc用于分配内存，RtlCopyMemory用于复制内存。
+初始化完了函数，那么该怎么找谁调用了VirtualAlloc函数呢？VirtualAlloc初始化后的值保存到了qword_2481F5030变量中，可以右键变量交叉引用(X)去跳转查看：
+跳转后查看函数前面有一片十六进制数和加密key，基本确定这是加密后的shellcode，找到loader执行代码:
+除了交叉引用外还有一种方法，因为是黑DLL，执行shellcode的代码除了写到main方法，剩下就是导出函数，注意如果导出函数过多，就会比较麻烦，查看反编译dll发现存在三个导出函数，逐一查看发现执行loader代码在GetInstallDetailsPayload导出函数中：
+extern &#34;C&#34; __declspec(dllexport) int GetInstallDetailsPayload() { MessageBoxA(0, __FUNCTION__, 0, 0); return 0; }
+extern &#34;C&#34; __declspec(dllexport) int SignalInitializeCrashReporting() { MessageBoxA(0, __FUNCTION__, 0, 0); return 0; }
+extern &#34;C&#34; __declspec(dllexport) int _cgo_dummy_export() { MessageBoxA(0, __FUNCTION__, 0, 0); return 0; }
+那我们就来分析GetInstallDetailsPayload导出函数，首先执行隐藏窗口，然后十六进制解码、RC4解密、ASCII85解码得到shellcode，最后使用VirtualAlloc分配可执行内存，RtlCopyMemory写入shellcode，syscall执行上线C2：
+总结分析
+白程序调用执行黑DLL中导出函数GetInstallDetailsPayload() 
+   ↓
+函数隐藏窗口，避免被发现
+   ↓
+解密加密的Shellcode
+   ↓
+分配可执行内存
+   ↓
+写入Shellcode
+   ↓
+直接执行Shellcode
+动态样本分析
+写到这里其实已经明了，剩下就是提取解密后的shellcode即可！
+断点到VirtualAlloc函数，因为他是先解密再写入到VirtualAlloc分配的内存中，直接查看内存即得到解密的shellcode。
+静态分析解密也是一样可以的，笔者已经分析了他的解密代码，使用python脚本解密，以下是解密后的shellcode截图，可以看到尾部的IP就是上线的地址：
+逮捕CS
+IOC
+C2：82.157.118.84</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

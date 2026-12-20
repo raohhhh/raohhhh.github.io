@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>如何绕过EDR实现DumpHash（哈希转储） - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>如何绕过EDR实现DumpHash（哈希转储）</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：如何绕过EDR实现DumpHash</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-05-01
+ · 作者：AabyssZG · <a href="https://xz.aliyun.com/news/92069" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">渗透测试</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：LotL攻击、防御规避、横向移动、权限提升、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">- 攻击事件背景：本文由安全研究员 AabyssZG 发布（2026-05-01），源于一次有授权的企业内网渗透实战。目标 Windows 主机同时部署 SentinelOne（哨兵一号）与 Kaspersky Next EDR 双重终端防护，多种常规 Hash Dump 免杀方案均被拦截查杀。文章系统梳理了 Windows 凭据提取（Credential Dumping）技术演进与 EDR 绕过的完整链路，并在 GitHub 开源配套工具（HashDump-BypassEDR）。
+- 时间线：（1）早期阶段：Windows 8.1/Server 2012 R2 之前的系统，lsass.exe 在本地认证时缓存用户明文密码，mimikatz 可直接抓取明文；（2）微软加固：自 Win8.1/Server 2012 R2 起引入&#34;受限管理员模式&#34;，默认限制明文内存缓存，攻击者需修改 WDigest 的 UseLogonCredential 注册表键并等待用户重登录才能恢复缓存；（3）第一代绕过：红队利用 reg save 导出 SAM/SYSTEM/SECURITY 注册表 hive 回传本地离线破解，属 LOLBAS 手法，初期屡试不爽；（4）厂商反制：杀软凭借合法内核驱动监控命令行，匹配到 save HKLM\SAM 等参数即拦截（卡巴斯基正常授权下执行 reg save HKLM\SAM 报 Not Access:5）；（5）本次实战：作者发现 reg.exe 的 export 参数导出 .reg 文本文件不在拦截特征内，配合自研 BootKey 提取工具与 impacket secretsdump.py 成功完成 DumpHash。
+- 攻击原理：（1）Windows 本地认证基于 NTLM 哈希校验（域环境用 Kerberos），工作组机器的本地用户 NT/LM hash 存于 SAM 注册表 hive，域机器存于域控 NTDS.dit；（2）HKLM\SYSTEM 中存有 BootKey（Syskey），是解密 SAM 数据库与 LSA 密钥的必需密钥；（3）EDR 对 reg save 这类已知恶意命令有精确的命令行特征匹配，而 reg.exe export 导出的 .reg 文件是含表结构与十六进制字符串的文本格式，与二进制 hive 数据格式不同，从而实现行为特征逃逸；（4）BootKey 由 HKLM\SYSTEM\CurrentControlSet\Control\Lsa 下四个隐藏键（JD、Skew1、GBG、Data）的类名数据拼接、补齐至 32 字符后按固定置换表重排 16 字节计算得出，读取这些隐藏键值无需管理员权限且不触发杀软查杀。
+- 攻击详情：（1）初始访问：目标 Web 服务存在高危漏洞实现 RCE 获得 WebShell，仅有 iis apppool 服务账户权限；（2）信息收集与横向：搜集本地凭据后连接目标 SQL Server，发现当前账户非管理员、无法执行 xp_cmdshell；（3）权限提升：通过查询 sys.server_role_members 发现 sa 已禁用但存在其他 sysadmin 账户，利用密码复用获得数据库管理员权限，开启 xp_cmdshell 后 whoami 显示直接为 SYSTEM 权限；（4）凭据导出：在目标机执行 reg.exe export 导出 HKLM\SAM、HKLM\SYSTEM、HKLM\Security 三个 .reg 文件回传本地；（5）离线解析：因 mimikatz 无法直接解析 .reg 格式，先用 PowerShell 脚本将文件内 HKLM 批量替换为临时路径 HKCU\AABYSS，导入本机注册表后再用 reg save 导出二进制核心数据并删除临时键；（6）BootKey 提取：自研 C 程序（BootKey.exe）遍历 CurrentControlSet 与 ControlSet001 两条路径读取 Lsa 隐藏键计算 BootKey，实测无需管理员权限且通过 EDR 检测；（7）哈希提取：最终使用 impacket secretsdump.py -sam SAM.hive -security SECURITY.hive -bootkey &lt;BootKey&gt; LOCAL 成功提取哈希。
+- 攻击特征：（1）LotL/LOLBAS 特征显著：核心载荷为系统自带签名白程序 reg.exe，文章明确阐述 LOLBAS（Living Off The Land Binaries and Scripts）原理——利用带数字签名且在安全软件白名单中的合法程序绕过防护；（2）防御规避针对性强：专门绕过 SentinelOne 与 Kaspersky Next 双 EDR 的命令行行为检测，利用 export 与 save 的输出格式差异实现特征逃逸，BootKey 提取工具实测免杀；（3）权限要求差异化：实测 Win10/Win11 上 reg export 需 SYSTEM 权限（导出文件仅 1KB 说明权限不足），Windows Server 2022 及以下仅需普通管理员权限，BootKey 提取全程无需管理员权限；（4）攻击目标导向：文章明确将 DumpHash 定位为横向移动、提权与持久化的核心环节，提取的哈希用于对内网其他机器进行密码喷洒，实现凭据复用与持续访问；（5）工具链组合化：reg.exe + PowerShell + 自研 C 程序 + impacket secretsdump.py 多阶段组合，各环节职责分离、攻击特征分散；（6）研发过程借助 Kimi 大模型辅助编写脚本、C 代码与排错，体现 AI 辅助攻击工具开发趋势（属工具利用而非 AI 攻击/提示词注入范畴）。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T21:57:41</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>如何绕过EDR实现DumpHash</p>
+    <div class="analysis" style="white-space:pre-wrap;">本文的源代码已发布在Github，分享不易，觉得不错的师傅可以给个Star：
+https://github.com/AabyssZG/HashDump-BypassEDR
+1# Windows认证机制
+在内网渗透的过程中，凭证提取（Credential Dumping）是横向移动、提权和持久化的核心环节。
+而在大型企业安全架构下，针对内网Windows主机的渗透测试与横向移动中，凭据提取的常用手法就是各种形式的Hash Dump（主要是 NTLM NT-hash，有时还包括 LM-hash、Kerberos tickets 等）。
+比如当内网（外网）某台Windows服务器开放了Web服务，该Web服务存在一个高危漏洞，能够成功实现RCE任意命令执行，这时候就拿到了初步的WebShell权限。但此时你大概率只有一个服务账户（如
+iis apppooldefaultapppool
+）的权限，如何接管这台服务器上其他账户甚至拿到管理员账户的明文密码，并通过这些口令和密码对内网其他机器进行密码喷洒，就成为了实际问题。
+Windows下的安全认证机制总共有两种，一种是基于NTLM的认证方式，主要用在Windows工作组环境中；另一种是基于Kerberos的认证方式，主要用在域环境中。而本文讲的内容主要针对工作组环境中，如何绕过EDR实现HashDump的手法。
+首先要明确的是，Windows内部实现认证（比如输入密码登录桌面、进行RDP远程连接、连接SMB服务）是通过校验密码的Hash来实现的，类似于各种网站中将用户明文密码加密成MD5密文后再保存到数据库当中，使得攻击者即便导出所有数据也不会直接拿到明文密码，主要的流程如下图所示：
+该流程图来源于文章《Windows安全认证机制之NTLM本地认证》：
+https://cloud.tencent.com/developer/article/2381711
+但在早期的Windows系统（Windows 8.1及Windows Server 2012 R2之前的系统）进行本地认证的过程中，作为本地安全权限服务进程
+lsass.exe
+也会把用户密码缓存在内存中，这就是为啥对老系统使用mimikatz工具能直接抓到明文密码的原因。从 Windows 8.1和 Windows Server 2012 R2开始，微软引入了“受限管理员模式”（Restricted Admin mode），并默认限制了明文密码在内存中的存放。
+针对Windows 8.1及Windows Server 2012 R2之后的系统，可以通过以下命令修改注册表来（需要用户重新登录后才可成功缓存）缓存明文：
+reg add HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest /v UseLogonCredential /t REG_DWORD /d 1 /f
+使用mimikatz尝试抓取明文密码（需要管理员权限执行）：
+mimikatz.exe &#34;privilege::debug&#34; &#34;log C:\Users\Public\Music\mimiklsass.log&#34; &#34;sekurlsa::logonpasswords&#34; &#34;exit&#34;
+2# Hash的来源
+域内Windows机器和非入域Windows机器实际存放Hash的地方是有区别的，工作组Windows的密码Hash是在本地的SAM文件（
+C:WindowsSystem32configsam
+）里面；域内Windows的密码Hash是在域控的NTDS.DIT文件（
+C:WindowsNTDSNTDS.dit
+）里面。而本文讲的内容主要针对工作组环境中，如何绕过EDR实现HashDump的手法。
+主要 Dump Hash 的数据来源对比，如下表所示：
+来源
+存储位置
+可获取内容
+是否需要用户在线登录
+是否包含 Kerberos Ticket
+典型场景
+SAM
+HKLMSAM 注册表
+本地用户 NT/LM hash
+否
+否
+本地提权、持久化
+LSA Secrets
+HKLMSECURITY 注册表
+服务账号明文、DPAPI key、部分明文密码
+否
+否
+服务账号复用
+Cached Domain Credentials (DCC/DCC2)
+注册表 + MSCache 结构
+域用户缓存的 NT hash（限最后 N 次登录）
+否
+否
+非域控工作站
+LSASS 进程内存
+lsass.exe 内存空间
+当前登录用户 NT hash、明文（旧版）、Kerberos tickets、WDigest 等
+是
+是
+实时抓现成域管/高价值账号
+NTDS.dit
+域控 %SystemRoot%NTDS
+域内所有用户 NT hash
+否
+否
+域渗透终极目标
+该表来源文章《几种 dump hash 方式对比分析》：
+https://tencentcloud.csdn.net/69ea9cf754b52172bc6eb7fc.html
+对于常规的HashDump的手法，这里就不赘述了，感兴趣可以去搜索相应文章自行学习。
+3# 初期绕过杀软实现DumpHash
+在实战环境当中，往往会碰到各种杀毒软件和安防设备，针对各种DumpHash的工具和操作行为进行了阻断，而且DumpHash的恶意行为模式，与正常的行为有着天壤之别，这也使得杀毒软件识别DumpHash的操作尤为容易。很快，聪明的渗透工程师就想到了应对之策：
+因为在Windows运行期间，系统会将SAM等关键文件的内容加载并挂载到注册表中，注册表相应关键位置的说明如下：
+HKLMSAM：包含本地帐户的NT Hash值。
+HKLMSECURITY：包含LSA密钥，包含已安装服务的明文密码（如 SQL Server 的运行账户密码）以及域信息。
+HKLMSYSTEM：包含解密SAM数据库和LSA密钥所需的Key，里面存着Boot Key（也叫 Syskey）。
+所以有不少经验老道的红队工程师，在遇到杀软软件的时候，会尝试导出注册表中的SAM等敏感数据，导回到攻击者机器本地提取出Hash：
+可以参考这个网站，还提供了很多白程序利用的案例：
+https://lolbas-project.github.io/lolbas/Binaries/Reg/
+#在目标机器上执行，导出注册表中的敏感数据
+reg save HKLM\SAM sam.hive
+reg save HKLM\SYSTEM system.hive
+reg save HKLM\Security security.hive
+
+#将sam.hive和system.hive两个文件导回本地，使用本地mimikatz工具提取Hash
+lsadump::sam /sam:sam.hive /system:system.hive
+lsadump::secrets /system:system.hive /security:security.hive
+mimikatz的两个命令的区别如下：
+命令
+核心目标
+所需文件
+lsadump::sam
+获取本地用户 NTLM 哈希
+SAM + SYSTEM
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

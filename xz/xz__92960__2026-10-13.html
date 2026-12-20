@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>【勒索预警】Weax勒索病毒利用阿里云服务器攻击用友系应用，无中间件日志下完成完整溯源（附IOC） - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>【勒索预警】Weax勒索病毒利用阿里云服务器攻击用友系应用，无中间件日志下完成完整溯源（附IOC）</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-10-13
+ · 作者：Solar应急响应团队 · <a href="https://xz.aliyun.com/news/92960" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">WEB安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、无文件攻击、防御规避        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【匹配依据】本文虽以 Web 入侵（用友 U8 Cloud 历史漏洞 Nday 利用）为入口，但全文重心落在主机侧威胁检测与取证、攻击者的多层防御规避手段以及 JSP 内存马的无文件（内存驻留）执行技术上，与标签库主机安全类多个子标签高度匹配。
+主机威胁检测：文章核心难题与解法均属主机侧——受害环境未开启 Tomcat 等中间件日志，分析人员通过上机提取 U8C 应用自身服务调用日志（含五元组与方法名）、Everything 全盘检索 JSP 文件、比对文件时间戳（sol.jsp 修改时间 19:41:23 与 writeFlag 调用日志精确到秒级一致，大小 1393 字节与日志读入 1780 字节同量级）、调取 Windows 程序执行审计记录与事件日志（1102/104），在无中间件日志条件下完成完整攻击链还原，是典型的主机威胁检测与主机取证实践。
+防御规避：攻击者实施多层反溯源与反检测——木马落地后 1 秒即批量清除 Windows 安全审核日志（事件 ID 1102）及 System、Application、PowerShell 日志（事件 ID 104）；sol.jsp 中 Unsafe、defineAnonymousClass 等敏感关键字全部经异或运算混淆为数字数组，规避明文特征静态查杀；内存马功能模块不落盘以躲过常规文件扫描；sol.jsp 创建时间（2026-07-26）早于事发一个多月，疑似时间戳篡改干扰溯源。
+无文件攻击：sol.jsp 本体仅为加载器，从请求参数接收攻击者动态传入的 Java 字节码，通过 Unsafe.defineAnonymousClass 在内存中直接定义匿名类执行，不落盘、不经过常规类加载，具备冰蝎、哥斯拉等主流 JSP 内存马的典型特征，属于无文件（内存执行）技术。
+
+【攻击事件背景】本文为 Weaxor 勒索家族系列复盘，事件发生于 2026 年 9 月 5 日晚间，受害目标为通过动态域名映射到公网的用友 U8 Cloud ERP 系统。攻击定性为利用公开历史漏洞的 Nday 攻击而非 0day；攻击者租用北京/杭州阿里云节点实施自动化探测与打击。溯源难点在于用友系应用默认不开启 Web 中间件日志，常规 Web 访问日志路径直接中断。
+
+【时间线】（北京时间 2026-09-05）19:33:03 与 19:33:04，两个阿里云 IP（8.130.89.29、8.148.84.114）一秒内先后匿名探测 ExtSystemInvokeServer 接口，均未成功；19:41:23，攻击者经 39.98.64.130 以 UAP 平台内部身份（userid=#UAP#）调用 ILogin2Service.writeFlag 写入登录标志，同一时刻 JSP 木马 sol.jsp 落地 U8C Web 部署目录；19:42:16，加密器 UGTfsAcga.exe 在 C:\Windows\System32 下投放运行，距木马落地仅 53 秒；19:42:17 起，安全审核日志及各系统日志被批量清除；19:42 至 20:47，全盘文件批量加密并追加 .weax 后缀，加密持续约 65 分钟。从首次探测到加密结束全程 74 分钟。
+
+【攻击原理】利用 U8 Cloud 无需认证即可利用的历史漏洞（候选包括 ServiceDispatcher 接口反序列化、多处 Servlet 反序列化、任意文件上传等，均可在服务器执行代码或写入木马）获取权限：先匿名探测外部接口验证漏洞可用性，再以 UAP 平台内部身份调用 writeFlag 完成利用并落地 JSP 内存马；内存马接收攻击者动态传入的 Java 字节码并在内存中执行，随后投放 Weaxor 家族加密器，同步清除日志抹除痕迹，最后全盘加密勒索。漏洞研判遵循先排 Nday 再考虑 0day 的方法论，对照 SQL 注入升级命令执行、直接命令执行、任意文件上传、反序列化等 Java Web 常见提权路径逐一检索公开漏洞并回日志匹配特征。
+
+【攻击详情】溯源关键证据为 U8C 应用服务调用日志三条记录：两条匿名探测（userid=anonymous、耗时 300-500ms、无业务数据读写，属漏洞可用性探测）与一条利用成功记录（remoteAddr=39.98.64.130:60449、userid=#UAP#、remoteCallMethod=nc.itf.uap.sf.ILogin2Service.writeFlag、costtime=8ms、readfromclientbytes=1780 而 writetoclientbytes=100，一读一写呈现约 2KB 载荷投递的通信特征）。主机侧交叉验证：Everything 检索到 Web 部署目录下 sol.jsp，修改时间 2026-09-05 19:41:23 与日志精确一致，文件 1393 字节与日志读入 1780 字节（含编码开销）同量级，两条独立证据链闭合。需注意 sol.jsp 创建时间显示为 2026-07-26，早于事发一个多月，真实性存疑（可能被篡改，也不排除早期入侵痕迹），已同步受害单位核查。应急处置后系统重部署并全量打补丁，原攻击环境不复存在，无法复测断言具体漏洞编号。IOC 清单：攻击源 IP 8.130.89.29（北京阿里云，匿名探测）、8.148.84.114（杭州阿里云，匿名探测）、39.98.64.130（北京阿里云，利用成功）；木马 sol.jsp（异或混淆 JSP 内存马加载器，参数名 java）MD5 2eda5374953b4ff0605c413542a3beb0；加密器 C:\Windows\System32\UGTfsAcga.exe MD5 eb8a0a9edf64c5fb3870969a749a93ab；加密文件追加 .weax 后缀；日志清除事件 ID 1102/104；被调用接口 ExtSystemInvokeServer（探测）与 ILogin2Service.writeFlag（利用）。
+
+【攻击特征】1）自动化工具链特征明显：先探测、后打击、即刻清日志一气呵成，木马落地到加密器运行仅 53 秒，全程 74 分钟；2）反溯源与加密动作几乎同步（19:42:17 起清日志）；3）多层防御规避：日志清除、异或混淆、内存马不落盘、疑似时间戳篡改；4）攻击源均为租用的阿里云节点，其中 8.130.89.29 有明确漏洞利用行为历史；5）加密行动安排在北京时间晚间（本次 19:33 发起），与 Weaxor 家族既往规律一致，高度指向国内人员作案；6）防护启示：收敛 ERP/财务/OA 等核心系统公网暴露面（VPN 或网关白名单+外部接口访问控制）、开启并异地留存中间件访问日志 180 天以上、对事件 ID 1102/104 日志清除行为建立实时告警、及时跟进官方补丁并确保核心数据离线备份。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T19:21:45</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">写在前面
+这是 Weaxor 勒索家族系列复盘的新一篇，事件发生在 2026 年 9 月 5 日晚间，被攻击的是一套通过动态域名映射到公网的用友 U8 Cloud 系统。
+先说明结论：本次事件并不是 0day 攻击，而是利用公开历史漏洞的 Nday 攻击，漏洞本身并不新鲜。本次溯源真正的难点在于另一个层面，用友系的大部分应用默认不开启 Tomcat 等 Web 中间件日志，受害环境正是如此，常规的 Web 访问日志一条路直接断掉。我们最终通过上机提取应用自身产生的日志，从中匹配到关键调用特征，结合主机侧文件时间戳取证，完成了整条攻击链的还原。这个过程对同样部署用友系应用的企业有比较强的参考意义，所以整理成文。
+一、攻击过程速览
+先用一张时间线把全过程讲清楚，均为北京时间。
+19:33:03 与 19:33:04，两个阿里云 IP 在一秒内先后对 U8 Cloud 的外部系统接口 ExtSystemInvokeServer 发起匿名探测，均未成功。
+19:41:23，攻击者通过另一个阿里云 IP 以 UAP 平台内部身份调用登录服务 ILogin2Service.writeFlag 写入登录标志，同一时刻，JSP 木马 sol.jsp 落地到 U8C 的 Web 部署目录。
+19:42:16，攻击者通过木马在
+C:\Windows\System32
+下投放并运行 Weaxor 家族加密器 UGTfsAcga.exe，距木马落地仅 53 秒。
+19:42:17 起，Windows 安全审核日志及 System、Application、PowerShell 等日志被批量清除。
+19:42 至 20:47，服务器各磁盘目录文件被批量加密并追加 .weax 后缀，整个加密过程持续约 65 分钟。
+先探测、后打击、即刻清日志，整套动作一气呵成，自动化工具链的特征非常明显。
+二、没有中间件日志，如何锁定攻击者
+正常情况下，溯源 Web 入侵首先翻 Tomcat 或中间件访问日志，但这套环境里什么都没有。我们转变思路，提取了 U8C 应用自身的服务调用日志，这类日志记录了每一次远程调用的五元组信息与方法名，价值极高。
+关键记录共三条。前两条是 19:33 的匿名探测，调用的接口是 ExtSystemInvokeServer，userid 为 anonymous，请求耗时三百到五百毫秒，未读取或写入任何业务数据，属于典型的漏洞可用性探测。两个来源 IP 经威胁情报研判分别为北京与浙江杭州的阿里云节点，其中 8.130.89.29 有明确的漏洞利用行为历史，符合攻击者租用云主机做自动化探测的特征。
+第三条是 19:41:23 的漏洞利用成功记录，也是全文最重要的一条日志。
+U8 Cloud 应用日志，红框内自上而下为两条匿名探测记录与一条 writeFlag 利用成功记录
+$$callid= $$userid= $$ts=2026-09-05 19:33:03 $$msg=thread=http-bio-8088-exec-7; begintime=2026-09-05 19:33:02;  costtime=515;   userid=anonymous;   remoteAddr=8.130.89.29:60308;   remoteCallMethod=invokeservlet-u8cloud_extsystem-u8c.server.extsystem.ExtSystemInvokeServer;    sqlcosttime=302;readresulttime=0;readrownum=0;readfromclienttime=1;writetoclienttime=0;writetoclientbytes=0;readfromclientbytes=0;notclosedconnectioncount=0 
+$$callid= $$userid= $$ts=2026-09-05 19:33:04 $$msg=thread=http-bio-8088-exec-12;    begintime=2026-09-05 19:33:03;  costtime=386;   userid=anonymous;   remoteAddr=8.148.84.114:60309;  remoteCallMethod=invokeservlet-u8cloud_extsystem-u8c.server.extsystem.ExtSystemInvokeServer;    sqlcosttime=291;readresulttime=0;readrownum=0;readfromclienttime=1;writetoclienttime=0;writetoclientbytes=0;readfromclientbytes=0;notclosedconnectioncount=0 
+$$callid=1785229443077-9310 $$userid=#UAP# $$ts=2026-09-05 19:41:23 $$msg=thread=http-bio-8088-exec-13; begintime=2026-09-05 19:41:23;  costtime=8; userid=#UAP#;   remoteAddr=39.98.64.130.60449;  remoteCallMethod=nc.itf.uap.sf.ILogin2Service.writeFlag;    sqlcosttime=0;readresulttime=0;readrownum=0;readfromclienttime=3;writetoclienttime=1;writetoclientbytes=100;readfromclientbytes=1780;notclosedconnectioncount=0
+把这条日志拆开看。remoteAddr 字段给出攻击者五元组来源 39.98.64.130，端口 60449；userid 为 #UAP#，说明攻击者已经拿到 UAP 平台的内部调用身份，不再是门外的匿名访客；remoteCallMethod 指向 ILogin2Service.writeFlag，即写入登录标志；costtime 仅 8 毫秒，一次干脆利落的内部调用；最值得琢磨的是 readfromclientbytes 为 1780，这次调用从客户端读入了 1780 字节的数据，而对应的 writetoclientbytes 只有 100 字节。一读一写之间，攻击者把接近 2 KB 的东西送进了服务器，只取回一个简短的确认，这正是投递载荷的通信特征。
+威胁情报查询结果，漏洞利用来源 IP 39.98.64.130 为北京阿里云节点
+应用日志只能证明调用行为本身，木马上传的 HTTP 过程因为没有中间件日志而无法直接呈现，所以我们用主机侧取证做交叉验证。通过 Everything 全盘检索 JSP 文件，在 U8C 的 Web 部署目录下找到 sol.jsp，查看文件属性，其修改时间为 2026 年 9 月 5
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

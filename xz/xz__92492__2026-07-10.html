@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kubernetes 集群未授权访问漏洞分析与容器逃逸横向移动 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>Kubernetes 集群未授权访问漏洞分析与容器逃逸横向移动</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-07-10
+ · 作者：MissLe0 · <a href="https://xz.aliyun.com/news/92492" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">渗透测试</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：横向移动        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">该文章虽以Kubernetes容器安全为主题，但其核心攻击链路围绕凭据窃取与横向移动展开，与标签库中主机安全类别的&#34;横向移动&#34;子标签高度契合。
+
+**攻击事件背景**
+文章分析了Kubernetes集群中两类典型的未授权访问漏洞（Kubelet未授权访问、ETCD未授权访问），并阐述了攻击者如何利用这些漏洞窃取凭据、实现容器逃逸并在集群内及后端服务间进行横向移动。此类攻击源于配置缺陷而非软件漏洞，属于云原生环境下的典型横向移动攻击场景。
+
+**攻击原理**
+1. Kubelet未授权访问：由于/var/lib/kubelet/config.yaml配置不当，开启匿名访问（anonymous.enabled: true）、关闭webhook认证、授权模式设为AlwaysAllow，导致攻击者可绕过认证鉴权直接访问10250端口（HTTPS可写API），进而在容器内执行任意命令；
+2. ETCD未授权访问：etcd.yaml中设置--client-cert-auth=false关闭客户端证书认证，且2379客户端端口（或额外开放的2382 HTTP端口）对外开放，攻击者可直接读取集群底层数据库中的全部敏感数据。
+
+**攻击详情与横向移动路径**
+1. 凭据窃取阶段：通过kubeletctl工具列出所有Pod（kubeletctl pods）、扫描容器内的ServiceAccount Token（kubeletctl scan token），或在ETCD中直接提取所有Secrets（数据库密码、API令牌、OAuth凭据、TLS证书私钥、Docker仓库密码等）；
+2. 横向移动阶段：利用窃取的ServiceAccount Token访问API Server获取集群权限（如绑定cluster-admin角色的高权限Token），实现从单个节点向整个集群的横向扩散；利用提取的数据库密码、API令牌等入侵后端服务；
+3. 权限扩展与逃逸：通过篡改etcd数据将正常Pod镜像替换为恶意镜像，或部署拥有特权（securityContext: privileged: true）、挂载宿主机路径的恶意Pod，实现容器逃逸并完全控制宿主机节点，进而向集群其他节点继续横向移动。
+
+**攻击特征**
+- 利用认证/授权配置缺陷而非已知CVE漏洞，隐蔽性强；
+- 以凭据窃取（Token、Secret）为横向移动的核心驱动力，符合典型横向移动攻击范式；
+- 攻击路径呈现&#34;未授权入口→凭据窃取→横向移动→容器逃逸→宿主机控制→集群沦陷&#34;的多阶段递进特征；
+- 涉及端口特征明显（10250/10255/2379/2382），可作为检测与防护的切入点。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:36:51</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">前面废话比较多，只是作为前置知识作为了解，有AI生成的内容，后续会通过自己搭建的K8S环境进行复现
+一、Kubernetes（K8s）介绍
+简介
+Kubernetes（简称K8s）是Google开源的分布式容器编排平台，核心目标是解决大规模容器集群的“部署、调度、运维”三大核心难题
+当Docker容器数量从几个增长到数百、数千个时，手工管理会面临效率低下、资源浪费、故障恢复困难等问题，K8s通过自动化能力将容器集群的管理标准化、规模化
+可以延续“集装箱”类比：
+Docker：将应用打包成“集装箱”（容器），保证环境一致性和可移植性
+K8s：打造“智能港口+物流调度系统”，负责“集装箱”的跨节点分配、动态扩容、故障替换、路径规划（网络访问）等全生命周期管理
+核心架构
+K8s集群的“控制平面+节点”架构是实现分布式管理的基础，每个组件的职责与交互逻辑如下：
+层级
+核心组件
+解释
+控制平面
+API Server
+集群唯一入口（默认端口6443），所有操作（创建Pod、授权）均通过REST API执行，需经过“认证-授权-准入控制”三步流程
+etcd
+集群“数据库”，存储所有敏感信息（如Pod配置、ServiceAccount Token、集群状态），是集群的核心数据底座
+Scheduler
+调度策略包含“预选（Filter）+优选（Score）”：先筛选满足资源需求（CPU/内存）、标签匹配的节点，再按剩余资源、亲和性规则评分，选择最优节点
+Controller Manager
+包含多种控制器，例如Deployment控制器保证副本数，Node控制器监控节点状态，故障时触发Pod迁移
+节点
+Kubelet
+节点“管家”，不仅执行容器创建/启停，还通过CNI插件配置网络、通过Cgroups限制资源，持续向API Server上报节点状态
+Kube-proxy
+维护节点的iptables/ipvs规则，实现Service的负载均衡（如ClusterIP的端口转发、NodePort的端口映射）
+容器运行时（CRI兼容）
+实际运行容器的组件（如：Docker、containerd、CRI-O），K8s通过CRI接口对接
+核心资源
+K8s的资源对象是“声明式配置”的核心，每个资源对应特定的应用场景，关键资源的实操细节如下：
+Pod：最小部署单元
+本质：一组共享网络（同一IP）、存储（Volume）、PID命名空间的容器集合，容器间可通过localhost通信
+实操关联：创建Pod需通过YAML文件定义（如nginx Pod的镜像、端口），执行
+kubectl apply -f pod.yaml
+提交，Kubelet接收指令后调用容器运行时拉取镜像创建容器
+生命周期：从“Pending（调度中）”到“Running（运行中）”，故障时会被Controller Manager重建
+Deployment：无状态应用核心控制器
+核心能力：声明副本数（replicas）、滚动更新、版本回滚（
+kubectl rollout undo
+）；
+示例：通过Deployment创建tomcat容器，可配置
+securityContext: privileged: true
+开启特权模式（但存在安全风险），并通过Volume挂载宿主机目录。
+Service：稳定网络入口
+解决问题：Pod动态漂移（IP变化）导致访问不稳定
+类型：
+ClusterIP：集群内部访问（默认）；
+NodePort：暴露节点端口（如30080），外部可通过
+节点IP:NodePort
+访问；
+LoadBalancer：对接云厂商负载均衡器（如阿里云SLB）
+实操示例：通过YAML定义NodePort类型Service，可将Pod的8080端口映射到节点的30080端口，实现外部访问
+ServiceAccount与Token
+作用：Pod访问集群资源的身份凭证，Token存储在
+/var/run/secrets/kubernetes.io/serviceaccount/token
+；
+权限关联：通过RBAC（基于角色的访问控制）绑定权限，如“hacker”ServiceAccount绑定
+cluster-admin
+角色后，拥有集群最高权限（文档中高权限Token的核心来源）
+ConfigMap与Secret
+ConfigMap：存储非敏感配置（如应用的数据库地址、端口），可通过环境变量或Volume挂载到Pod
+Secret：存储敏感信息（如密码、证书），数据会base64编码（文档中提及的ServiceAccount Token就是Secret的一种）
+Namespace：集群隔离工具
+用途：按环境（开发/测试/生产）或团队划分资源，如
+kube-system
+（系统组件）、
+default
+（默认命名空间）
+隔离范围：资源命名隔离（不同Namespace可存在同名Pod）、资源配额隔离（通过Resource Quota限制CPU/内存使用）
+Ingress：七层路由
+补充Service的不足：Service是四层（TCP/UDP）负载均衡，Ingress支持HTTP/HTTPS的域名路由（如
+xxx.lazy.com
+指向不同Service）、路径路由（如
+/api
+指向后端服务）
+核心工作流程（以创建一个Nginx Deployment并通过NodePort访问为例）
+步骤1：用户提交部署请求（声明式API调用）
+用户通过
+kubectl apply -f nginx-deploy.yaml
+提交配置文件，YAML文件定义Deployment（管理Pod副本）和Service（NodePort暴露服务），YAML示例如下
+# Deployment：管理3个Nginx无状态副本
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nginx-deploy  # Deployment资源名称
+  namespace: default  # 未指定时默认使用default命名空间
+spec:
+  replicas: 3  # 期望的Pod副本数
+  selector:
+    matchLabels:
+      app: nginx-web  # 标签选择器：匹配带有该标签的Pod
+  strategy:
+    rollingUpdate:  # 默认滚动更新策略（可选，显式声明更规范）
+      maxSurge: 25%  # 滚动更新时最多超出期望副本数25%
+      maxUnavailable: 25%  # 滚动更新时最多不可用副本数25%
+  template:
+    metadata:
+      labels:
+        app: nginx-web  # Pod的标签，必须与selector.matchLabels一致
+    spec:
+      containers:
+      - name: nginx-container  # 容器名称（唯一）
+        image: nginx:1.21  # 容器镜像
+        ports:
+
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

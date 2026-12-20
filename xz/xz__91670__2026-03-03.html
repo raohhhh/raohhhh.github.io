@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>APT41-DodgeBox载荷加载器逆向——堆栈欺骗技术探究 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>APT41-DodgeBox载荷加载器逆向——堆栈欺骗技术探究</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-03-03
+ · 作者：ALCFree · <a href="https://xz.aliyun.com/news/91670" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：APT攻击、防御规避        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+本文是对APT41（又称Winnti/Barium/Wicked Panda，长期活跃的高级威胁组织，兼具间谍活动与经济利益驱动攻击）所使用的DodgeBox载荷加载器的逆向分析，原始样本分析来源为Zscaler ThreatLabz。文章核心目的是研究真实攻击场景中恶意样本的内存免杀技术选型，并从技术选择窥探攻击者的战略意图。样本采用经典&#34;白加黑&#34;DLL侧载投递方式。
+
+【时间线】
+- 文章发布于2026-03-03，属于对APT41在野载荷加载器的深度逆向研究；
+- 样本内置系统版本门控：要求Windows 8.1及以上（NT 6.2以上），并以Windows 10 14393为特征码分界线使用两套定位特征，表明该加载器针对较新Windows系统持续维护；
+- 样本具有载荷&#34;特质化&#34;机制，暗示其已在真实目标机器上执行过（作者获取的样本已被其他机器的MachineGUID加密）。
+
+【攻击原理】
+1. 白加黑侧载：拥有Sandboxie-plus开源沙箱签名的白程序taskhost.exe加载恶意sbiedll.dll，其所有导出函数指向同一stub，最终汇聚到bootstrap_runtime_and_scan_modules函数；
+2. 校验与解密：先用MD5校验config与payload完整性，再以config头16字节为IV、内置密钥流式解密载荷；通过AES-CFB解密出msvcrt.dll!__getmainargs获取命令行，验证&#34;--type driver&#34;参数（MD5校验），防止在非目标环境执行；
+3. API静态免杀：使用相对小众的FNV-1a哈希算法构建API分发表，规避已存储常见API名称及其常见哈希的检测方案；
+4. 模块脱钩：遍历PEB InMemoryOrderModuleList筛选system32目录DLL，通过NtReadFile从磁盘读取干净副本，创新性地复用.pdata节的RUNTIME_FUNCTION异常回溯表枚举全部函数（克服仅凭导出表无法枚举全部函数的缺陷），对内存与磁盘版本做FNV-1a哈希比对，不一致则修改内存权限强制还原原始字节并刷新指令缓存，以消除EDR用户态钩子；
+5. CFG Bypass：通过GetProcessMitigationPolicy检测CFG开启状态，用特征码定位LdrpHandleInvalidUserCallTarget并patch为JMP RAX；同时劫持msvcrt longjmp路径中的__guard_check_icall_fptr指针指向空容器_CrtSetDbgBlockType（retn 0）短路CFG校验，为后续DLL Hollowing写非CFG位图允许位置做准备；
+6. 环境验证：校验MAC地址、机器名及登录账户（令牌SID解析后与AES-CFB解密的期望账户名比对），体现定向攻击属性；
+7. 载荷特质化：首次执行后用注册表MachineGUID的MD5派生密钥加密载荷，延缓安全厂商通过匿名文件上报获取样本后的分析速度；
+8. DLL Hollowing：随机（RtlGenRandom）选择system32中牺牲DLL（排除58个常用DLL），在伪装的.NET GAC目录创建暂存文件，在kernel32下方高地址区寻找空闲内存；清理载荷导入表、重定位表、节名等痕迹后，以SEC_IMAGE创建内核节对象并NtMapViewOfSection映射，利用写时复制（COW）机制使代码页成为进程私有页但保留MEM_IMAGE类型与合法签名文件背书，再链接进PEB消除IOC；失败时回落至传统反射式加载；
+9. 堆栈欺骗：通过call_loader_api_dispatch分发器调用API，用NtQueryInformationThread获取TEB栈基址（避免gs:[0x30]留痕）并以动态TLS缓存降低调用频率；在kernelbase .text段搜索jmp qword ptr [rbp+0x48]跳板，借助UNWIND_INFO/UNWIND_CODE计算有效帧大小（范围[0x88,0x1000)），收集最多100个候选后用GetTickCount64随机选择，最终构造null哨兵→RtlUserThreadStart+0x21→BaseThreadInitThunk+0x14→中间合法函数→JMP跳板的伪造栈帧链，使调用栈呈现为正常线程启动路径。
+
+【攻击详情】
+- IOC：taskhost.exe（Sandboxie-plus签名白程序）、sbiedll.dll（黑DLL加载器）、sbiedll.dat（加密C2载荷）；
+- 镂空宿主排除列表多达58个DLL（kernel32、ntdll等），system32中仍有上千候选宿主；
+- 暂存目录伪装为GAC：C:\Windows\Microsoft.NET\assembly\GAC_MSIL\System.Data.Trace\v4.0_4.0.0.0__&lt;LUID&gt;\或C:\ProgramData\Microsoft.NET\System.Data.Trace\；
+- 载荷PE要求有且仅有一个RX节作为第一节；宿主DLL入口点被patch为MOV RAX,1; RET（疑似沙箱保险措施）；
+- 检测侧：内存中MEM_IMAGE区域与磁盘文件内容不一致可作为IOC，开源工具hollows_hunter可识别此类镂空，但会提高检测成本。
+
+【攻击特征】
+- 高度工程化的防御规避链条：API哈希解析→模块脱钩→CFG绕过→DLL镂空注入→堆栈欺骗，环环相扣；
+- 大量复用系统原生结构（.pdata/RUNTIME_FUNCTION、UNWIND_INFO、TEB/TLS、SEC_IMAGE写时复制）实现隐蔽性，技术水准高；
+- 相比经典堆栈欺骗项目SilentMoonwalk省略多DLL筛选环节，结合命令行参数验证、账户白名单、机器特质化加密等，指向鱼叉式定向攻击而非大规模撒网；
+- 滥用开源沙箱软件签名实现白加黑，具有强反分析与反上报设计。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T23:01:03</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">简介
+DodgeBox | ThreatLabz
+逆向这个加载器意在学习在实际攻击场景中，恶意样本会如何选择内存免杀中的各种技术，以及我们从其技术选择中如何一窥其战略。
+样本大致为白加黑的DLL侧载。本次涉及到的IOC：
+taskhost.exe：拥有来自sandiebox-plus老牌开源沙箱软件的签名。白程序。
+sbiedll.dll：黑dll。为载荷加载器。
+sbiedll.dat：被加密的真正c2载荷。
+样本下载
+taskhost本身为白程序，所以直接观察其所调用的
+sbiedll.dll
+的导出程序。然而在
+sbiedll.dll
+中，所有的导出函数指向相同的stub。最后全部指向
+bootstrap_runtime_and_scan_modules
+（VA
+0x180001060
+）函数。
+分析流水
+前置流程
+验证
+在
+bootstrap_runtime_and_scan_modules
+函数中，首先使用MD5算法对其config blob和payload 进行校验。MD5应该是加载器生成器在二进制中预置的。接下来，以config头16Bytes为IV，以一个内置key对整个payload blob进行流式解密。
+然后进行了一次参数验证。其首先通过AES-CFB算法对内置数据进行解密，获取一个模块名称
+msvcrt.dll
+和函数名称
+__getmainargs
+，并分别用loadlibraryw和getprocessaddr进行加载，然后运行获得当前进程的命令行参数，然后检查命令行参数中是否包含
+--type
+字符串，并对其之后的字符串进行MD5检查。根据分析，其所验证的参数为
+--type driver
+。
+API静态免杀
+接下来样本通过一个自定义的函数位置解析器
+init_hashed_api_dispatch_table
+从给定的系统dll中查找特定的导出函数地址。特别之处在于这里使用了FNV-1a哈希算法。FNV-1a（Fowler-Noll-Vo）是一种非加密型哈希算法，以其极高的计算速度和极低的碰撞率而闻名。它非常适合处理字符串、文件名、IP 地址等短数据的哈希化。这个也是常规流程了，能够以不错的效果规避一些静态扫描。不过现在一些安全方案里面不仅会存储这些常见的api名称，还可能存储一些常见的api的哈希。这里使用的相对小众的算法可能能够规避。
+模块脱钩
+样本需要首先获取需要脱钩的模块。遍历PEB
+InMemoryOrderModuleList
+，对于每个模块，读取
+LDR_DATA_TABLE_ENTRY
+中的
+Flags
+字段。检查 Flags &amp; 0x60000000 是否为 0x20000000。如果是，表示该模块已被此 Loader 处理过，直接跳过。读取模块 PE 头的 Characteristics。必须包含 IMAGE_FILE_DLL (0x2000)，即只处理 DLL，不处理 EXE。接下来解析 FullDllName，提取其父目录名。只有父目录名为 system32 的模块（如 ntdll.dll, kernel32.dll, user32.dll）才进入后续模块脱钩。
+样本通过
+pNtReadFile
+函数从
+System32
+目录下读取 被标记为需要处理的DLL，然后进行内存映射和重定位。在这里，加载器按照预定义的规则进行脱钩：
+解密“函数表”，加载器内部存储了加密的节名称，在
+restore_module_from_reference_copy
+函数内，通过AES_CFB方式解密出
+.pdata
+、
+.text
+字符串，然后根据pe结构解析该节表，并获取这个节的rva和size。
+接下来遍历pdata中“函数表”中的每一个范围，对内存中的模块的哈希值（FNV-1a哈希方式）和硬盘中的值进行对比。如果不一致则进行强制还原。
+强制还原，则先使用
+NtProtectVirtualMemory
+将目标内存页修改为
+PAGE_EXECUTE_READWRITE
+可读写，然后将原始字节覆盖到原内存处。接下来恢复原内存权限，并且调用
+pFlushInstructionCache
+以确保CPU立即执行修改后的原始指令。
+程序之所以要解析pdata表，是因为pdata中包含了模块的所有函数的RUNTIME FUNCTION，其中
+包括每个函数的起始RVA
+。而这个表格本来是为了异常处理所需的堆栈回溯记录
+UNWIND_INFO
+所设计的。这个复用非常厉害，规避了仅凭导出表无法枚举全部函数的缺陷，并且还有全部函数的起始和结束地址。
+// 标准 RUNTIME_FUNCTION，每条 12 字节
+typedef struct _RUNTIME_FUNCTION {
+    DWORD BeginAddress;   // 函数起始 RVA
+    DWORD EndAddress;     // 函数结束 RVA（exclusive）
+    DWORD UnwindData;     // 指向 UNWIND_INFO 的 RVA
+} RUNTIME_FUNCTION;
+CFG Bypass
+PROCESS_MITIGATION_CONTROL_FLOW_GUARD_POLICY (winnt.h) - Win32 apps | Microsoft Learn
+接下来是CFG Bypass环节。我们首先有一个问题：
+为什么这个样本要进行CFG
+？实际上是在为之后的DLL Hollowing进程注入进行准备，其会读写非CFG位图中所允许的位置。
+样本先调用
+RtlGetVersion
+函数检查系统版本是否大于
+0x602
+（NT 6.2 = Windows 8，即须为 Windows 8.1 及以上），然后检查CFG是否开启：调用
+probe_cfg_policy
+通过
+GetProcessMitigationPolicy(-1,ProcessControlFlowGuardPolicy,0,4)
+调用检查
+PROCESS_MITIGATION_CONTROL_FLOW_GUARD_POLICY
+结构体中
+EnableControlFlowGuard
+值是否为1。如果通过门控检查，则开始进行CFG Bypass。
+在
+locate_hook_target_pattern
+函数中，程序会尝试通过特定的二进制序列匹配到
+LdrpHandleInvalidUserCallTarget
+函数的入口点。这个函数是当CFG检查失败的时候会调用的函数。这里还会对windows版本进行检查，以windows 10 14393版本为分界线，使用两套不同的特征码进行定位。定位到的函数头内存指针会返回到主函数中。主函数会先将该函数头size为5的部分设置为
+PAGE_EXECUTE_READWRITE
+，然后在这个函数头改写为
+JMP RAX; INT 3; NOP
+。
+CFG Bypass相关资料
+接下来仍然是CFG BYPASS环节。程序首先尝试解析msvcrt的longjmp函数，然后向前寻找一个特定模式
+MOV EBX,EDX; MOV RDI,RCX; CALL re
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>滥用合法驱动的艺术 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>滥用合法驱动的艺术</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-07-02
+ · 作者：Endlessparadox · <a href="https://xz.aliyun.com/news/92398" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：LotL攻击、防御规避        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">- 攻击事件背景
+本文是一篇红队技术研究成果，而非具体攻击事件复盘。背景是现代Windows机器普遍开启PPL（Protected Process Light，受保护进程轻量级）机制并部署EDR，导致用户态直接读取lsass进程内存（凭证窃取的经典手段）几乎不可能。作者声称此前世界上所有dump lsass的技术在防御全开的机器上基本失效，因此提出通过滥用合法签名驱动直接读取lsass物理内存的新路径，实现绕过PPL并规避EDR检测。
+
+- 时间线
+文章发布于2026-07-02，属于技术披露类文章，无具体攻击事件时间线。技术路径为：分析PPL机制 → 研究Windows虚拟内存/物理内存转换机制 → 学习驱动与I/O管理器、IRP交互原理 → 搜索并选定具备武器化潜力的合法内存取证驱动（Magnet RAM Capture）→ 逆向驱动确认物理内存读取能力 → 实现完整利用代码并上传Github。
+
+- 攻击原理
+1. PPL机制本质：PPL保护标志存储在内核空间_EPROCESS结构的Protection字段（_PS_PROTECTION，包含Signer/Audit/Type位），进程创建时由特定签名证书指定。即使具备管理员或System权限，用户态进程也无法读取被PPL保护的lsass内存。EDR核心PPL进程由services.exe托管，保护等级为Light (Antimalware)。
+2. 关键洞察：PPL只是内核态的保护等级校验，若能直接读取物理内存并自行解析四级页表（PML4→PDPT→PD→PT，基于进程CR3/dirbase寄存器）还原虚拟地址映射，即可100%绕过PPL——因为保护校验发生在虚拟地址访问路径上。
+3. 驱动滥用：用户态无法直接读物理内存，作者找到合法签名的内存取证驱动Magnet RAM Capture。该驱动通过IoCreateDevice创建DeviceMagnetRAMCapture设备并用IoCreateSymbolicLink暴露DosDevicesMagnetRAMCapture符号链接，用户态可通过CreateFile打开设备、通过ReadFile触发IRP_MJ_READ。
+4. 核心原语：逆向确认IRP_MJ_READ派遣函数最终调用sub_140005200，其中使用ZwOpenSection/ZwMapViewOfSection映射DevicePhysicalMemory对象，SectionOffset参数完全等价于实际物理地址，用户态只需提供页对齐的物理地址和读取大小即可读取任意物理内存。
+
+- 攻击详情
+逆向细节：驱动入口创建设备与符号链接，注册IRP派遣函数（sub_140005090处理IRP_MJ_CREATE/CLOSE仅做引用计数；sub_1400050d0处理IRP_MJ_DEVICE_CONTROL，要求IOCTL固定值0x222000；sub_140005150处理IRP_MJ_READ并转入sub_140005200）。sub_140005200中通过MmGetPhysicalMemoryRanges获取物理内存范围做参数校验（超出范围返回STATUS_INVALID_PARAMETER），并要求传入的物理地址与大小低12位全为0（页对齐），随后以Win32Protect=2（只读）映射物理内存段。文章还详细讲解了I/O管理器、IRP结构（SystemBuffer/RequestorMode/UserBuffer）与用户态API（ReadFile/WriteFile/DeviceIoControl）的对应关系，以及PTE标志位（D/A/K/E/V/G）的含义，并指出KUSER_SHARED_DATA（0xFFFFF78000000000）不受内核ASLR影响，可用于任意地址写原语直接改PTE标志构造内核RWX内存。
+
+- 攻击特征
+1. 典型LotL/BYOVD（滥用合法驱动）攻击：不编写恶意驱动、不留恶意内核模块，直接滥用合法签名的内存取证驱动，利用其合法签名通过驱动加载校验，大幅降低被拦截概率。
+2. 防御规避特征显著：同时绕过PPL进程保护与EDR用户态/内核态检测（读取物理内存的路径不经过常规虚拟内存访问钩子），作者声称可&#39;吊打所有EDR&#39;。
+3. 凭证窃取导向：最终目标为dump lsass获取凭证，为后续横向移动提供弹药（但文章本身未展开横向移动内容）。
+4. 技术门槛高：需要深入理解Windows内核结构（_EPROCESS、页表翻译、CR3）、驱动IRP机制及驱动逆向能力。
+5. 完整武器化：作者已将完整代码上传Github，具备被实际武器化利用的风险。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:45:45</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">在红队行动的过程中越来越多的Windows机器开启了PPL并且安装了EDR，在用户态下直接对lsass进程的内存读取几乎变的不可能，我看完了世界上所有关于dump lsass的相关的技术，可以确定之前的技术在现代防御全开的机器下基本上都已经全部失效，本文将通过滥用合法驱动直接读取lsass的物理内存轻松绕过了PPL，顺便吊打所有EDR，完整的代码已经上传
+Github
+，为保证大部分读者阅读体验，快速补充相关的windows机制基础知识。
+PPL的机制
+PPL的全程是Protected Process Light（Windows进程保护等级)，微软最初为了版权的控制设计的机制，现在拿来保护lsass进程不被用户态下的任意进程读取内存，即使你具备最高的管理员或者System权限依然无法读取被PPL保护起来的内存。
+​
+PPL的本质是进程在内核空间维护的数据，这个数据叫做_EPROCESS，里面有一个Protection，不同内部结构在_EPROCESS偏移不同，完整结构见
+文档
+，这个标志位是在进程创建开始的时候指定的，并且需要系统特定的签名证书才能成功设置
+struct _EPROCESS
+{
+    struct _KPROCESS Pcb;                                                   //0x0
+    struct _EX_PUSH_LOCK ProcessLock;                                       //0x1c8
+    VOID* UniqueProcessId;                                                  //0x1d0
+    struct _LIST_ENTRY ActiveProcessLinks;                                  //0x1d8
+    struct _EX_RUNDOWN_REF RundownProtect;                                  //0x1e8
+    ......
+    struct _PS_PROTECTION Protection;                                       //0x5fa
+    
+    //这个Protection就是我们控制的
+这个数据的类型为_PS_PROTECTION，名字叫Level，Level保存着三个变量
+//0x1 bytes (sizeof)
+struct _PS_PROTECTION
+{
+    union
+    {
+        UCHAR Level;                                                        //0x0
+        struct
+        {
+            UCHAR Type:3;                                                   //0x0
+            UCHAR Audit:1;                                                  //0x0
+            UCHAR Signer:4;                                                 //0x0
+        };
+    };
+};
+分别是Signer、Audit、Type，一个bytes里面有8bit，如下放置
+bit7 bit6 bit5 bit4 bit3 bit2 bit1 bit0  
+Signer(4 bits) | Audit(1 bit) | Type(3 bits)
+不同的PPL进程也有自己的访问控制，在同一Type下比较时，Signe数值通常越大，代表信任/保护等级越高，观察到windows defender的组件是的保护等级是Light (Antimalware)，系统核心进程的保护等级是Light (Windows)或者Light （winTcb)
+从高到低，意味着系统进程可以访问windows defender的进程，而windows defender在Light (Antimalware)等级，意味着即使defender被漏洞等其他原因exploit了也无法访问比自己更高的保护等级
+常规的安全软件的核心PPL进程被C:WindowsSystem32services.exe托管，着意味着第三方的组件的父进程都将被services拉起，这是合理的，因为即使是带签名的杀毒本身也无法直接拉起PPL进程，services在系统启动的那一刻就已经运行，具备受信任的能力被所有的杀毒/EDR组件托管，EDR安装时候向服务发起请求，托管到服务中，系统服务代劳核心PPL保护进程的启动
+请注意，PPL只是保护等级，windows ACL依然生效，意味着如果一个进程PPL等级是普通用户进程，它在访问system进程的时候依然需要通过windows权限校验，结果显而易见是失败的。
+Windows的虚拟内存和物理内存
+现代64位的windows系统，每个进程都拥有自己独立的虚拟内存空间，所以不同进程之间写入同一个虚拟地址不会互相干扰。
+windows为了节省实际内存占用空间，会把使用频繁的dll放到一个相同的虚拟地址内部，对于类似ntdll.dll和其中的函数地址是完全一样的，如果进程A尝试写入这个ntdll.dll，会触发写时复制机制，系统立刻开辟新的空间不至于干扰到其他进程的的空间：
+windows用户态下的进程实际都只使用48位地址其余高位均为0，虚拟地址实际上并非毫无意义的随机的值，虚拟地址是重要的索引，被windows内存管理器使用，用这个值来翻译到实际存放的物理地址空间拿到正确的值，具体翻译过程如下：
+第一步，拿到前面9位的值作为索引，上面的图片是值是1，拿到rc3寄存器的值作为一级页表的索引，这个地址就是PML4[1]
+第二步，取出PML4[1]的实际值，作为下一级页表的起始和第二个9位索引拿到真实的值，也就是PDPT[309]
+第三步、第四步类似上面的逻辑遍历四级页表，找到物理页的起始的值，加上最后的12位偏移就代表着实际的物理地址空间。
+上面说的非常抽象，为了读者便于理解我下面编写一个简单的演示代码，演示虚拟内存和物理内存的关系：
+// demo.cpp : This file contains the &#39;main&#39; function. Program execution begins and ends there.
+//
+
+#include &lt;iostream&gt;
+
+int main()
+{
+    
+    char string[] = &#34;endlessparadox&#34;;
+
+    printf(&#34;the virutal address is %p\n&#34;, string);
+    getchar
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

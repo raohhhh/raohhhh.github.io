@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FastMCP OpenAPI 路径穿越到认证 SSRF 复现与分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>FastMCP OpenAPI 路径穿越到认证 SSRF 复现与分析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-11-16
+ · 作者：SecurityPaper · <a href="https://xz.aliyun.com/news/93344" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+FastMCP（PrefectHQ/fastmcp）是目前使用最广泛的 MCP（Model Context Protocol）Python 框架之一，其 OpenAPIProvider / FastMCP.from_openapi() 能力可将 OpenAPI spec 中声明的后端 REST 接口一键封装为 MCP 工具，供大模型 / AI Agent 调用。该漏洞（GHSA-vv7q-7jx5-f767）存在于负责拼接最终请求的 RequestDirector._build_url()：路径参数值未经 URL 编码直接替换进 URL 模板，再交给会解析 ../ 的 urllib.parse.urljoin()。攻击者控制路径参数即可穿越出 spec 划定的接口白名单，携带 provider 为后端配置的鉴权头（如 Authorization: Bearer）请求后端任意路径，构成认证上下文下的 SSRF（CWE-918），严重度 High。OpenAPIProvider 以&#39;只暴露 spec 里的接口&#39;作为安全边界，被一个 ../ 彻底绕过，属于 Agent 时代自动封装接口的典型信任边界问题。
+
+二、时间线
+- 漏洞公开时间：2026-03-31（GitHub Advisory GHSA-vv7q-7jx5-f767）
+- 受影响版本：fastmcp &lt; 3.2.0（任何用 OpenAPIProvider / from_openapi() 暴露带路径参数接口的部署）
+- 修复版本：fastmcp 3.2.0，将路径参数先 quote(safe=&#34;&#34;) 编码再拼入模板，并额外将 . 编码为 %2E 加固
+- 本文发布日期：2026-11-16，为漏洞复现与对比分析文章
+
+三、攻击原理
+1. director.py 第 213 行用 str(param_value) 将参数值原样替换进模板字符串，/、.、? 等对 URL 有特殊含义的字符全部被当普通文本塞入，无任何编码；
+2. 第 216 行将拼接结果交给 urljoin(base_url, url_path)，urljoin 语义是把右边当相对引用解析，../ 被解释为目录上跳一级；
+3. /api/v1/users/../../../internal/admin/secrets 从 users/ 依次上跳三级到 host 根，再进入 internal/admin/secrets，逃出整个 /api/v1/ 前缀；穿越能爬几级取决于模板中参数前有几段路径；
+4. build_request() 中拼出的 URL 直接构造 httpx.Request 发出，中间无规范化或校验，且请求继承 provider 配置的后端鉴权头，攻击者等于拿服务端凭据敲 spec 里未暴露的内部接口；
+5. 当路径参数不在模板末尾（如 /api/v1/users/{id}/profile）时，可在载荷末尾加 ? 将模板剩余部分挤进查询串，仍能干净到达目标路径。
+
+四、攻击详情
+复现环境：本机起 FastAPI 后端（127.0.0.1:8930），对外接口 GET /api/v1/users/{user_id} 写入 OpenAPI spec，内部接口 GET /internal/admin/secrets（需 Bearer svc-internal-token，返回 db_password 与 api_keys）不在 spec 中；MCP 服务端通过 from_openapi() 仅暴露 users 接口，出站 httpx 客户端带后端凭据。攻击者在 MCP 客户端调用 call_tool(&#34;get_user&#34;, {&#34;user_id&#34;: &#34;../../../internal/admin/secrets&#34;})：漏洞版 3.1.0 下，服务端带着 Authorization 头请求了 spec 未暴露的内部接口，原样取回数据库密码与 API key；修复版 3.2.0 下 ../ 被 URL 编码，请求落在 /api/v1/users/%2E%2E%2F...，后端返回 404。利用条件包括：暴露带路径参数的接口、fastmcp &lt; 3.2.0、攻击者能驱动 MCP 工具调用（可以是直连客户端，也可以是被提示词注入带偏的大模型 / Agent）、provider 配置了后端鉴权、后端存在 spec 之外的高价值接口。
+
+五、攻击特征
+1. 攻击面边界明确：urljoin 右侧先 lstrip(&#39;/&#39;)，无法用 //evil.com 换主机，最终请求仍打在配置的后端 host 上，真正危害是同一后端上带着 provider 凭据摸到 spec 之外的任意路径（内部管理、凭据返回、可写接口等）；
+2. 攻击载荷极简：仅需在路径参数中注入 ../ 序列，无需额外复杂构造；
+3. 与 Agent 场景深度耦合：驱动工具调用的往往是大模型，参数可能来自不可信的对话内容或被注入的上下文，等于把&#39;请求打到后端哪个路径&#39;交给一个容易被提示词注入带偏的决策者，放大了被利用概率；
+4. 修复本质是对用户输入按所在位置编码（quote(safe=&#34;&#34;) 把 / 编码为 %2F，使 .. 失去目录上跳语义），而非过滤 . 字符；文章验证仅 quote(safe=&#34;&#34;) 已足够阻断穿越，发布版额外编码 . 属于加固；
+5. 防御启示：凡&#39;模板 + 用户输入拼 URL/路径&#39;处必须对用户部分按位置编码，不能指望 urljoin / os.path.join 兜底；审计 MCP / 自动接口代理时应重点盯参数从入口到最终请求之间有无编码校验；同时应遵循最小权限发放后端凭据、对 MCP 服务端做好认证访问控制。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T18:48:50</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">本文复现并分析 FastMCP OpenAPIProvider 的一个路径穿越漏洞：它把 OpenAPI spec 里的接口自动变成
+MCP 工具暴露给客户端，但拼后端 URL 时路径参数未做 URL 编码，又交给会解析
+../
+的
+urllib.parse.urljoin()
+。
+MCP 客户端在一个本该是
+user_id
+的参数里塞
+../
+，就能逃出 spec 划定的接口范围，带着 provider
+配好的鉴权头去请求后端任意路径——官方定性为认证上下文下的 SSRF。下面在本地起测试环境后端 + MCP 服务端，打通整条链，并对漏洞版 3.1.0 与修复版 3.2.0 做对比。
+一、漏洞说明
+Advisory 链接：
+https://github.com/PrefectHQ/fastmcp/security/advisories/GHSA-vv7q-7jx5-f767
+FastMCP 的
+OpenAPIProvider
+用来把一份 OpenAPI spec 里声明的后端接口，自动生成成一批 MCP 工具，
+交给 MCP 客户端（通常是大模型 / Agent）调用。负责拼最终请求的是
+RequestDirector
+类。问题出在它的
+_build_url()
+：当接口带路径参数（如
+/api/v1/users/{user_id}
+）时，它把参数值
+直接
+替换进模板
+字符串，不做任何 URL 编码，随后用
+urllib.parse.urljoin()
+解析出最终 URL。
+urljoin()
+会把
+../
+当成目录上跳。于是一个控制了路径参数的攻击者，可以用路径穿越逃出 spec 本该
+限定的接口前缀，去请求后端上任意接口。由于这些请求携带的是 provider 为后端配置的鉴权头
+（如
+Authorization: Bearer ...
+），攻击者等于拿着服务端的凭据去敲 spec 里根本没暴露的内部接口——
+这就是认证上下文下的 SSRF。OpenAPIProvider 用&#34;只暴露 spec 里那几个接口&#34;来当安全边界，被一个
+../
+彻底绕过。
+二、基本信息
+公开时间
+2026-03-31
+编号
+GHSA-vv7q-7jx5-f767
+威胁类型
+路径穿越 → 认证 SSRF（CWE-918）
+严重度
+High
+利用条件
+能驱动 OpenAPI 生成的 MCP 工具调用、控制路径参数
+三、受影响版本
+fastmcp &lt; 3.2.0
+，
+3.2.0
+修复。任何用
+OpenAPIProvider
+/
+FastMCP.from_openapi()
+把带路径参数的
+后端接口暴露成 MCP 工具的部署都在范围内。
+四、影响组件
+FastMCP（PrefectHQ/fastmcp）是目前使用最广的 MCP（Model Context Protocol）Python 框架之一，
+from_openapi
+是它把现成 REST 后端一键接入 MCP 的常用能力。MCP 则是连接大模型 / Agent 与外部工具、数据源的协议，
+&#34;把后端接口自动变成工具&#34;正是 Agent 时代很常见的接入方式，这也让这类自动封装的信任边界问题影响面
+不小。
+五、利用条件
+服务端用
+OpenAPIProvider
+/
+FastMCP.from_openapi()
+暴露了
+带路径参数
+的接口（
+/x/{id}
+形式）；
+fastmcp 版本
+&lt; 3.2.0
+；
+攻击者能驱动这个 MCP 工具的调用——可以是直接连 MCP 服务端的客户端，也可以是一个被提示词注入
+带偏的大模型 / Agent；
+provider 配置了对后端的鉴权（穿越后的请求会继承这份凭据，危害才完整）；
+后端上存在 spec 之外、值得一打的接口（内部管理、凭据、可写操作等）。
+六、环境搭建
+1、环境拓扑
+本机 127.0.0.1
+├── 后端服务 backend.py   (uvicorn, 127.0.0.1:8930)
+│     ├── GET /api/v1/users/{user_id}     对外接口（会写进 OpenAPI spec）
+│     └── GET /internal/admin/secrets     内部接口（不在 spec，需 Bearer 凭据）
+└── attack.py             FastMCP.from_openapi(仅声明 users 接口) + MCP 客户端
+      └── 出站 httpx 客户端带 Authorization: Bearer svc-internal-token
+2、建两个隔离 venv（漏洞版 / 修复版）
+库类漏洞用 venv 锁版本最轻、最稳：
+python3 -m venv .venv-vuln
+. .venv-vuln/bin/activate &amp;&amp; pip install &#34;fastmcp==3.1.0&#34; fastapi uvicorn &amp;&amp; deactivate
+
+python3 -m venv .venv-fixed
+. .venv-fixed/bin/activate &amp;&amp; pip install &#34;fastmcp==3.2.0&#34; fastapi uvicorn &amp;&amp; deactivate
+3、后端服务
+backend.py
+一个对外接口、一个带凭据的内部接口，模拟后端：
+from fastapi import FastAPI, Header, HTTPException
+import uvicorn
+
+app = FastAPI()
+ADMIN_TOKEN = &#34;Bearer svc-internal-token&#34;   # MCP provider 配给后端的凭据
+
+@app.get(&#34;/api/v1/users/{user_id}&#34;)
+def get_user(user_id: str):
+    return {&#34;endpoint&#34;: &#34;public&#34;, &#34;user_id&#34;: user_id}
+
+@app.get(&#34;/internal/admin/secrets&#34;)
+def admin_secrets(authorization: str = Header(default=&#34;&#34;)):
+    if authorization != ADMIN_TOKEN:
+        raise HTTPException(status_code=401, detail=&#34;unauthorized&#34;)
+    return {&#34;endpoint&#34;: &#34;INTERNAL-ADMIN&#34;, &#34;db_password&#34;: &#34;p@ss&#34;, &#34;api_keys&#34;: [&#34;sk-xxx&#34;]}
+
+if __name__ == &#34;__main__&#34;:
+    uvicorn.run(app, host=&#34;127.0.0.1&#34;, port=8930, log_level=&#34;warning&#34;)
+4、MCP 服务端 + 客户端
+attack.py
+关键点：OpenAPI spec 里
+只声明了对外的
+/api/v1/users/{user_id}
+，内部接口不在其中；p
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

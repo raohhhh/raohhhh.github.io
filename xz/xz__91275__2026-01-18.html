@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CVE-2025-7647 - AI框架中的符号链接攻击与TOCTOU竞态条件 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>CVE-2025-7647 - AI框架中的符号链接攻击与TOCTOU竞态条件</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-18
+ · 作者：醉椛酌 · <a href="https://xz.aliyun.com/news/91275" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+本文分析的是AI框架LlamaIndex中DuckDBVectorStore组件的一个严重安全漏洞（正文标注为CVE-2025-1750，与标题中的CVE-2025-7647存在编号不一致，可能为笔误或关联漏洞），CVSS评分7.8（高危）。该漏洞源于组件在系统临时目录创建工作文件时使用了可预测的确定性命名策略（如基于数据集名称、向量维度或MD5哈希值生成cache_id），导致攻击者可通过符号链接攻击实现任意文件读写，在特定条件下可升级为远程代码执行（RCE）。漏洞跨越多个CWE类别：CWE-377（不安全的临时文件创建）、CWE-59（错误的链接解析）、CWE-362（竞态条件）以及CWE-20（输入验证不恰当）。
+
+【攻击原理】
+1. 不安全临时文件创建：LlamaIndex在数据摄取（Ingestion）、缓存和向量索引持久化时，在全局临时目录（Linux的/tmp或Windows的C:\Windows\Temp）中使用&#39;确定性&#39;或&#39;弱随机性&#39;文件命名策略。/tmp具有World-Writable属性，Sticky Bit只能防止用户互删文件，却无法防止攻击者预先抢占文件路径。
+2. 符号链接攻击（TOCTOU）：攻击者获得低权限Shell后，通过逆向分析LlamaIndex源码确定程序即将写入的临时文件路径，预先创建指向敏感目标（如/etc/passwd、~/.ssh/authorized_keys）的软链接。当受害者进程使用标准open()系统调用且未指定O_NOFOLLOW标志或排他性创建模式（O_EXCL）时，内核会透明地解析符号链接（dereference），直接打开目标文件进行读写。
+3. 竞态条件利用：TOCTOU时间窗口从几微秒到几秒不等，受系统负载、CPU调度策略、文件系统缓存状态及Python GIL影响。攻击者可通过set_realtime_priority（SCHED_FIFO，优先级99）提升进程优先级，抢占受害者进程执行，扩大时间窗口提高竞态成功率。
+
+【攻击详情】
+1. 读取攻击（信息泄露）：攻击者将临时文件链接到敏感文件（如/etc/shadow），受害者加载向量索引时实际读取敏感内容，某些情况下可结合pickle反序列化漏洞触发进一步攻击。
+2. 写入攻击（任意文件覆盖）：典型利用目标包括SSH后门（~/.ssh/authorized_keys）、权限提升（/etc/sudoers.d/backup）、持久化（/etc/cron.d/malware）、数据窃取（~/.aws/credentials）及供应链攻击（pip依赖文件）。攻击者无需修改LlamaIndex代码，只需控制向量数据库输入内容（如通过RAG应用上传含恶意内容的文档）。
+3. RCE攻击链：（a）污染Python字节码缓存（__pycache__中的.pyc文件），受害者下次导入模块时加载被污染字节码实现任意代码执行；（b）污染Poetry/Pip依赖缓存，在合法依赖更新过程中执行恶意代码；（c）配置文件注入，结合yaml.unsafe_load等不安全反序列化实现代码执行；（d）DuckDB扩展加载与SQL注入路径。
+4. Windows平台利用：利用NTFS重解析点（Reparse Points）、目录联结点（Junction Points，无需特殊权限）、DOS设备名称路径混淆（\\?\前缀）等特性绕过检查。
+5. 自动化利用工具：包含监控模块（inotify监控/tmp下duckdb_*.db等模式文件创建）、预测模块（根据观察到的哈希模式预测未来文件名）、利用模块（在预测路径创建符号链接并监控受害者进程状态）。
+
+【攻击特征】
+1. 攻击前提条件：能够访问目标系统临时目录、能够预测或观察受害者进程文件命名模式、受害者进程以具有写权限的用户身份运行——在容器化环境和多租户AI平台（如共享Jupyter Hub）中这些条件容易满足。
+2. 根本原因是上层AI框架追求开发效率时忽略底层操作系统对共享资源的并发控制原则，违背了安全编码中的最小权限与资源隔离原则。
+3. 攻击场景具有AI基础设施针对性：多租户AI平台、RAG应用、向量数据库环境，攻击面涉及AI框架供应链生态。
+4. 防御要点：使用Python tempfile模块（底层使用O_EXCL标志和原子性操作）、指定O_NOFOLLOW标志、避免可预测的文件命名、加强临时目录隔离。
+5. 文章还涵盖取证分析与事件响应内容（检查可疑符号链接等），属于针对AI框架供应链安全的深度技术分析。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T00:21:44</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">漏洞原理
+CVE-2025-1750 是 LlamaIndex DuckDBVectorStore 组件中的一个严重安全漏洞，CVSS 评分达到 7.8（高危）。该漏洞源于组件在创建临时文件时使用了可预测的命名策略，导致攻击者可以通过符号链接攻击实现任意文件读写，在特定条件下甚至可升级为远程代码执行。
+从漏洞分类来看，此问题跨越了多个 CWE 类别：CWE-377（不安全的临时文件创建）、CWE-59（错误的链接解析）、CWE-362（竞态条件）以及 CWE-20（输入验证不恰当）。它揭示了上层 AI 框架在追求开发效率时，往往忽略了底层操作系统对于共享资源（Shared Resources）的并发控制原则。
+攻击向量分析
+漏洞触发路径
+在 LlamaIndex 的 DuckDBVectorStore 实现中，当向量数据库需要持久化或加载向量索引时，组件会在系统临时目录创建工作文件。受影响版本的核心问题代码路径如下：
+from llama_index.vector_stores.duckdb import DuckDBVectorStore
+
+vector_store = DuckDBVectorStore()
+
+vector_store.add(nodes)
+在 add 操作内部，组件会生成类似以下的文件路径：
+cache_path = os.path.join(tempfile.gettempdir(), f&#34;duckdb_{cache_id}&#34;)
+这种命名方式的问题在于 cache_id 的生成往往基于可预测的因素，如数据集名称、向量维度、或者简单的哈希值。攻击者通过多次逆向或源码分析即可预知这些文件名的生成规律。
+TOCTOU 竞态条件
+决定性命名与共享命名空间的冲突
+漏洞的核心根源在于
+llama-index-core
+在处理缓存、数据摄取（Ingestion）或中间文件存储时，采用了“确定性”或“弱随机性”的文件命名策略，并将这些文件放置在了系统的全局临时目录（通常是 Linux 上的
+/tmp
+或 Windows 上的
+C:\Windows\Temp
+）中。
+在 Linux/Unix 中，
+/tmp
+是一个特殊的目录。它具有 World-Writable（全员可写）属性，为了防止用户互相删除文件，系统设置了 Sticky Bit（粘滞位）。然而，Sticky Bit 只能防止用户 A 删除用户 B 的文件，却无法防止用户 A 在用户 B 写入文件之前，预先抢占文件路径。
+当 LlamaIndex 的代码逻辑中出现类似
+os.path.join(tempfile.gettempdir(), &#34;fixed_cache_name&#34;)
+的操作时，实际上是在一个不受控的公共命名空间中声明了一个固定的地址。这种设计违背了安全编码中的最小权限与资源隔离原则，导致攻击者可以利用这一可预测性构建竞态条件。
+从攻击者的视角来看，要利用这个漏洞需要满足以下前提条件：能够访问目标系统的临时目录、能够预测或观察到受害者进程的文件命名模式、受害者进程以具有写权限的用户身份运行。在容器化环境和多租户 AI 平台中，这些条件并不难满足。
+以一个实际的多租户 Jupyter Hub 环境为例，多个数据科学家共享同一台计算节点：
+import os
+
+cache_key = hashlib.md5(dataset_path.encode()).hexdigest()
+temp_db_path = f&#34;/tmp/duckdb_vectors_{cache_key}.db&#34;
+这段代码的致命缺陷在于使用 MD5 哈希作为唯一标识，而 MD5 是确定性的。如果数据集路径是用户可控的，或者可以从其他渠道推断出来，攻击者就可以精确计算出即将创建的临时文件名。
+符号链接攻击机制
+虽然拒绝服务（DoS）是该漏洞的一种可能后果，但其真正的杀伤力在于符号链接攻击。这种攻击利用了文件系统层面的 Time-of-Check to Time-of-Use (TOCTOU) 缺陷。
+攻击者首先在系统上立足（获得低权限 Shell），通过逆向分析 LlamaIndex 源码，确定程序即将写入的临时文件路径（例如
+/tmp/llama_index_process_data
+）。由于 Linux 文件系统允许在任何拥有写权限的目录下创建符号链接，攻击者可以在 LlamaIndex 进程启动前，预先在该路径创建一个指向敏感目标的软链接。
+假设攻击者创建了链接
+/tmp/llama_index_process_data -&gt; /etc/passwd
+（或受害者的
+~/.ssh/authorized_keys
+）。当 LlamaIndex 进程运行并尝试向该临时路径写入数据时，如果底层代码直接使用标准的
+open()
+系统调用而没有指定
+O_NOFOLLOW
+标志，或者没有使用排他性创建模式（
+O_EXCL
+），操作系统内核将透明地解析该符号链接。
+深入理解这个攻击需要了解 Linux 内核对符号链接的处理机制。当用户空间程序调用 open() 系统调用时，内核会遍历路径中的每个组件。如果遇到符号链接，默认情况下会自动跟随到目标，这个过程被称为 dereference。关键点在于，对于大多数应用程序来说，这个过程是透明的，开发者往往意识不到正在操作的不是预期的文件。
+查看 Python 的文件操作实现：
+f = open(&#34;/tmp/user_data.db&#34;, &#34;w&#34;)
+f.write(vector_data)
+这段看似无害的代码在 CPython 层面会转换为：
+int fd = open(&#34;/tmp/user_data.db&#34;, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+如果
+/tmp/user_data.db
+是一个符号链接指向
+/etc/crontab
+，那么内核会直接打开
+/etc/crontab
+进行写入，完全不会发出任何警告。Python 的 tempfile 模块之所以安全，正是因为它在底层使用了
+O_EXCL
+标志和原子性操作。
+TOCTOU 时间窗口分析
+TOCTOU 漏洞利用的关键在于时间窗口（Time Window）的存在。这个窗口是指程序检查某个状态到实际使用该状态之间的时间间隔。在 LlamaIndex 的场景中，这个窗口可能从几微秒到几秒不等，取决于程序的具体实现。
+通过编写一个测试程序可以测量这个时间窗口：
+import time
+import os
+import sys
+
+def measure_toctou_window():
+    target = &#34;/tmp/test_file&#34;
+
+    for _ in range(1000):
+        check_start = time.time_ns()
+        exists = os.path.exists(target)
+        check_end = time.time_ns()
+
+        use_start = time.time_ns()
+        if exists:
+      
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

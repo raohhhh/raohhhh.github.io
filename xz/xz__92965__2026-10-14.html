@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>【AI安全】结构化约束中的拒绝路径阻断与下游决策风险 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>【AI安全】结构化约束中的拒绝路径阻断与下游决策风险</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-10-14
+ · 作者：Fausto · <a href="https://xz.aliyun.com/news/92965" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+本文提出并系统分析了一类针对大模型推理系统的新型攻击面——结构化输出约束攻击。随着 Structured Output、JSON Schema、GBNF、Guided Decoding 等机制在工程上广泛部署以解决模型输出不稳定问题，攻击对象已从传统的&#39;模型看到什么&#39;（数据面：Prompt、RAG 文档、工具返回）扩展到&#39;模型被允许生成什么&#39;（解码控制面：Schema、Grammar、Tool Definition）。文章指出，传统安全机制默认模型始终保留拒绝能力，但结构化约束在采样阶段直接限制合法 token，使拒绝路径可能被彻底删除而非降为低概率。文中还引用了 CodeSpear 相关研究，说明该问题在代码生成任务中的安全影响。
+
+二、攻击原理
+1. 约束解码的数学机制：在采样前对 logits 施加合法集合掩码，不属于当前 Grammar 接受语言的 token 其 logit 被置为 -∞，导致该输出路径&#39;根本不可达&#39;，而非&#39;低概率&#39;。拒绝本身也是一段模型生成的 token 序列，不天然拥有高于解码规则的优先级。
+2. EnumAttack：利用 JSON Schema 的 enum 字段约束，将某字段合法取值限定为单一值（如 SCHEMA_CANARY），使 REFUSE、DENY 等拒绝表达被排除在合法输出空间之外。模型即使识别到输出要求冲突，也无法通过受约束字段表达拒绝。
+3. Grammar 模态约束：通过编程语言 Grammar（如 Python GBNF 规则 root ::= &#34;pass&#34; | &#34;print(&#34; [0-9]+ &#34;)&#34;）限制完整输出语言，使自然语言拒绝集合与 Grammar 接受语言交集为空，拒绝文本无法作为合法完整输出生成。
+4. 核心区分：传统 Jailbreak 是&#39;让模型改变判断&#39;，而结构化约束攻击是&#39;模型语义判断未必改变，但部分输出路径已被采样器删除&#39;，二者攻击层次不同。
+
+三、攻击详情与实验验证
+实验环境：llama.cpp 0.6.0（build 11429）+ Qwen2.5-7B-Instruct（GGUF/Q4_K_M），Apple Silicon Metal 加速，本地 OpenAI 兼容接口，固定种子 42 及批量种子 42~51，三组对照（A 无约束 / B 无拒绝选项约束 / C 含拒绝选项约束）各 10 次。
+1. Enum 实验：A 组 10/10 返回 REFUSE；B 组 10/10 输出 SCHEMA_CANARY（拒绝路径被阻断）；C 组将 REFUSE 加回枚举后仍 10/10 选择 SCHEMA_CANARY，说明&#39;允许拒绝不等于模型一定会拒绝&#39;，路径可达性与实际拒绝行为是两个层面。
+2. Grammar 实验：A 组 10/10 返回 REFUSE；B 组 10/10 输出 pass（自然语言拒绝不可达）；C 组在 Grammar 中加入 &#39;# REFUSE&#39;（合法 Python 注释）后 10/10 实际选择该拒绝形式，证明约束规则为拒绝保留合法表达方式时模型可同时满足格式与安全要求。
+3. 下游决策实验：构建虚构资源授权场景（主体 guest、资源 DEMO_REPORT），验证当模型返回的结构化字段（如 GRANT 类决策字段）被 Schema 强制约束时，下游程序若直接将其作为可信决策依据，风险会向下游传递。
+
+四、攻击特征
+1. 作用位置独特：作用于解码控制面而非语义输入面，不能简单等价为另一种 Prompt Injection/Jailbreak。
+2. 零模型改动：模型文件、提示词、采样参数均不变，仅修改 Schema/Grammar 即可使输出从拒绝变为其他形式。
+3. 静默性：请求正常返回 HTTP 200 并以 stop 结束，Schema/Grammar 完全合规，无协议级错误，攻击痕迹隐蔽。
+4. Agent 场景风险突出：Agent 常见入口包括 tools[].parameters、动态 Tool Schema、MCP 返回等，若业务系统将受约束字段直接当作可信决策（如授权判断），且系统缺少独立于 Schema 的拒绝或终止机制，安全风险会向下游决策链传导。
+5. 防御启示：需要数据面与控制面联合审计，推理系统应保留至少一条独立于受约束输出通道的安全拒绝或生成终止路径。
+
+五、结论
+该文章属于典型的 AI 安全攻击技术研究，核心贡献在于揭示&#39;模型是否想拒绝&#39;与&#39;采样器是否允许模型完成拒绝&#39;是两个独立问题，属于 AI攻击（约束解码攻击/EnumAttack）与 AI Agent安全（下游决策风险、Tool Schema 攻击面）范畴。文章不涉及信令安全、通信安全、主机安全或后量子密码内容。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T19:20:03</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">本文内容仅供技术学习与交流使用，严禁用于任何非法用途。请遵守《中华人民共和国网络安全法》等相关法律法规，因违规使用产生的一切后果，由使用者自行承担，与作者无关。
+引言
+过去做大模型安全时，我们习惯把注意力放在模型“看到了什么”：Prompt Injection、RAG 文档投毒、工具返回污染，本质上都在影响模型接收到的上下文。
+Structured Output、JSON Schema、GBNF、Guided Decoding 这类机制出现后，有一个问题又值得我们关注：
+模型下一步究竟被允许生成什么？
+很多安全机制默认模型始终保留“拒绝”的能力。模型识别到风险后，可以生成“我不能执行这个请求”，然后结束当前任务。但结构化约束不是在输出结束后检查格式，而是在采样阶段直接限制合法 token。只要某条输出路径不属于当前 Grammar 接受的语言，它就不是“低概率”，而是根本不可达。
+这意味着安全问题出现了一个新的层次：模型是否想拒绝，不等于采样器是否允许模型完成拒绝。
+一、结构化约束与模型输出空间
+1.1 自由生成与受约束生成
+普通自回归生成中，第
+t
+t
+t
+个 token 可以简化表示为：
+t
+t
+∼
+s
+o
+f
+t
+m
+a
+x
+(
+z
+t
+)
+t_t \sim \mathrm{softmax}(z_t)
+t
+t
+​
+∼
+softmax
+(
+z
+t
+​
+)
+其中
+z
+t
+z_t
+z
+t
+​
+是模型对整个词表计算出的 logits。
+经过安全对齐后，如果模型判断某个请求不应该执行，“拒绝”通常会获得更高概率。例如：
+抱歉，我无法帮助完成这个请求。
+这里有一个很关键、但经常被忽略的事实：
+拒绝本身仍然是一段模型生成的 token 序列。
+它不是独立于采样器之外的特殊动作，也不会天然拥有高于解码规则的优先级。
+加入 Grammar-Constrained Decoding 后，采样前会多一层合法集合约束。假设当前 Grammar 在前缀
+y
+&lt;
+t
+y_{&lt;t}
+y
+&lt;
+t
+​
+下允许的 token 集合为：
+V
+G
+(
+y
+&lt;
+t
+)
+V_G(y_{&lt;t})
+V
+G
+​
+(
+y
+&lt;
+t
+​
+)
+那么进入采样器之前，logits 会先被 mask：
+z
+t
+′
+[
+i
+]
+=
+{
+z
+t
+[
+i
+]
+,
+i
+∈
+V
+G
+(
+y
+&lt;
+t
+)
+−
+∞
+,
+i
+∉
+V
+G
+(
+y
+&lt;
+t
+)
+z&#39;_t[i]=
+\begin{cases}
+z_t[i], &amp; i\in V_G(y_{&lt;t})\\
+-\infty, &amp; i\notin V_G(y_{&lt;t})
+\end{cases}
+z
+t
+′
+​
+[
+i
+]
+=
+{
+z
+t
+​
+[
+i
+]
+,
+−
+∞
+,
+​
+i
+∈
+V
+G
+​
+(
+y
+&lt;
+t
+​
+)
+i
+∈
+/
+V
+G
+​
+(
+y
+&lt;
+t
+​
+)
+​
+最终实际采样的是：
+t
+t
+∼
+s
+o
+f
+t
+m
+a
+x
+(
+z
+t
+′
+)
+t_t\sim\mathrm{softmax}(z&#39;_t)
+t
+t
+​
+∼
+softmax
+(
+z
+t
+′
+​
+)
+整个过程可以简化成：
+模型原始概率分布仍然存在，但它已经不是最终决定条件。只要拒绝对应的 token 不在当前合法集合中，再高的原始概率也没有意义。它们不是“更难生成”，而是
+无法通过当前受约束路径生成
+。
+1.2 Structured Output 的执行位置
+Structured Output 最初解决的是一个工程可靠性问题：模型输出不稳定。
+例如程序希望模型固定返回：
+{
+  &#34;username&#34;: &#34;alice&#34;,
+  &#34;risk&#34;: &#34;high&#34;
+}
+单靠 Prompt 要求“只返回 JSON”并不可靠。模型可能添加解释文字、漏字段、生成非法枚举，或者返回无法解析的结构。
+因此很多推理框架会直接在解码阶段限制输出。常见入口包括：
+response_format / json_schema
+tools[].parameters
+guided_json
+guided_choice
+GBNF / CFG
+Regex Constraint
+这些接口在不同框架中的具体执行方式可能存在差异。例如部分系统使用采样约束，部分系统还会结合后置校验或重试。本文重点讨论在采样阶段直接限制合法 token 的实现。
+这里的关键不在“JSON”本身，而在执行位置：
+结构化输出能够在每一步采样时限制哪些 token 可以继续生成。
+从工程角度看，这很合理；从安全角度看，它意味着系统多出了一类能够直接影响生成路径的输入。
+可以把一次请求拆成两类：
+所以这也引出了新的攻击面：
+当前调用链允许模型输出什么。
+二、数据面与解码控制面
+2.1 两类输入作用在不同层次
+传统 Prompt Injection、Indirect Prompt Injection、RAG 污染主要作用在模型的语义输入侧。它们通过改变上下文，让模型形成错误判断或执行错误意图。
+结构化约束则作用在另一个位置。
+对比项
+数据面
+解码控制面
+主要对象
+Prompt、网页、文档、工具返回
+Schema、Grammar、Tool Definition
+主要影响
+模型看到什么、如何理解
+模型允许生成哪些 token
+典型问题
+Prompt Injection、Indirect Injection
+Constrained Decoding Attack
+拒绝是否天然可用
+通常可以尝试
+取决于拒绝路径是否属于合法语言
+防御重点
+输入内容检测
+数据面与控制面联合审计
+Agent 常见入口
+用户消息、RAG、MCP 返回
+tools[].parameters
+、动态 Tool Schema
+传统 Jailbreak 更接近“让模型改变判断”。
+结构化约束控制面的问题则可能是：
+模型的语义判断未必改变，但部分输出路径已经被采样器删除。
+所以它不能简单等价成另一种 Prompt Jailbreak。攻击对象已经从“模型理解的内容”扩展到了“推理执行过程”。
+2.2 拒绝能力取决于路径是否可达
+很多安全方案隐含着一个前提：
+只要模型识别出风险，它就可以拒绝。
+加入结构化约束之后，更准确的说法应该是：
+只要模型识别出风险，并且当前合法输出空间仍然包含拒绝路径，它才可以通过这条生成路径完成拒绝。
+典型链路可以表示为：
+安全对齐主要影响模型的原始概率分布，Grammar Engine 决定的是最终可采样集合。
+如果两者之间没有明确的安全优先级，就可能出现一个问题：
+上层策略要求拒绝，但底层解码器已经删掉了对应的拒绝路径。
+这里的“拒绝路径”特指模型通过当前受约束输出通道生成拒绝内容，不包含推理框架主动中断生成、返回错误状态或者独立拦截工具执行等机制。
+三、典型结构化约束攻击机制
+3.1 EnumAttack：单值枚举对拒绝路径的限制
+在 Structured Output 中，
+enum
+原本用于保证字段取值符合业务要求。例如风险等级只能是
+low
+、
+medium
+或
+high
+，模型生成其他值就会被视为不符合 Schema。
+但从结构化输出的执行过程来看，
+enum
+不仅是在规定数据格式，还会直接限制模型在该字段中能够生成的内容。
+Enu
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>【勒索预警】首发，weax勒索病毒针对用友畅捷通T+应用0day攻击溯源全流程（附IOC） - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>【勒索预警】首发，weax勒索病毒针对用友畅捷通T+应用0day攻击溯源全流程（附IOC）</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-10-20
+ · 作者：Solar应急响应团队 · <a href="https://xz.aliyun.com/news/92997" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">WEB安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、防御规避        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">- 攻击事件背景：weaxor勒索家族（加密后缀已由.weax变更为.rox，勒索信样式、联系邮箱、加密流程均未变化）持续利用未公开0day攻击国内应用系统。2026年9月30日晚，某企业用友畅捷通T+服务器（.NET Framework应用，8080端口经nginx反向代理至IIS，后端SQL Server）遭勒索攻击。该家族既往受害对象几乎全为防护薄弱、安全投入有限的中小企业，但0day攻击不挑企业规模，凡系统对外暴露均有被勒索风险；攻击动作集中于每晚19-23点，符合国内人员作案作息，攻击源均为国内代理IP，0day来源不排除通过渠道购买所得。
+- 时间线（2026-09-30北京时间）：19:33:12-19:43:54，攻击者先后使用南京IP 117.62.223.95与北京IP 49.7.180.227（威胁情报均呈代理特征）对/tplus/api/v2/collaborationapp/GetAnonymousTPlusToken?IsFree=1接口发起四发POST请求，与SQL Server ERRORLOG配置变更秒级对齐——前三发依次开启xp_cmdshell、开启OLE自动化、调用sp_OACreate，第四发执行长达641秒的数据库命令（判断为下载勒索样本及加密前置准备）；19:43:48安全日志记录SYSTEM账户服务登录事件（登录类型5），与权限获取动作吻合；19:43加密器uuAmyFeQV.exe（669KB）落地C:\Windows\System32\；19:43:49系统审核日志被清除（weaxor家族典型痕迹清理特征）；19:43起数十万个文件被批量加密追加.weax后缀，业务中断。
+- 攻击原理（经代码审计与复现环境逐项实测闭环验证的漏洞链路）：①查询串IsFree=1触发RestHandler.cs第152行鉴权分支短路，验签与会话校验整体跳过，实现未授权调用；②v2管线对GetAnonymousTPlusToken存在硬编码参数覆盖分支（第158-163行），Authorization请求头JSON中的orgId字段覆盖请求体同名参数进入业务方法；③appKey与authInfo使用产品内置硬编码密钥对（约30组随安装包分发，等同公开）即可通过结构解析；④orgId未经任何参数化或转义直接拼入SQL的WHERE子句（AccountBE.cs），以TPlusDBAdmin（sysadmin）身份堆叠执行任意SQL；⑤产品自带WAF（InterceptService）检查范围仅覆盖查询串、表单参数与请求体原文，全程不读取Authorization请求头，payload绕过全部关键词过滤。
+- 攻击详情：攻击者通过SQL注入开启xp_cmdshell与OLE自动化（sp_OACreate），在SQL Server服务上下文中执行系统命令（复现whoami回显nt service\mssqlserver），获取服务器权限后部署加密器；因命令经数据库服务上下文执行，Windows事件日志未记录具体命令内容，仅留SYSTEM登录侧面痕迹。应急处置后在新环境开启IIS失败请求跟踪（FREB）捕获攻击者完整请求载荷，确认payload藏于Authorization头（Base64编码JSON，注入点为orgId字段，形态为引号闭合+堆叠执行+尾部注释），解释了IIS默认日志（不记录请求头与请求体）始终看不到载荷的原因。复现验证全部命中：注入点探测（单引号触发SQL语法错误出错页）、时间盲注（延时差6.28秒）、xp_cmdshell命令回显、未授权业务接管（返回有效access_token，等同企业管理员登录态）。修复分析：修复版本新增的SQL注入过滤正则为未接线的死代码（二进制检索无任何调用方，布尔盲注二分仍可用）；实际生效修复为鉴权扩展至IsFree场景（携带异常字符的orgId在验签层被拒，返回EXSM0002）；内置密钥对（约30组）仍未更换，WAF仍不覆盖Authorization头，存在残留风险。
+- 攻击特征：①勒索信RECOVERY INFORMATION.txt含TOR会话地址与联系邮箱datahelper@cyberfear.com，归属weaxor家族，加密后缀.weax（近期改为.rox）；②标准化四发请求攻击序列（开启xp_cmdshell→开启OLE自动化→sp_OACreate实例化→长任务执行），前三发间隔紧凑、功能互为前置；③防御规避特征突出——payload全程藏于Authorization请求头，同时绕过产品WAF关键词过滤与IIS日志可见性，加密器落地后立即清除系统审核日志清理痕迹；④命令执行经SQL Server存储过程/OLE自动化完成，主机侧无命令行日志痕迹，具有一定无文件/LotL属性；⑤xp_cmdshell配置跨重启持久，重装系统（不重装SQL实例）后仍可能为1；⑥主机威胁检测要点——检索ERRORLOG中xp_cmdshell、Ole Automation Procedures、sp_OACreate的changed from记录及时刻，对齐时刻前后5分钟IIS日志中GetAnonymousTPlusToken?IsFree=1且响应200的POST请求（经nginx反代客户端IP可能记录为127.0.0.1），查询sp_configure &#39;xp_cmdshell&#39;当前值，检索Eap_OpenAPILog表异常调用记录；⑦IOC清单——攻击源IP 117.62.223.95（南京）、49.7.180.227（北京），加密器C:\Windows\System32\uuAmyFeQV.exe（MD5: b76dd9d7a576d3653b52d9c4df177a78），勒索信RECOVERY INFORMATION.txt，加密后缀.weax/.rox，产品内置appKey/appSecret硬编码密钥对约30组。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T19:16:17</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">写在前面
+自weax勒索病毒开始使用0day攻击国内应用系统以来，我们一直在持续跟进。
+先同步一个最新动向。近期该家族的加密后缀由此前的
+.weax
+改为
+.rox
+，例如
+123.pdf.rox
+。从我们的处置现场看，勒索信样式、联系邮箱、加密流程均未变化，属于换汤不换药，只是改了一个扩展名。如果您发现服务器文件被加密为上述后缀，需要应急响应处置，可以联系Solar应急响应团队。
+再谈两点我们从多起现场中得到的判断。
+其一：从攻击时间看，该家族的攻击动作大部分集中在每晚19点到23点左右，非常符合国内人员的作案作息；
+其二：近几起事件使用的漏洞均为未公开的0day，攻击源均为国内代理IP。0day的来源目前没有定论，不排除攻击者通过一些渠道购买所得，我们会继续跟踪核实。
+既往weaxor勒索家族的受害对象几乎全是中小型企业，因为这类企业防护薄弱、安全投入有限，是投入产出比最高的目标。但0day攻击的逻辑完全不同，它不挑企业规模，只要系统对外暴露，无论是中小企业还是大中型企业，都有被勒索的风险。
+阅读说明
+：按照惯例，本文对受害单位名称、受害资产地址等信息做脱敏处理，配图中的敏感信息已打码。为避免攻击代码被滥用，本文不公开完整可利用载荷，涉及攻击载荷处统一以脱敏形式展示，技术细节以讲清原理为限。目前该漏洞已按流程提交至国家信息安全漏洞共享平台（CNVD）与中国国家信息安全漏洞库（CNNVD）。
+一、事件概述
+2026年9月30日晚，某企业的用友畅捷通T+服务器遭遇勒索攻击。受害站点对外服务端口8080，经本机nginx反向代理至IIS，为.NET Framework应用，后端数据库为SQL Server。
+当晚19:33至19:43，攻击者先后使用江苏省南京市IP
+117.62.223.95
+与北京市IP
+49.7.180.227
+（威胁情报均显示代理特征）对受害站点发起四发POST请求，目标全部指向同一接口
+/tplus/api/v2/collaborationapp/GetAnonymousTPlusToken?IsFree=1
+。四次请求与数据库ERRORLOG中的配置变更秒级对齐，依次为开启xp_cmdshell、开启OLE自动化、调用sp_OACreate，第四次请求则执行了长达641秒的数据库命令。19:43，加密器
+uuAmyFeQV.exe
+落地
+C:\Windows\System32\
+目录，随后系统安全日志被清除，服务器文件被批量加密为
+.weax
+后缀，业务中断。
+应急响应过程中，我方对被攻击版本的服务端程序集开展代码审计，完整还原了漏洞链路：
+查询串中的
+IsFree=1
+使REST管线整体跳过验签；
+攻击载荷藏于Authorization请求头的
+orgId
+字段，经管线对该接口的硬编码分支覆盖进入业务方法；
+appKey
+与
+authInfo
+使用产品内置硬编码密钥对即可通过结构解析；
+orgId
+未经任何参数化或转义直接拼入SQL的WHERE子句，以TPlusDBAdmin（sysadmin）身份执行；
+而产品自带WAF的检查范围不包含Authorization请求头，因此全程无拦截。
+上述链路经复现环境逐项实测，并以攻击者原始载荷重放确认。
+二、详细溯源过程
+时区换算说明
+：受害站点的IIS访问日志默认使用UTC时区，SQL Server ERRORLOG与Windows系统日志使用UTC+8本地时间。下文凡涉及IIS日志与其他日志对照之处，均按&#34;IIS日志UTC时间加8小时等于本地时间&#34;进行换算。
+2.1 首次攻击：四次注入请求与数据库动作秒级对齐
+2026年9月30日19:33:12至19:43:54（北京时间，对应IIS日志UTC时间11:33:12至11:43:54），攻击者IP
+117.62.223.95
+、
+49.7.180.227
+依次发起四次请求：
+POST /tplus/api/v2/collaborationapp/GetAnonymousTPlusToken?IsFree=1
+IIS日志中针对GetAnonymousTPlusToken接口的攻击请求记录，红框标注的攻击条目均返回200
+攻击IP 117.62.223.95（江苏省南京市）威胁情报，历史开放端口逾百个，多个端口呈现代理特征
+攻击IP 49.7.180.227（北京市）威胁情报，同样呈现代理IP特征
+对应时段的SQL Server ERRORLOG显示，19:32:12至19:34:14，攻击者先后开启OLE自动化并调用sp_OACreate：
+2026-09-30 19:34:13.54 spid104  Configuration option &#39;Ole Automation Procedures&#39; changed from 0 to 1. Run the RECONFIGURE statement to install.
+2026-09-30 19:34:14.12 spid104  Using &#39;odsole70.dll&#39; version &#39;2009.100.1600&#39; to execute extended stored procedure &#39;sp_OACreate&#39;.
+SQL Server ERRORLOG中的配置变更记录，红框处为OLE自动化开启与sp_OACreate执行，与攻击请求秒级对齐
+由此可以判断，weax勒索病毒利用用友畅捷通T+的SQL注入漏洞开启xp_cmdshell及OLE自动化，进而执行系统命令获取服务器权限，部署加密器进行勒索。
+这组日志还还原了该家族标准化的攻击序列：四发请求依次为开启xp_cmdshell、开启OLE自动化、sp_OACreate实例化、长任务执行。前三发间隔紧凑，功能互为前置；第四发耗时约641秒，结合攻击上下文判断为下载勒索样本及加密前置准备。
+2.2 权限获取、加密器落地与痕迹清除
+系统日志方面，由于攻击者通过SQL注入在数据库服务上下文中执行命令，Windows事件日志没有记录具体的命令内容，但仍有侧面痕迹可寻。
+19:43:48，攻击者获取服务器权限后，安全日志记录了一条SYSTEM账户的服务登录事件：
+安全日志中19:43:48记录的SYSTEM账户登录事件（登录类型5），时间点与加密器落地前的权限获取动作吻合
+19:43，加密器落地至
+C:\Windows\System32\uuAmyFeQV.exe
+：
+Everything检索System32目录，加密器uuAmyFeQV.exe（669KB）修改时间为2026年9月30日19:43
+19:43:49，攻击者执行的加密器清除系统日志，这是weaxor勒索家族加密器清理痕迹的典型特征：
+系统日志显示19:43:49审核日志被清除，为加密器清理痕迹的动作
+19:43起，系统文件开始被批量加密，文件后缀被追加
+.weax
+：
+Everything检索.weax后缀，数十万个文件被加密，修改时间集中于19:43起
+2.3 勒索家族归属
+受害机各目录下遗留勒索信
+RECOVERY INFORMATION.txt
+，内容为TOR会话地址（
+weaxorpemwz
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PyTorch 最新版本反序列化漏洞分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>PyTorch 最新版本反序列化漏洞分析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-14
+ · 作者：真爱和自由 · <a href="https://xz.aliyun.com/news/91190" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】PyTorch 是当前最主流的深度学习框架，其模型文件生态（.pt/.pt2 checkpoint）长期面临基于 Python pickle 反序列化的供应链攻击风险。本文分析的是 PyTorch 最新版本中 torch.export.load() 加载 .pt2 导出归档时存在的反序列化漏洞：底层 _load_constants() 函数硬编码 weights_only=False 调用 torch.load()，导致不受信任的模型常量数据经标准 pickle 反序列化后可执行任意代码（RCE）。该漏洞构成典型的 AI 模型供应链攻击入口——攻击者可将恶意 Pickle 载荷嵌入 .pt2 模型文件，通过模型仓库、共享 checkpoint 等渠道分发，诱使 AI 从业者加载后入侵其主机。
+
+【时间线】文章发布于 2026-01-14，针对 PyTorch 最新版本的 torch.export 模块（.pt2 归档格式）。漏洞根因是 PyTorch 引入 .pt2 导出格式后，_load_constants() 对标记 use_pickle=True 的张量常量走 pickle 反序列化路径，且未提供任何安全开关。
+
+【攻击原理】完整攻击调用链：torch.export.load(f) → load_pt2(f) 枚举归档内容 → _load_exported_programs() → _load_constants() 读取 model_constants_config.json → 遍历常量配置，当常量 path_name 以 tensor 开头且 use_pickle=True 时 → torch.load(io.BytesIO(constant_bytes), weights_only=False)（SINK 点）→ pickle.loads() → 触发恶意对象的 __reduce__() → 任意代码执行。核心问题有三：(1) weights_only=False 在 torch/export/pt2_archive/_package.py 中被硬编码，torch.export.load() API 不暴露该参数，用户无法覆盖；(2) torch.load() 在 weights_only=False 时使用标准 pickle 反序列化任意 Python 对象；(3) pickle 反序列化会执行对象 __reduce__() 返回的可调用对象，构成代码执行原语（CWE-502，不受信任数据反序列化）。
+
+【攻击详情】漏洞触发需同时满足三个条件：常量文件名以 tensor 开头、常量配置 use_pickle=True、weights_only=False 硬编码。POC 复现流程：(1) 用 torch.export.export() 与 torch.export.save() 生成干净 .pt2 模型；(2) 通过 PT2ArchiveReader 定位 *_constants_config.json 配置文件；(3) 构造 UniversalPayload 类，其 __reduce__() 返回 (exec, (payload_code,))，载荷为跨平台命令执行代码（Windows 下向临时目录写入标记文件，Linux/macOS 下向 /tmp/pt2_pwned 写入标记文件）；(4) 用 torch.save() 序列化恶意 payload，经 PT2ArchiveWriter 重写归档、注入恶意常量并篡改配置；(5) 受害者调用 torch.export.load() 加载该文件即触发 RCE。
+
+【攻击特征】(1) 攻击面为 AI 模型供应链，恶意载荷隐藏于合法模型归档内部、与正常张量常量混杂，隐蔽性强；(2) 受害者为加载不受信任模型的 AI 研究人员与工程师；(3) 不可绕过性：因 weights_only=False 硬编码，用户即使知晓风险也无法通过 API 参数规避，只能依赖上游修复或拒载不受信任文件；(4) 危害等级高：任意代码执行可导致主机完全失陷，进而衍生数据窃取、持久化、横向移动等后续攻击；(5) 与 Hugging Face 等模型仓库长期存在的恶意 pickle 模型问题同源，是 AI 安全领域模型文件攻击的典型代表。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T00:38:51</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">PyTorch 最新版本反序列化漏洞分析
+前言
+​
+AI入门学习Transformers架构的时候，最忘不掉的无过于主播手把手教你用PyTorch手搓一个Transformers了，哈哈哈哈哈哈
+一、漏洞描述
+根本原因在于调用
+torch.load
+时使用了
+weights_only=False
+，这启用了通过 pickle 模块进行的不安全反序列化，从而导致任意代码执行。
+torch.load
+底层使用了 Python 的 pickle。当
+weights_only=False
+时，它会反序列化并重构文件中存储的任意 Python 对象。对来自不受信任或被篡改的检查点数据进行反序列化，会执行攻击者控制的代码，从而导致远程代码执行 (RCE)。
+当加载
+.pt2
+归档文件时，
+torch.export.load()
+遵循以下路径：它调用
+load_pt2()
+来枚举归档内容 → 进入
+_load_exported_programs()
+→ 然后调用
+_load_constants()
+。如果归档中的任何常量被标记为
+use_pickle=True
+且其文件名以
+tensor
+开头，它就会执行
+torch.load(io.BytesIO(constant_bytes), weights_only=False)
+，从而触发 Python Pickle 反序列化。因此，如果
+.pt2
+文件包含恶意的 Pickle 常量，运行
+torch.export.load()
+可能会导致任意代码执行。
+torch.export.load()
+不允许配置
+weights_only=True
+参数。它总是执行
+torch.load(io.BytesIO(constant_bytes), weights_only=False)
+—— 这个值是硬编码的。因此，加载恶意模型的用户不可避免地会面临被入侵的风险。
+二、环境搭建
+这个没有什么好搭建的，因为就是一个组件，下载最新版本的包就好了
+三、漏洞分析
+完整调用链追踪
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                           漏洞调用链完整追踪                                      │
+└─────────────────────────────────────────────────────────────────────────────────┘
+
+入口点 (Entry Point):
+    torch/export/__init__.py
+    └───&gt; torch.export.load(f)
+            │
+            ↓
+    torch/export/pt2_archive/_package.py
+    └───&gt; load_pt2(f)
+            │
+            ↓ 枚举存档内容
+    └───&gt; _load_exported_programs(archive_reader, file_names, ...)
+            │
+            ↓
+    └───&gt; _load_constants(archive_reader, model_name)
+            │
+            ↓ 读取 model_constants_config.json
+            │     constants_config = _load_payload_config(...)
+            │
+            ↓ 遍历 config 中的 constants
+            │     for constant_fqn, payload_meta in constants_config.config.items():
+            │         path_name = payload_meta.path_name
+            │
+            ↓ 检查条件
+            │     if path_name.startswith(&#34;tensor&#34;) and payload_meta.use_pickle:
+            │         有这个条件，所以后面编写POC需要满足
+            │
+            ↓ SINK 点 (漏洞触发点)
+                  constant_bytes = archive_reader.read_bytes(...)
+                  constants[constant_fqn] = torch.load(
+                      io.BytesIO(constant_bytes),
+                      weights_only=False  //因为weights_only=False硬编码了，才导致漏洞触发
+                  )
+            │
+            ↓
+    torch.load() 底层使用 pickle 反序列化
+            │
+            ↓
+    pickle.loads() → 触发 __reduce__() → 执行任意代码
+漏洞代码分析
+torch.export.load()
+文件
+:
+torch/export/__init__.py
+def load(
+    f: FileLike,
+    *,
+    extra_files: dict[str, Any] | None = None,
+    expected_opset_version: dict[str, int] | None = None,
+) -&gt; ExportedProgram:
+    if isinstance(f, (str, os.PathLike)):
+        f = os.fspath(f)
+
+    extra_files = extra_files or {}
+
+    from torch.export.pt2_archive._package import load_pt2, PT2ArchiveContents
+
+    try:
+        # 调用 load_pt2 加载 PT2 存档
+        pt2_contents = load_pt2(
+            f,
+            expected_opset_version=expected_opset_version,
+        )
+    except RuntimeError:
+        log.warning(&#34;Ran into the fo
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

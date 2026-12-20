@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CVE-2026-10561 Langflow 未授权远程代码执行（RCE）利用链分析与复现 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>CVE-2026-10561 Langflow 未授权远程代码执行（RCE）利用链分析与复现</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：CVE-2026-10561 Langflow 未授权 RCE 利用链分析与复现</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-06-30
+ · 作者：Geimptpi · <a href="https://xz.aliyun.com/news/92378" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+CVE-2026-10561 是开源低代码 AI Agent/LLM 应用构建平台 Langflow 1.9.3 中的未授权远程代码执行（RCE）漏洞。Langflow 是构建多智能体与 RAG 应用的主流平台，其内置的 Python 代码执行组件与宽松的认证机制组合形成完整攻击面。文章属于典型的 AI Agent 平台安全漏洞利用链分析，从复现验证、攻击链拆解到源码审计逐层展开，原始标签为 AI 专栏。
+
+【时间线】
+- 漏洞影响版本：Langflow 1.9.3（langflowai/langflow 官方镜像）
+- 文章发布日期：2026-06-30，属于漏洞公开后的利用链深度分析与复现类技术文章
+
+【攻击原理】
+该漏洞的本质是三个独立功能设计在运行时按顺序组合后形成的结构性安全缺陷：
+1. 认证边界失守：GET /api/v1/auto_login 在 LANGFLOW_AUTO_LOGIN=true 与 LANGFLOW_SKIP_AUTH_AUTO_LOGIN=true 配置下，无需任何用户名、密码或 API key 即可直接签发 superuser 级别 JWT bearer token，后续所有 API 均可凭此访问；
+2. 执行型节点可达：攻击者凭 token 通过 GET /api/v1/all 获取组件模板清单，定位 PythonREPLComponent，并通过 POST /api/v1/flows/ 沿正常 API 路径创建仅包含该节点的 Flow；
+3. 运行时参数改写：调用 POST /api/v1/run/{flow_id} 时通过 tweaks 字段覆盖节点 python_code，将攻击者代码注入执行阶段；
+4. 沙箱限制绕过：组件的 global_imports 模块白名单可被 Python 语言原语绕过——__builtins__ 命名空间未被显式收紧，攻击者可直接使用 __import__(&#39;os&#39;) 导入任意模块，open 内建函数可用于任意文件读取。
+
+【攻击详情】
+- 完整攻击链：/health 健康检查确认服务可用 → 无凭据调用 auto_login 获取 JWT → 查找 PythonREPLComponent 模板 → 创建恶意 Flow → 通过 tweaks 注入 python_code → 在目标容器内执行任意代码；
+- 验证效果：os.popen(&#39;id&#39;) 返回 uid=1000(user) gid=0(root)；__import__(&#39;os&#39;) 绕过白名单成功执行命令；open(&#39;/etc/hostname&#39;) 实现文件读取；os.getcwd() 确认代码在目标容器 /app 目录内执行，排除本地假象；
+- 文章提供完整可复现环境：Docker 启动 langflowai/langflow:1.9.3 的 docker-compose.yml（含关键环境变量）及自动化 exploit.py 脚本（自动完成拿 token、找组件模板、创建 Flow、注入代码四步）；
+- 源码层面：定位 src/backend/base/langflow/api/v1/login.py 中 auto_login 实现，分析其直接调用 create_user_longterm_token 签发长期 token 并设置 cookie 的逻辑，解释认证边界为何失守。
+
+【攻击特征】
+- 链式组合特征：auto_login、图配置改写与 PythonREPL 执行环境三段逻辑单独看均为正常功能设计，按运行时顺序拼接后形成天然闭合的未授权 RCE 利用面，属于身份边界、参数改写能力与执行环境假设同时失守的结构性问题；
+- AI Agent 平台针对性：攻击目标为 AI Agent 工作流平台的执行型组件，利用了 AI 平台特有的动态配置机制（tweaks 运行时覆盖节点参数）与代码执行组件（PythonREPLComponent），是 AI Agent 基础设施安全的典型风险场景；
+- 语言原语绕过：不依赖组件预置的 global_imports 白名单，通过 __builtins__、__import__、open 等 Python 内建能力打穿模块限制，属于对执行环境沙箱假设的绕过；
+- 影响严重性：未授权攻击者可在目标容器内执行任意系统命令、读取任意文件，实现对 AI Agent 平台的完全控制，且整条链路沿真实业务路径稳定闭合，非理论风险。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:48:02</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>CVE-2026-10561 Langflow 未授权 RCE 利用链分析与复现</p>
+    <div class="analysis" style="white-space:pre-wrap;">先说复现结果
+这篇文章先不从源码讲起，先看复现。原因很直接：
+CVE-2026-10561
+的关键不在于“代码里有几个看上去危险的点”，而在于这条链在 Langflow
+1.9.3
+上确实能跑通，而且复现现象能和后面的源码分析一一对上。
+在当前实验环境里，最小验证链路是这样的：
+http://localhost:7860/health
+正常返回，说明目标服务可用
+GET /api/v1/auto_login
+在没有任何凭据的情况下返回
+access_token
+利用脚本沿正常 API 路径创建包含
+PythonREPLComponent
+的 Flow
+调用
+/api/v1/run/{flow_id}
+时，通过
+tweaks
+覆盖节点的
+python_code
+组件执行阶段成功跑出命令执行、文件读取和
+__builtins__
+绕过结果
+从复现角度看，我更关心的是下面几类证据能不能同时成立，而不是某一条 payload 有没有“出点结果”：
+未授权 token 签发成立
+python_code
+的运行时覆盖成立
+__import__
+、
+open
+、
+__builtins__
+这类语言原语可达
+id
+、
+whoami
+、
+subprocess
+、文件读取这类效果发生在目标容器内部
+如果这些点能互相印证，那么结论就已经很明确了。这不是“某个 Python 组件也许有点危险”，而是一条未授权 RCE 利用链已经沿真实运行路径闭合。
+复现观察
+这条链值得单独写出来，不是因为源码里恰好散落着几个危险函数，而是因为这些点在运行时能顺着同一条业务路径接起来。
+复现时最有说服力的，不是单条 payload 的输出，而是几种现象同时出现：
+未授权 token 签发成立
+python_code
+的运行时覆盖成立
+__import__
+、
+open
+、
+__builtins__
+这类语言原语可达
+命令执行和文件读取等效果发生在目标容器内部
+一旦这些证据放在一起，问题的性质就变了。它不再是“某个 Python 组件可能比较危险”，而是“未授权 RCE 利用链已经在真实业务路径里闭合”。后面的源码分析也不是在猜风险，而是在解释这些现象为什么会发生。
+​
+关键实操截图
+这部分直接放四张关键截图，分别对应环境可用、未授权拿 token、Flow 创建并执行 payload，以及
+__builtins__
+绕过成立。比起再重复解释一遍，截图本身更能说明问题。
+截图 1：目标服务启动并通过健康检查
+这张图对应整条链路的起点。只有
+langflow:1.9.3
+实例真的起来了，而且
+/health
+返回正常，后面的
+auto_login
+、Flow 创建和
+/run
+执行结果才有意义。
+截图 2：
+auto_login
+在无凭据情况下直接返回 JWT
+这一步是认证边界失守的直接证据。请求里没有用户名、密码或 API key，但接口依然返回了后续 API 可以直接接受的 bearer token。
+截图 3：PoC 成功创建 Flow，并跑通命令执行与
+__builtins__
+绕过
+这张图最关键，因为它把几类现象放到了同一屏里：拿到 JWT、找到
+PythonREPLComponent
+、创建 Flow、执行
+id
+，以及
+__import__
+和
+open
+这类 builtin 可达。单看某一条 payload，还可以解释成“组件本身就允许执行代码”；把这些结果连起来看，未授权 RCE 链路已经很完整了。
+截图 4：单独执行
+__import__
+payload，验证白名单限制可以被 builtin 绕过
+这张图是对上一张图里
+__import__ bypass
+的单点放大。它说明攻击者并不需要依赖组件预置的
+global_imports
+。只要
+__builtins__
+没被显式收紧，
+__import__(&#39;os&#39;)
+就足以把所谓的“模块限制”打穿。
+完整复现流程：照着做一遍会发生什么
+如果你想自己把这条链跑通，我建议先把环境拉起来，再按接口顺序把链路走一遍，不要一上来就埋头翻源码。这样后面再看
+auto_login
+、
+tweaks
+和
+PythonREPLComponent
+时，每一段代码都会有很具体的参照物。
+我这里用的是仓库里已经验证过的最小实验环境：Docker 启动
+langflowai/langflow:1.9.3
+，再用一个 Python 脚本自动完成拿 JWT、创建 Flow、注入
+python_code
+和执行验证 payload。下面这些配置和脚本都可以直接拿出来单独使用。
+先准备环境
+本地至少需要这些东西：
+Docker
+Docker Compose
+curl
+python3
+Python
+requests
+包
+先确认命令都在：
+docker --version
+docker compose version
+python3 --version
+curl --version
+如果本机还没有
+requests
+，装一下：
+python3 -m pip install requests
+第一步：启动一个可复现的 Langflow 1.9.3
+先建一个工作目录，例如：
+mkdir -p cve-2026-10561-lab
+cd cve-2026-10561-lab
+把下面这个
+docker-compose.yml
+保存到当前目录。这里我把关键环境变量直接写在文件里，并加了很短的注释，方便第一次跟着操作的人知道每一项在做什么。
+services:
+  langflow:
+    image: langflowai/langflow:1.9.3
+    ports:
+      - &#34;7860:7860&#34;  # 把容器内的 Langflow 端口映射到本机 7860
+    environment:
+      - LANGFLOW_AUTO_LOGIN=true  # 让 /api/v1/auto_login 直接签发 token
+      - LANGFLOW_SKIP_AUTH_AUTO_LOGIN=true  # 跳过较新版本里 auto_login 的额外校验
+      - LANGFLOW_HOST=0.0.0.0  # 监听所有网卡，方便宿主机访问
+      - LANGFLOW_PORT=7860  # 服务端口
+      - LANGFLOW_WORKERS=1  # 单 worker，复现实验更稳定
+      - LANGFLOW_LOG_LEVEL=debug  # 打开调试日志，失败时更容易定位
+    volumes:
+      - langflow-data:/app/langflow  # 持久化应用数据，避免容器重启后丢失
+    restart: unless-stopped
+    healthcheck:
+      test: [&#34;CMD&#34;, &#34;curl&#34;, &#34;-f&#34;, &#34;http://localhost:7860/health&#34;]  # 用健康接口判断服务是否起来
+      interval: 10s
+      timeout: 5s
+     
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

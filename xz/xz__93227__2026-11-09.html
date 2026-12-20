@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>【AI安全】Agent 写文件时，路径检查通过后为什么还会越界？ - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>【AI安全】Agent 写文件时，路径检查通过后为什么还会越界？</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-11-09
+ · 作者：Chihiro · <a href="https://xz.aliyun.com/news/93227" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">该文章属于 AI Agent 安全领域的深度技术分析，核心议题是 AI Agent 文件写入工具中的 TOCTOU（检查时间与使用时间不一致）竞态漏洞，涉及 Claude Code、OpenClaw、OpenShell 三个真实 Agent 框架的 CVE/GHSA 漏洞剖析与实验验证。
+
+【攻击事件背景】
+文章以 Anthropic 披露的 CVE-2026-103435（Claude Code 越界写入漏洞）为切入点，同时分析了 OpenClaw 的 GHSA-x82f-27x3-q89c 和 OpenShell bridge 写入路径的同类问题。三个案例共同指向一个被广泛忽视的安全假设：Agent 工具的权限检查通过后，写入目标仍可能发生变化。攻击场景设定在共享工作区中，另一个进程在权限检查与实际写入之间的时间窗口内替换目录项，使 Agent 的写入落到工作区之外。
+
+【时间线】
+- Claude Code：受影响版本 &lt; 2.1.129，在 2.1.129 版本修复；文章基于 2.1.87 源码快照追踪调用链。
+- OpenClaw：受影响版本 v2026.2.26，修复版本 v2026.3.1，问题位于 src/infra/fs-safe.ts 的 writeFileWithinRoot() 函数。
+- OpenShell（OpenClaw 仓库扩展）：受影响发行包 2026.4.21，修复版本 2026.4.22，修复提交 7be82d4 将根目录约束移入实际写入函数。
+- 文章发布于 2026-11-09，属于漏洞披露后的深度复盘分析。
+
+【攻击原理】
+核心原理是路径名与文件对象的分离：权限检查处理的是某一时刻的路径字符串，而写入操作针对的是最终打开的文件对象（inode）。同一条路径会被多次解析（检查、open()、rename()、同步读取），目录项只要在两次解析之间被替换（如换成指向工作区外的符号链接，或父目录重绑定），后一次操作就可能落到另一个对象。文章清晰区分了符号链接（改变路径解析结果）与硬链接（多名称共享同一 inode）两类风险，并指出文件描述符虽可固定一次打开的对象，但若第一次 open() 已落到越界目标，FD 只会稳定指向错误目标。此外，带 O_TRUNC 或 O_CREAT 标志的 open() 会在后置校验返回拒绝之前就产生磁盘副作用（截断或创建文件），导致&#39;拒绝来得太晚&#39;。
+
+【攻击详情】
+1. Claude Code：FileWriteTool.checkPermissions() 经 checkWritePermissionForTool()、getPathsForPermissionCheck()（含符号链接链解析）完成路径集合检查，但 PermissionDecision 不携带文件描述符；FileWriteTool.call() 随后从 file_path 重新生成 fullFilePath，writeTextContent() 最终调用 writeFileSyncAndFlush_DEPRECATED()，该函数在写入阶段再次调用 readlinkSync() 重新解析符号链接并用 renameSync() 提交，目标可被中途替换。
+2. OpenClaw 旧版：writeFileWithinRoot() 先 realpath 检查，再以 O_WRONLY|O_CREAT|O_TRUNC|O_NOFOLLOW（十进制 1793）调用 fs.open()，之后才做句柄身份与根目录复核。实验通过在 fs.open() 前注入父目录替换钩子（inside → outside）验证：已有文件用例中 outside Canary 从 4096 字节被截断为 0，缺失文件用例中 outside 被创建 0 字节文件，而函数均返回 invalid-path 拒绝。修复版先以 257（O_WRONLY|O_NOFOLLOW）打开并核对身份，缺失目标走 2817（O_CREAT|O_EXCL）独占创建并在越界后清理，Canary 保持 4096 字节。
+3. OpenShell：旧版 bridge 写入拆为临时文件写入、rename() 提交、syncLocalPathToRemote() 同步三段，三步均接收字符串路径；父目录重绑定（workspace/alias → outside）后，临时文件与 rename() 均落到 outside，函数返回 rejected=false 且 syncCount=1，outside 文件被覆盖或越界创建。修复版将写入约束移入 writeFileWithinRoot()，拒绝发生在写入前（rejected=true、syncCount=0）。
+
+【攻击特征】
+- 竞态条件利用：攻击者需在共享工作区具备目录项修改能力，并赶在 Agent 后续路径使用前完成替换；宿主进程需有工作区外访问权限，攻击本质是借用宿主已有文件权限的越权写入。
+- 副作用先于拒绝：漏洞不是校验失效，而是 O_TRUNC/O_CREAT 的破坏性动作早于后置校验执行，函数返回拒绝时磁盘状态已被改变。
+- 原子性不等于安全性：临时文件 + rename() 的原子提交模型仍按可变路径解析，可&#39;原子地提交到错误目录&#39;。
+- 验证方法论：使用 Canary 文件独立读回确认受影响对象，而非仅依赖函数返回值；通过固定注入点（路径检查后、系统打开前）隔离竞态变量，对比受影响与修复版本的真实函数行为。
+- 防御要点：检查结果应绑定文件对象（FD）而非路径字符串、先打开再校验再写入的顺序、O_NOFOLLOW/O_EXCL 标志的正确使用、越界后清理产物。
+
+综上，文章聚焦 AI Agent 工具链（文件写入工具）的安全机制缺陷与修复方案，与标签库中&#39;AI Agent安全&#39;高度匹配；虽涉及文件系统与竞态条件等主机侧知识，但不涉及主机威胁检测、APT、横向移动等主机安全子标签主题，也不属于信令安全、通信安全或密码学范畴。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T18:58:05</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">引言
+以前看 Agent 文件写入，通常先检查一件事：目标路径有没有留在 workspace 里。Claude Code 公开的 CVE-2026-103435 让我开始重新看这个问题。公告描述了检查与写入之间的时间差：权限检查通过时目标还在项目目录内；共享工作区中的另一个进程替换目录项后，Agent 再按原路径写入，文件就可能落到项目目录之外。
+Anthropic 的公告
+我想弄清楚的是，检查通过时程序确认的究竟是什么。如果它确认的只是一个路径字符串，那么等到真正打开文件时，内核解析到的还会是同一个对象吗？即使函数最后返回拒绝，拒绝之前有没有可能已经改动磁盘？沿着这两个问题，从 Claude Code 公告中的时序开始，再去看 OpenClaw 和 OpenShell 的真实写入与同步函数。
+一、路径检查通过后，目标仍可能变化
+1.1 从 Agent 工具到文件系统
+Agent 发起一次
+write_file(path, content)
+，宿主侧还要解析参数、检查权限、打开或创建文件，再把内容提交到磁盘。模型给出目标路径和数据，最终调用文件系统接口的是持有宿主权限的进程。
+权限检查处理的是某一时刻的路径；写入操作针对的是最后实际打开的文件对象。如果实现只把路径字符串传给后续的
+open()
+、
+rename()
+或同步函数，文件系统就会再次查找目录项。同一字符串因此可能先后指向不同对象。
+这里讨论的是本地文件系统中的共享目录项竞态。攻击者需要能替换相关目录项，并赶在 Agent 后续使用路径前完成操作；宿主进程则需要有权访问工作区外目标。攻击者借用的是宿主已有的文件权限。若这两个条件不成立，越界链就无法完成。
+1.2 路径名、目录项与 inode
+workspace/draft.txt
+是一次查找所用的路径名，不是文件本身。文件系统会从起点逐级查找目录项：
+workspace
+目录项指向一个目录对象，目录中的
+draft.txt
+再指向具体文件对象。对本文讨论的本地文件系统，可以用 inode 标识文件对象；路径名描述“怎么找到它”，inode 描述“这次找到的是谁”。
+符号链接本身保存一段路径，解析器遇到它时会继续查找链接目标。若相关目录项在两次操作之间被替换，同一条路径字符串下一次解析时就可能指向另一个对象。硬链接则会新建一个指向同一 inode 的目录项，不会把一个路径重定向到另一个 inode；但通过任一硬链接修改文件内容，其他名字看到的也是同一份内容。前者改变路径解析结果，后者让多个名称共享同一个文件对象，两类风险不能混为一谈。
+文件描述符则绑定到已经打开的对象。打开后，即使原路径名被重命名或替换，已有描述符仍引用原先打开的文件；程序若随后再次调用
+open(path)
+、按路径执行
+rename()
+，或让同步函数重新读取
+path
+，仍会进行新的路径解析。也就是说，FD 可以固定一次打开的对象，但只有在安全地完成打开之后才有这个作用；如果第一次打开已经落到越界目标，FD 只会稳定地指向这个目标。
+机制的初始目录如下：
+在这个最小目录里，
+workspace/draft.txt
+初始解析到工作区内的 inode A，
+outside/canary.txt
+是工作区外用于观察状态变化的 inode B。若
+workspace/draft.txt
+的目录项被替换成指向
+outside/canary.txt
+的符号链接，这串路径字符可以保持不变，下一次查找却会走到 inode B。父目录重绑定也是同样的道理：后续查找会从被替换的目录项继续解析。最终要靠 Canary 读回确认受影响的对象，不能只根据函数返回值判断有没有越界。
+1.3 打开与校验的先后顺序决定副作用
+路径检查通过，不代表后续操作仍会作用于当时检查的对象。检查之后如果目录项被替换，程序再次按路径打开或提交文件，就可能走到另一个目标；如果
+open()
+本身带有截断或创建标志，副作用还可能早于最终校验。
+真正的问题在于，同一条路径会被多次解析：第一次用于检查，之后又用于打开、提交或同步读取。目录项只要在两次解析之间发生变化，后一次操作就可能落到另一个对象；带有
+O_TRUNC
+或
+O_CREAT
+时，文件状态甚至会在拒绝返回前先改变。三个案例分别把这个窗口放在写入、打开和同步阶段。下面先从 Claude Code 的源码看路径为什么会被重新解析，再把相同的时序落到 OpenClaw 和 OpenShell 的实际文件状态上。
+二、Claude Code：检查通过后，写入目标为何还会变化
+2.1 公开问题与触发条件
+Anthropic 披露的 CVE-2026-103435 描述了一次发生在正常文件编辑中的越界写入：Claude Code 检查目标路径时，文件还位于项目目录；真正写入时，程序再次按路径名解析目标。共享工作区里的另一个进程可以在这段间隙替换目录项，让原路径转而指向项目外的文件。
+Anthropic 公告
+将受影响版本列为
+&lt; 2.1.129
+，并在
+2.1.129
+修复。
+要让这条链成立，攻击者必须能修改共享工作区中的目录项，并在文件写入前完成替换；宿主进程也必须有权限访问项目外的目标。
+工具参数始终是
+workspace/draft.txt
+，变化的是这串路径对应的对象。接下来沿源码追踪权限检查结果是否被写入阶段继续使用。
+2.2 从路径校验到文件写入的源码调用链
+沿着 Claude Code 2.1.87 的源码快照追调用链。这里的源码只用来说明权限检查结果如何传到落盘函数，不把它写成 Claude Code CLI 的运行结果；问题背景和受影响版本仍以 Anthropic 公告为准。
+FileWriteTool.checkPermissions()
+将工具输入交给
+checkWritePermissionForTool()
+（
+FileWriteTool.ts，L135–L142
+）。该函数通过
+tool.getPath(input)
+取出目标；如果调用方没有提供预先计算的路径集合，才调用
+getPathsForPermissionCheck()
+生成待检查路径。
+源码位置：
+filesystem.ts，L1205–L1375
+。
+这里不是简单地检查路径里有没有
+../
+。
+getPathsForPermissionCheck()
+会把原始路径、符号链接链上的目标和最终解析路径放进待检查集合；目标尚不存在时，它会向上找到最深的现存路径，解析其中的符号链接，再把尚未创建的路径部分补回候选集合。具体实现位于
+fsOperations.ts，L288–L381
+。之后，
+pathInAllowedWorkingPath()
+再把这些路径与当前工作目录及附加工作目录比较。
+源码还要求
+precomputedPathsToCheck
+必须由同一个工具输入派生，避免把旧路径集合用于另一个请求；但这仍只是路径集合，不会固定文件对象。
+检查函数返回的是
+PermissionDecision
+；它没有打开目标，也没有把一个已打开的文件描述符交给写入阶段。权限检查通过后，
+FileWriteTool.call()
+又从
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

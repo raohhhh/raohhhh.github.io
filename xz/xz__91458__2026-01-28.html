@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tomcat Valve/Executor/Upgrade/Adapter 内存马分析与思考 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>Tomcat Valve/Executor/Upgrade/Adapter 内存马分析与思考</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：Tomcat Valve/Executor/Upgrade/Adapter内存马分析与思考</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-28
+ · 作者：sTy1H · <a href="https://xz.aliyun.com/news/91458" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">漏洞分析</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：无文件攻击、防御规避、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+本文是针对Tomcat应用服务器内存马技术的深度分析文章。内存马是Java Web安全领域的经典攻击技术，攻击者在获得Web服务器初始访问权限（如文件上传、反序列化等漏洞）后，将恶意代码注入Tomcat核心组件使其驻留内存，无需在磁盘留存恶意文件。相比早期Filter/Listener/Servlet型内存马，本文分析的Valve/Executor/Upgrade/Adapter型内存马位于更底层的Tomcat架构组件中，隐蔽性更强、检测难度更大。
+
+时间线：
+- 文章发布于2026-01-28
+- 内存马技术从早期需攻击者自行实例化注入的Filter/Listener型，演进到利用官方动态扩展API（addValve）的Valve型，再到深入Connector线程处理机制的Executor型，攻击层次不断下沉
+
+攻击原理：
+1. Valve内存马（Container层面）：Tomcat四大容器（Engine/Host/Context/Wrapper）各自拥有Pipeline（管道），内含多个Valve（阀门）构成责任链，请求按Engine→Host→Context→Wrapper→Servlet流转。攻击者继承ValveBase并重写invoke()方法植入恶意代码，通过StandardContext.getPipeline().addValve()注入，此后每个经过该容器的请求均触发恶意逻辑。
+2. Executor内存马（Connector层面）：Connector中Endpoint（Acceptor接收连接+Poller轮询I/O事件）将Socket封装为SocketProcessor任务提交给Executor线程池，Executor是请求处理的首个业务执行入口。攻击者通过反射定位NioEndpoint对象，构造恶意Executor替换原线程池，在execute()中夹带恶意代码。
+
+攻击详情：
+- Valve注入POC：通过JSP利用反射链ServletContext→ApplicationContext→StandardContext获取StandardContext，实例化EvilValve（invoke中执行Runtime.getRuntime().exec(&#34;calc&#34;)）后addValve注入，访问任意URL即触发。
+- Executor注入POC：遍历ThreadGroup的threads数组，通过thread.getName().contains(&#34;Poller&#34;)定位Poller线程，经target字段和内部类外部引用（this$开头字段）获取NioEndpoint，通过getSuperclass().getSuperclass()定位祖父类executor字段，构造匿名恶意Executor（execute中执行Runtime.exec(&#34;calc.exe&#34;)后调用original.execute(command)维持业务正常），经反射调用setExecutor完成替换。
+- 辅助工具：使用c0ny1的java-object-searcher以广度优先搜索从Thread.currentThread()挖掘NioEndpoint对象引用路径。
+
+攻击特征：
+1. 无文件驻留：恶意代码注入后仅存在于JVM内存中，JSP注入载体可删除，不落盘，传统基于文件扫描的检测手段难以发现。
+2. 持久化驻留：恶意Valve/Executor注册进Tomcat核心请求处理链路，随每个HTTP请求持续生效，服务器重启前长期存在，实现访问权限维持。
+3. 防御规避设计：恶意Executor可加入参数判断逻辑，仅在收到特定参数时执行恶意代码，否则直接执行原始任务，不影响正常业务以提升隐蔽性；内存态驻留本身即规避文件完整性监控。
+4. 大量使用Java反射（getDeclaredField、setAccessible、getMethod）访问Tomcat内部结构，通过线程组遍历和内部类外部引用（this$0）定位目标对象，绕过常规获取路径。
+5. 攻击入口依赖JSP上传或代码执行漏洞，属于后渗透阶段的权限维持手段。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T23:39:00</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>Tomcat Valve/Executor/Upgrade/Adapter内存马分析与思考</p>
+    <div class="analysis" style="white-space:pre-wrap;">Tomcat
+前言简单介绍
+这里再提及一下
+Lifecycle接口
+，这个接口为所有具有
+生命周期
+的核心组件（如 Server、Service、Engine、Host、Context、Connector 等）提供一个
+标准化
+的启动、停止和管理其状态
+通俗的讲就是这个接口里面有几个方法，
+规范
+了他的初始化、启动、停止、销毁
+主要方法有：
+init(): 初始化组件，加载配置，分配资源。
+start(): 启动组件，开始工作（如打开网络端口，启动线程池）。
+stop(): 停止组件，停止接受新请求，完成现有请求。
+destroy(): 销毁组件，释放所有资源
+​
+详细的我就不在这里说了，在下文针对的说。
+由于关于Tomcat架构的内容有些多，考虑到我之前学习的时候也是看到后文忘前文。我这里采取了每一个小段补充对应的知识。Valve内存马与Executor内存马分别是Container和Connector的层面的内存马，所以我将Valve内存马与Executor内存马放到前面将，顺便可以介绍其架构，增加可读性。具体架构的源码分析，我没有在介绍中写出，那样太冗长。但是相关的涉及的重要内容我会在内存马分析的时候进行源码分析
+并且我采用的是JSP注入的方式来作为检验。
+TomcatVaule类
+Container介绍
+该类内存马是Container层面的内存马，这里我介绍一下Container
+Container包含了四个主要容器：
+Engine、Host、Context、Wrapper
+​
+简单介绍一下：
+Wrapper
+表示一个 Servlet。
+Context
+表示一个 Web 应用程序，可能包含多个 Servlet；
+Host
+代表的是一个虚拟主机，可以配置多个虚拟主机地址，部署多个 Web 应用程序
+，
+但一般只部署一个应用。
+Engine
+表示引擎，用来管理多个虚拟站点，一个 Service 最多只能有一个 Engine
+这里找了一个图：其处理调用是这个顺序的：Engine-&gt;Host-&gt;Context-&gt;Wrapper，最后到Servlet
+这些容器时如何进行连接的呢：Pipeline。每一个容器中都有一个Pipeline，其中每一个Pipeline也有多个Valve。
+​
+Pipeline（管道）
+：每个容器（Engine/Host/Context/Wrapper）内部都有一个专属 Pipeline，使用来处理请求的。 每个 Pipeline 包含一个
+Basic Valve（基础阀门）
+，
+4 个容器的BaseValve 分别是StandardEngineValve 、StandardHostValve 、StandardContextValve和StandardWrapperValve。每一个Pipeline内部都有着多个Valve进行连接着，而
+在Pipeline 的最后，
+BaseValve
+负责将请求传递到下一层容器的 Pipeline（如 Context 的 Basic Valve 会将请求传递给 Wrapper 的Pipeline）。
+Valve（阀门）
+：
+Valve
+是一种责任链模式的实现，用于在请求和响应处理过程中插入自定义逻辑。通过自定义 Valve，可以在更高层次（如 Host 或 Context）对请求和响应进行拦截和处理。
+自定义 Valve 通过addValve()方法添加到 Pipeline 中，执行顺序早于 Basic Valve，且多个自定义 Valve 按添加顺序依次执行。这里需要提及的是，Pipeline处理每个Valve的时候是调用其中的invoke()方法，并且这个addValve方法就是我们找到的动态扩展的方法
+具体流程是这样的
+Connector接收到网络请求，创建Request和Response对象
+传输给Engine的Pipeline中的各个Valve依次执行，
+通过
+Basic Valve
+传输给Host，然后依次是Context和Wrapper
+最后调用Servlet.service方法，然后是客户端响应
+Valve内存马正文
+我们来分析一下Valve的运行逻辑(初始化与调用)，有助于我们理解追踪到什么位置就停止
+在Tomcat初始化的时候就已经实例化了，但是区别于Filter和Listener的是，
+Filter
+是刚开始实例化，之后就不再实例化，并且Filter配置固化，需要我们自己实例化和添加Filter
+Listener
+是刚开始实例化，之后不再实例化，但是会动态读取实例化Listener列表，需要我们实例化并且将恶意Listener注入Listener中
+Valve
+则大不相同，官方就已经提供了动态扩展(addValve直接添加)，可以直接使用官方API，相比于Filter、Listener简单一些
+在Tomcat初始化的时候，每一个容器都会创建自己的Pipeline实例。其中
+Context、Host、Engine、Wrapper四个容器都是通过继承了
+ContainerBase类
+来实现Pipeline来实例化我们可以来看看
+拿StandardContext举例
+全局搜索pipeline，我们找到pipeline的接口
+我们Ctrl左键查看一下
+跟进StandardContext类
+发现在构造器这里就已经开始了Valve的赋值了，我们Ctrl左键看看这个pipeline
+发现跳转到了ContainerBase中的pipeline，其实很好理解，就是这
+Context、Host、Engine、Wrapper四个容器通过继承ContainerBase从而获得实例化pipeline
+我们之前提到过ContextConfig类会解析web.xml中的内容并进行配置，其实也会解析目录
+META-INF/context.xml
+中的内容，然后进行实例化Valve和相关配置。
+我们在ContextConfig中搜索Valve,发现了这一段，这里使用了addValve来添加了一个Valve
+我们发现pipeline可以直接使用addValve来添加Valve，这时候我们想，那这个pipeline是怎么来的呢，我们长按Ctrl发现是context直接调用了getPipeline方法获取的
+我们看看这个getPipeline方法是在怎么定义的，Ctrl左键跟到了Container接口了
+而这个getPipeline是如何定义的呢，我们要看是谁对其进行了实现，我们之前对ContainerBase类进行过分析，这个类是实现ContainerBase的，并且我们知道各个容器的Pipeline也是通过它来实现的实例化，可以预见的是，应该是这个类进行的实现，然后各个容器就可以调用父类的getPipeline()
+那我们想起来了我们之前常用的StandardContext类，我们看看它是否继承了ContainerBase，并且继承链中有没有对getPipeline进行重写，如果没有的话，我们就可以使用我们之前就写好的StandardContext来实现Pipeline的获取和Valve的注入
+发现其中只有对getPipeline()的调用没
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

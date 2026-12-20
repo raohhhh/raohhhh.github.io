@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>全球第九的超算被黑，丢失的是 4224 把 SSH 私钥 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>全球第九的超算被黑，丢失的是 4224 把 SSH 私钥</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：全球第九的超算被黑，丢的是 4224 把 SSH 私钥</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">anquanke</span>
+        发布日期：2026-11-23
+ · 作者：安全客 · <a href="https://www.anquanke.com/post/id/316533" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、APT攻击、横向移动、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+日本理化学研究所（RIKEN）运营的旗舰超级计算机“富岳”（曾位列全球第一、现排名第九，2026财年运营费用约140亿日元）遭到未经授权访问。攻击者通过面向公众开放的“运行状态”仪表板网页进入运行系统内部网络，窃取了最多4224名用户的姓名、邮箱、用户ID，以及用户主目录中的SSH私钥与访问密钥；另一台超算“理究”涉及最多375名用户。该事件呈现定向入侵、凭据窃取、情报收集导向、植入持久化据点并尝试横向移动等APT（高级持续性威胁）典型行为特征，属于主机安全领域的重大入侵事件。
+
+【时间线】
+- 11月10日至13日：外部攻击者利用公开可访问的运行状态仪表板网页进入内部网络；
+- 11月12日：管理人员发现异常通信，启动排查（查流量、查日志、查进程）；
+- 11月14日凌晨：确认系统遭未授权访问，暂停超算运行并切断相关访问；
+- 11月16日：RIKEN发布公告确认入侵事件；
+- 11月19日：更多细节披露，泄露规模与凭据失窃情况明确；
+- 事后：仪表板网页已对外关闭，入侵具体手法仍在调查中，入口尚未查明。
+
+【攻击原理】
+1. 边界突破：对外展示的状态仪表板与内部系统共用网络、账号体系与开发框架，属于“先上线、安全后补”且最终无人补防的薄弱资产，攻击者由展示页打入运维网，再从运维网摸至用户主目录；
+2. 凭据窃取：科研与运维圈默认将SSH私钥存放于~/.ssh目录并配置免密登录，系统默认所有登录用户可信，攻击者获得单机访问权后无需破解任何密码，即可直接读取全部用户主目录中的私钥；
+3. 横向移动：被复制的私钥可用于以受害者身份登录实验室服务器、云平台、代码仓库乃至单位VPN，实现跨系统身份冒用与横向扩散；
+4. 持久化：部分服务器被篡改并安装未授权程序，在内网留下落脚点，保障攻击者可再次进入。
+
+【攻击详情】
+- 泄露数据分两类：其一为身份认证系统登记信息（富岳最多4224名用户的姓名、邮箱、用户ID；理究最多375名用户的姓名、邮箱）；其二为用户主目录中的文件，包括SSH私钥、访问密钥及科研数据文件；
+- RIKEN证实入侵者曾试图利用已获取的部分身份认证凭据连接其他系统，即横向移动行为已经发生，超算被当作跳板使用；
+- 部分服务器被篡改并安装未授权程序，构成持久化据点，需按横向移动路径全量排查，包括“看起来没问题”的跳板机；
+- 入侵具体手法尚未查明，入口未堵，恢复运行后存在被二次攻击的风险；
+- 应急响应速度尚可（11月12日发现异常，11月14日凌晨停机断网，发现至止损约两天），但已被复制走的私钥无法追回，需逐个系统核查日志确认旧密钥被滥用情况。
+
+【攻击特征】
+1. 定向性与情报导向：针对国家级科研旗舰设施发动攻击，无明显挖矿、算力盗用等经济动机，更接近情报收集或建立跳板，符合APT行为画像；
+2. 凭据为核心目标：窃取重点是SSH私钥与访问密钥而非业务数据，“数据泄露是事故，凭据泄露是事故的开始”，一把钥匙被复制意味着一串门被打开；
+3. 横向移动路径清晰：以超算为跳板，借窃取的凭据向高校、实验室、云平台、代码仓库等科研生态横向扩散；
+4. 持久化落地：通过篡改服务器并植入未授权程序建立内网据点；
+5. 入口隐蔽且防护薄弱：利用公开状态页这类安全意识最薄弱的对外资产突破边界，具体入侵手法至今未查明，暴露检测盲区；
+6. 结构性弱点：科研设施开放共享、账号权限分散、用户自带密钥与数据、安全预算占比极低（140亿日元运营费中占比很小），“用开放共享换安全可控”的平衡日益失衡。
+
+【检测与防御启示】
+- 检测侧：本次入侵依靠异常通信告警发现，体现主机威胁检测中流量、日志、进程三线排查的实战价值，但入口手法未查明说明现有检测覆盖存在盲区；
+- 防御侧建议：将对外展示页（状态页、监控大屏、演示环境）单独资产化并独立开展渗透测试，不与内部系统共用网络出口；给SSH私钥上锁（主目录权限收紧至700、私钥文件600），敏感系统改用短期证书或跳板机统一代理，避免长期私钥散落在共享机器上；建立凭据清单，明确各机器上密钥分布、对应系统及泄露影响范围，为事后溯源与止损提供基础。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T01:34:33</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>全球第九的超算被黑，丢的是 4224 把 SSH 私钥</p>
+    <div class="analysis" style="white-space:pre-wrap;">做应急响应的同行都经历过这种时刻：告警说“有异常通信”，你第一反应是查流量、查日志、查进程，查了一圈发现对方根本没碰业务系统——他只是把你家的钥匙串拿走了。等你反应过来，真正要处理的不是一台机器，而是几千个可能被复制走的身份。
+11 月 16 日，日本理化学研究所（RIKEN）发布公告，确认其运营的超级计算机“富岳”遭到未经授权访问。三天后的 11 月 19 日，随着更多细节披露，这件事的分量才真正显出来。
+富岳不是普通服务器。它曾经拿过全球超算第一，目前排在全球第九，是日本科研体系的旗舰设备，2026 财年的运营费用大约 140 亿日元。这样一台机器被迫停机，影响的不只是几天算力，还有一整套科研项目的进度。
+更值得注意的是被拿走了什么。
+不是论文，不是实验数据，是 4224 个用户的姓名、邮箱、用户 ID，以及他们主目录里的 SSH 私钥和访问密钥。
+一、入口是一块公开的运行状态仪表板
+按 RIKEN 的说明，事情的起点很朴素：富岳有一个面向公众开放的“运行状态”仪表板网页，谁都能访问。11 月 10 日到 13 日之间，外部攻击者利用这个网页进入了运行系统的内部网络。
+11 月 12 日，管理人员发现异常通信，开始排查。11 月 14 日凌晨，研究所确认系统被未授权访问，暂停超算运行并切断了相关访问。现在，那块仪表板网页已经对外关闭。
+这个链条在安全圈里太常见了：对外展示的页面，往往和内部系统共用一套网络、一套账号体系、一套开发框架。它看起来只是“给大家看看机器跑得怎么样”，实际可能是整个内网最没有防护意识的一台机器。攻击者从展示页打进运维网，再从运维网摸到用户主目录，逻辑上完全走得通。
+监控大屏、状态页、演示环境，这三样东西在多数单位都属于“先上线、安全后补”，最后往往就没人补。
+二、丢的是凭据，麻烦才刚刚开始
+RIKEN 的公告把可能泄露的数据分成了两类。第一类是用户身份认证系统里登记的信息：富岳涉及最多 4224 名用户的姓名、邮箱和用户 ID；另一台受影响的超算“理究”涉及最多 375 名用户的姓名和邮箱。
+第二类更要命：存储在用户主目录中的文件，包括用于连接其他系统或服务的身份认证凭据，比如 SSH 私钥、访问密钥，以及科研数据文件。
+SSH 私钥放在主目录里，是科研圈和运维圈的默认习惯。大家图方便，把密钥、配置文件、脚本都堆在
+~/.ssh
+下面，配好免密登录，从此不再输密码。这个习惯本身没错，错的是
+默认所有登录用户都是可信的
+。
+一旦攻击者拿到一台机器的访问权，他不需要破解任何密码，只需要读一遍别人主目录里的私钥，就能以那个人的身份登录其他系统。超算的用户大多是高校和科研机构的研究员，他们的私钥可能还连着实验室服务器、云平台、代码仓库，甚至单位的 VPN。一把钥匙被复制，后面可能是一串门。
+RIKEN 也证实了这一点：入侵者曾试图利用已获取的部分身份认证凭据连接其他系统。目前调查还在进行，是否造成进一步损害尚无结论。但这句话本身已经说明，攻击者的目标不是“看一眼超算”，而是拿它当跳板。
+三、应急做得算快，但有三处没法回避
+客观地说，RIKEN 的响应速度不算慢。12 日发现异常，14 日凌晨停机断网，从发现到止损大约两天。对一个国家级科研设施来说，这个决断需要不小的魄力——停机意味着大量计算任务中断，重新排队可能要以周计。
+但有三件事，是停机也解决不了的。
+第一，已经被复制走的东西收不回来。
+私钥一旦离开主目录，它就存在于攻击者的硬盘上。你改密码、换密钥，只能让旧钥匙失效，但在此之前对方已经用它做过什么，需要逐个系统去查日志。
+第二，部分服务器被篡改，还装了未授权程序。
+公告里这句话很轻，做应急的都懂它的分量：这意味着攻击者在内网里留下了落脚点。只清一台机器不够，要按横向移动的路径全量排查，包括那些“看起来没问题”的跳板机。
+第三，入侵手法还没查清。
+RIKEN 表示尚未查明黑客进入系统的具体手段。这很常见，也很危险——入口没堵上，恢复运行之后可能被再打一次。
+四、超算为什么成了软目标
+过去几年，超算被攻击的案例并不少，多与挖矿、算力盗用有关。这次不一样：攻击者没有明显的“用你的机器赚钱”的动机，更像是在做情报收集或者建立跳板。
+背后的结构性原因有两个。一是科研设施的开放性。富岳要服务全国高校和企业研究者，账号发放、权限管理天然分散，用户自己带着密钥和数据进来，管理员很难对每个人的主目录做严格管控。二是安全投入的比例。日本文部科学省的一位高级官员公开表示，最近几个月网络威胁升级的速度明显加快，仅在现有措施上做扩充已经不够。
+140 亿日元的运营费里，大部分花在电力和运维，安全预算只占很小一块。这不是日本独有的问题。
+全世界的大型科研设施，都在用“开放共享”换“安全可控”，这个平衡点越来越难找。
+五、普通企业能抄的三条作业
+没有超算的单位，也有共享服务器、跳板机、CI/CD 构建节点，问题和富岳本质相同。
+把“对外展示页”单独拉出来做资产。状态页、监控大屏、演示环境，凡是公网可访问的，单独做一次渗透测试，别让它和内部系统共用网络出口。
+给 SSH 私钥上锁。主目录权限收紧到 700，私钥文件 600；敏感系统改用短期证书或者跳板机统一代理，不要让每个人把长期私钥散落在共享机器上。
+建一份“凭据清单”。哪些机器上存着能连其他系统的密钥、这些密钥对应哪些系统、一旦泄露影响范围有多大。这份清单平时没人愿意做，出事时能救命。
+富岳这次停了两天就切断访问，算是把伤口按住了。但 4224 个人主目录里的私钥，此刻还躺在某个不知道的地方。安全圈有句话：数据泄露是事故，凭据泄露是事故的开始。前者让你丢东西，后者让别人拿着你的身份继续丢东西。
+下次再看到“对外开放的运行状态页”，多想一步：这块屏后面，连着的是什么。
+更多AI知识，请扫码关注Aiker World社区公众号
+Aiker World社区网址：https://aikerworld.com
+Aiker World（AI世界）-聚焦AI人才与智能体工具的垂直专家社区。专家领航+人才汇聚+工具赋能，打通AI技术与产业落地断层，为AI从业者、开发者及企业提供一站式成长与协作平台。</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：anquanke    </footer>
+</body>
+</html>

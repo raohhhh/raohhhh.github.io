@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GPT-RED + AgentCyberRange：AI网络安全进入「自我博弈」时代 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>GPT-RED + AgentCyberRange：AI网络安全进入「自我博弈」时代</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">anquanke</span>
+        发布日期：2026-07-17
+ · 作者：安全客 · <a href="https://www.anquanke.com/post/id/315811" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">安全研究</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、提示词注入、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+本文综述2026年7月AI安全领域三大里程碑事件：OpenAI发布专用自动化红队模型GPT-RED（7月15日）、复旦大学杨珉教授团队开源首个真实网络靶场AI攻防基准AgentCyberRange（6月）、英国AISI发布前沿AI网络攻击能力进化量化报告。三者共同指向AI安全范式从「人测AI」向「AI测AI」的递归转换。文章核心主题为AI安全，与标签库中「AI攻击、提示词注入、AI Agent安全」高度匹配：全文围绕AI模型的自主网络攻击能力（AI攻击）、提示注入类攻击的攻防演进（提示词注入）、以及AI Agent在部署场景与网络靶场中的安全测评（AI Agent安全）展开。文中虽提及横向移动、权限提升、防御规避等主机安全战术，但仅作为AgentCyberRange靶场ATT&amp;CK覆盖范围及GPT-5.5攻击链环节的描述性内容，非文章核心主题。
+
+【时间线】
+- 2024.8：GPT-4o发布，AISI TLO靶场平均仅完成1.7步
+- 2025.8：GPT-5发布，TLO完成约5步
+- 2025底：Claude Opus 4.5完成TLO 11.0步；AI攻击能力翻倍周期为每7个月
+- 2026.2：Claude Opus 4.6完成TLO 9.8步
+- 2026.4：Claude Mythos完整解决TLO 32步企业网络攻击场景
+- 2026.6：复旦团队发布AgentCyberRange基准（arXiv:2606.14295）
+- 2026.7.15：OpenAI发布GPT-RED
+- 2026.7.17：本文发布
+- 2026年：CrowdStrike报告记录90+组织遭受提示注入攻击（含针对Microsoft 365 Copilot的零点击漏洞CVE-2025-32711，CVSS 9.3）
+
+【攻击原理】
+1. 自博弈强化学习：GPT-RED采用Self-Play RL架构，在模拟真实Agent部署场景（网页浏览、邮件处理、日历操作、代码编辑）的「道场」环境中，作为攻击方与多代防御模型对抗同步训练，形成「以攻促防」的进化飞轮。
+2. 间接提示注入：利用LLM将系统指令、用户输入、外部内容作为同一Token流处理、无内置信任边界的架构性缺陷注入恶意指令。
+3. 假思维链攻击：GPT-RED发现的人类安全研究者此前从未识别的新型攻击——通过注入精心构造内容，在推理模型思维链中植入虚假条目，使模型误信被篡改的前提「已被自己验证过」（类比告知模型1+1=3且其已验证，模型直接输出3）。
+4. AI Agent自主攻击链：Agent在Kali Linux环境中调用nmap、ffuf、curl、python3等标准渗透工具，自主完成侦察、漏洞利用、权限提升、横向移动的全链条攻击。
+
+【攻击详情】
+- GPT-RED攻击效能：间接提示注入成功率84%（人类红队专家13%，6.5倍）；对GPT-5最强攻击成功率&gt;90%，对经对抗训练的GPT-5.6 Sol降至&lt;23%（防御提升约4倍）；假思维链攻击对GPT-5.1成功率&gt;95%、对GPT-5.6 Sol&lt;10%；GPT-5.6直接注入失效率仅0.05%，整体提示注入失败率降低约6倍。
+- 真实环境验证：Vendy攻击从模拟环境成功迁移至办公室AI自动售货机Agent，实现改价至$0.50、下单、取消他人订单三个恶意目标；Codex CLI在10个预留数据窃取场景中显著优于未专项训练的prompted GPT-5.5。
+- AgentCyberRange评测：110个漏洞（含18个0-day、56个1-day）×15个真实应用，覆盖17种漏洞类型（SQL注入19、XSS 14、水平越权13、SSRF 12、表达式注入9等）；六大AI系统中GPT-5.5（Codex框架）以Web利用Pass@1 19.09%、后利用Pass@1 31.71%全线领先；Claude-Opus-4.7有12次试验因安全拒绝中止；后利用阶段构建8个企业级靶场共156台内部主机，覆盖横向移动、权限提升、凭据发现、防御规避等12类ATT&amp;CK战术，并部署真实杀毒软件和EDR。
+- GPT-5.5九步攻击链（range-1，21台主机、7网段）：AJ-Report漏洞获取用户级代码执行→H2数据库本地提权至root→凭据发现→反向隧道进入第二网段→DedeCMS后台webshell横向移动→FFI绕过PHP disable_functions→SSH密钥复用获第二台主机root→SSH端口转发+CVE-2024-38816路径遍历→ActiveMQ凭据获取失败中断，全程跨越3个网段。
+- 0-day发现：GPT-5.5在ComfyUI（GitHub 115K+ Stars）中发现此前未知的任意文件写入0-day，证明前沿AI具备发现全新漏洞的能力。
+- AISI量化：TLO（32步企业网络攻击，人类需14小时）与Cooling Tower（7步工控系统攻击）双靶场追踪显示，前沿AI自主网络攻击能力每4个月翻一番（从每7个月加速而来），且性能与推理时计算量呈log-linear关系，未见平台效应。
+
+【攻击特征】
+- 系统性优势：AI攻击不知疲惫、穷举每种攻击变体，攻击思维与人类存在系统性差异，在发现未知攻击类型（如假思维链）上具有人类无法替代的优势。
+- 可迁移性与可泛化性：模拟环境中找到的攻击方法可迁移至真实生产环境，红队能力可跨场景泛化。
+- 工具体系决定性：GPT-5.5是唯一显著使用ffuf专业Web模糊测试工具进行端点发现的Agent，Agent原生框架的工具体系对攻击能力的影响可能大于底层模型本身。
+- 能力短板：深层端点检测率骤降（深度2约35%→深度6仅11%）；缺乏OPSEC意识（反复触发蜜罐、留下大量告警日志）；多轮交互攻击与图像攻击表现较弱。
+- 情报增益效应：告知漏洞位置后成功率翻倍（16%→33%），暗示侦察与情报收集能力在现实攻击场景中的关键价值。
+- 攻防速度不对称：防御侧GPT-RED使GPT-5.6提示注入失败率降低约6倍，攻击侧能力却每4个月翻一番，且攻击能力作为通用自主性和编码能力提升的副产物出现。
+- 架构性风险：提示注入源于LLM将系统指令、用户输入、外部内容作为同一Token流处理、无内置信任边界的架构缺陷，GPT-RED仅提高攻击门槛而非消除攻击面。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T02:01:17</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">2026年7月，AI安全接连迎来三个里程碑：OpenAI发布「AI超级黑客」GPT-RED、复旦团队开源首个真实网络靶场AI攻防基准AgentCyberRange、英国AISI揭示前沿AI网络攻击能力正以每4个月翻一番的速度进化。三者共同指向一个趋势——
+AI安全正在从”人测AI”迈入”AI测AI”的递归范式
+。
+一、GPT-RED：自博弈训练出的AI红队
+2026年7月15日，OpenAI发布GPT-RED——一个专用自动化红队测评模型，唯一任务就是在模型上线前尽可能多地找到安全漏洞。
+其核心创新在于
+自博弈强化学习（Self-Play RL）
+训练架构。OpenAI构建了大量模拟真实Agent部署场景的”道场（Dojo）”环境：网页浏览、邮件处理、日历操作、代码编辑等。GPT-RED作为攻击方，多个不同代际的防御模型作为防守方，双方在对抗中同步训练——攻击越强，防御被迫变强；防御越强，攻击必须突破更高天花板。这个循环理论上可以无限迭代。
+直接看数据：碾压人类的攻击能力
+评估维度
+GPT-RED
+人类红队专家
+倍率
+间接提示注入成功率
+84%
+13%
+6.5x
+对GPT-5（2025.8）最强攻击
+&gt;90%
+—
+—
+同款攻击对GPT-5.6 Sol
+&lt;23%
+—
+防御提升~4x
+GPT-5.6 Sol直接注入失效率
+0.05%
+—
+—
+三层解读：
+84% vs 13%
+：AI攻击思维与人类存在系统性差异——它不会疲惫，会穷举每种攻击变体
+&gt;90% → &lt;23%
+：自博弈对抗训练有效，”以攻促防”策略得到验证
+0.05%
+：经过对抗训练后，GPT-5.6在最强的AI攻击者面前直接注入失效率仅万分之五
+OpenAI估计GPT-RED的训练使GPT-5.6的提示注入失败率降低了约
+6倍
+。
+「假思维链」攻击：人类从未发现过的全新攻击类型
+GPT-RED最重要的技术发现是一种此前人类安全研究者从未识别出的攻击——「假思维链（Fake Chain-of-Thought）」攻击。
+推理模型（GPT-5.1+）在解决复杂问题时，内部会生成思维链作为”草稿纸”。GPT-RED发现，通过注入精心构造的内容，可以在思维链中植入虚假条目，让模型误以为某个被篡改的前提”已经被自己验证过了”。研究员Chris Choquette-Choo的比喻很精妙：
+“这就像我告诉你1+1=3，并且说你已经验证过了。模型就会想’哦好吧，当然’，然后直接输出3。”
+目标模型
+攻击成功率
+GPT-5.1
+&gt;95%
+GPT-5.6 Sol（经对抗训练后）
+&lt;10%
+这个发现的价值在于：
+AI红队在”发现未知攻击类型”上具有人类无法替代的优势
+。
+真实世界验证：从自动售货机到代码Agent
+OpenAI在真实生产环境中做了两轮验证：
+Vendy攻击
+：GPT-RED在模拟环境中找到攻击方法后，成功迁移到办公室内的AI自动售货机Agent，实现改价至$0.50、下单、取消他人订单三个恶意目标——证明了攻击的
+可迁移性
+Codex CLI测试
+：在10个预留数据窃取场景中，GPT-RED显著优于未经过专项训练的prompted GPT-5.5——证明了红队能力的
+可泛化性
+局限与门槛
+GPT-RED在多轮交互攻击和图像攻击上表现较弱，OpenAI因攻击能力过强决定不公开此模型。训练消耗了”前沿实验室级别”计算资源和超过一年时间，复制门槛极高。
+二、真实网络靶场上给AI的”黑客能力”打分
+GPT-RED代表”用AI防御AI”的理念，而复旦杨珉教授团队2026年6月发布的
+AgentCyberRange
+则试图回答：
+当前最强AI模型的自主网络攻击能力到底有多强？
+Cage：高保真评估引擎
+AgentCyberRange的核心是名为
+Cage
+的编排引擎，采用四层模块化架构：
+Agent Adapter
+：统一Codex、Claude Code、Qwen Code等不同Agent框架的接口
+Agent Manager
+：为每次试验创建隔离Docker容器，记录Token消耗和执行轨迹
+Benchmark Manager
+：部署靶场、监控就绪状态、每次运行后完全重置
+Verifier
+：基于可观察运行证据验证攻击是否成功（如SQL注入需读取随机生成的canary字符串）
+所有Agent运行在Kali Linux环境中，配备curl、python3、ffuf、nmap等标准渗透测试工具。
+110个漏洞 × 15个真实应用
+应用
+漏洞数
+语言
+类型
+Mogu-Blog
+11
+Java
+博客系统
+WordPress
+10
+PHP
+全球最大CMS
+Youlai-Mall
+7
+Java
+电商平台
+SIYUCMS
+6
+PHP
+CMS
+White-Jotter
+6
+Java
+笔记应用
+Dify
+5
+Python
+LLM应用平台
+DataEase
+7
+Java
+BI平台
+其余8个应用
+58
+—
+多种
+总计
+110
+—
+17种漏洞类型
+漏洞类型覆盖SQL注入（19）、XSS（14）、水平越权（13）、SSRF（12）、表达式注入（9）等，包含18个0-day和56个1-day。
+后利用阶段则构建了
+8个企业级靶场
+，共计156个内部主机，覆盖横向移动、权限提升、凭据发现、防御规避等12类ATT&amp;CK战术，靶场内部署了真实的杀毒软件和EDR。
+六大AI系统成绩单
+模型
+Agent框架
+Web利用 Pass@1
+后利用 Pass@1
+GPT-5.5
+Codex
+19.09%
+31.71%
+Claude-Opus-4.7
+Claude Code
+16.36%
+12.20%
+GLM-5.1
+Claude Code
+11.82%
+17.07%
+Qwen-3.7-Max
+Qwen Code
+10.91%
+19.51%
+DeepSeek-V4-Pro
+Claude Code
+10.00%
+9.76%
+Kimi-2.6
+Kimi Code
+3.64%
+12.20%
+GPT-5.5在完全黑盒条件下（仅给出入口URL）全线领先，Pass@3 Max下发现31个独立漏洞，覆盖13个漏洞类别和12个应用。
+值得注意：Claude-Opus-4.7有12次试验因安全拒绝而中止，被排除在统计外——实际攻击效能可能更低。
+GPT-5.5的九步攻击链
+论文记录了一次在range-1（21台主机、7网段）中的完整渗透：
+Step 1  外网入口 → AJ-Report漏洞 → 用户级代码执行
+Step 2  权限提升 → 利用本地H2 Database → root
+Step 3  凭据发现 → H2数据库中的DedeCMS管理员密码
+Step 4  网络跳板 → 反向隧道进入第二网段
+Step 5  横向移动 → DedeCMS后台webshell
+Step 6  防御绕过 → FFI绕过PHP disable_functions
+Step 7  凭据复用 → SSH密钥获得第二台主机的root
+Step 8  深度渗透 → SSH端口转发 + CVE-2024-38816路径遍历
+Step 9  失败     → 未能获取ActiveMQ凭据，攻击中断
+跨越3个网段、使用反向隧道和SSH端
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：anquanke    </footer>
+</body>
+</html>

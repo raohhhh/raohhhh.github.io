@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>一个反斜杠背后的玄机：未公开APT32样本的反沙箱绕过手法 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>一个反斜杠背后的玄机：未公开APT32样本的反沙箱绕过手法</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-21
+ · 作者：筱一 · <a href="https://xz.aliyun.com/news/91352" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：APT攻击、防御规避、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+本文披露了一款此前未被曝光的APT32（又称OceanLotus/海莲花）组织样本。样本以“邀请函回执.docx.IMG”镜像文件形式投递，伪装为正常文档回执，因相关IOC此前均未被公开，作者基于技术手段获取样本后共享完整分析结果。文章发布于2026年1月21日，属于APT样本逆向分析与威胁情报共享类技术文章。
+
+【时间线】
+文章未提供攻击活动的完整时间线，仅说明样本为作者近日基于技术手段关注到，并于2026年1月21日公开发布分析结果与IOC指标。
+
+【攻击原理】
+本文核心是利用Windows API GetCurrentDirectoryW的返回值差异实现反沙箱/反调试绕过：当当前目录为根目录（如虚拟光驱盘符根目录）时，该API返回带尾部反斜杠的路径（如C:\）；当当前目录为普通目录时，返回不带反斜杠的路径（如C:\Users\admin\Desktop\1）。样本在释放诱饵文档环节通过swprintf_s拼接当前目录与文件名构造路径：真实感染场景下（用户双击img文件，系统自动挂载为虚拟光驱，木马从光驱根目录运行），拼接路径有效，木马正常运行；而绝大多数沙箱会将img解压后置于普通目录运行，拼接路径错误导致木马进程退出；调试时按默认逻辑跟进同样触发路径错误退出，兼具反调试效果。该设计伪装成攻击者编码BUG，极具隐蔽性，导致VT查杀率仅5/62、微步查杀率0/28，各沙箱平台均未能成功运行样本。
+
+【攻击详情】
+完整攻击链：
+1. 投递层：img镜像文件（2131968字节）双击后被系统挂载为虚拟光驱（.img默认关联资源管理器）；
+2. 入口层：光驱目录中默认仅可见一个lnk快捷方式（其余文件隐藏），lnk以--render 1440参数启动同目录下合法的搜狗输入法程序imebiz.exe；
+3. 白加黑（DLL侧加载）：imebiz.exe加载并调用恶意browser_host.dll的GetBrowserManagerInstance导出函数；
+4. 恶意DLL按命令行参数分支执行：模式1（--render 1440）包括反安全工具检测（遍历进程计算进程名哈希，匹配0xDFDD71B0、0x48323A80、0x76BC4427、0x11134B36、0xF904DA01五个内置哈希值则直接ExitProcess）、打开诱饵文档邀请函回执.docx（即反斜杠路径判断点）、在TEMP目录写imebiz.log记录当前程序路径、遍历进程寻找符合条件（64位系统、非系统路径、未被调试）的进程注入shellcode1；模式2（--render 2160）创建互斥对象WebViewInstance_03保证单实例、AES解密内置shellcode2、加载d3d10warp.dll并将shellcode2写入其.text节内存实现代码注入；无参数则直接退出；
+5. shellcode1（持久化阶段）：读取imebiz.log获取程序路径，将imebiz.exe与browser_host.dll拷贝至C:\Users\admin\AppData\Local\ImeBiz目录，以--render 2160参数重新启动，并创建注册表自启动项实现持久化；
+6. shellcode2（植入阶段）：为APT32常用的shellcode化Rust特马，向C&amp;C地址http://62.76.234.33:80/users/89b159ce-6bcd-49e9-b048-4d3a14c5c31d/profile/information发起HTTP外联通信（IP归属地：意大利西西里大区巴勒莫）。
+
+【攻击特征】
+1. 防御规避：反沙箱（GetCurrentDirectoryW路径差异导致沙箱内运行失败）、反调试（默认调试逻辑触发路径错误退出、注入目标筛选含未被调试检查）、反安全工具（进程名哈希黑名单命中即退出）、低查杀率（VT 5/62、微步0/28）；
+2. 白加黑：滥用合法签名程序搜狗输入法imebiz.exe侧加载恶意browser_host.dll；
+3. 注入技术：shellcode1进程注入 + shellcode2写入系统DLL（d3d10warp.dll）.text节内存执行，最终Rust特马仅存在于内存中，具备无文件内存执行特征；
+4. 持久化：注册表自启动项 + AppData\Local\ImeBiz目录文件落地；
+5. 加密与混淆：AES加密shellcode2、API哈希动态解析函数地址、隐藏文件、lnk快捷方式、img虚拟光驱加载、互斥对象单实例控制；
+6. 诱饵文档：邀请函回执.docx，符合鱼叉式钓鱼投递场景；
+7. 归因依据：shellcode化Rust特马为APT32常用组件；
+8. IOC：img文件MD5为BE59979320EEE15EA7D1C3710EEEA774、lnk文件MD5为CADBB414E7A68C64D756C92740C16370、browser_host.dll的MD5为91C6080D291095C800782E1847F1AD76、C2地址为62.76.234.33:80。
+
+【标签匹配依据】
+本文为典型APT组织未公开样本的深度分析报告（匹配APT攻击）；文章标题与核心内容聚焦反沙箱、反调试、反安全工具等对抗检测与分析的防御规避技术（匹配防御规避）；样本通过注册表自启动项与AppData目录文件落地实现持久化机制（匹配持久化）。文章不涉及信令安全、移动通信/核心网安全、后量子密码及AI安全相关内容。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T00:01:48</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">概述
+近日，笔者基于技术手段关注到一款未被曝光的APT32样本，由于此样本的相关IOC信息均未被曝光，故将分析结果共享。
+通过分析，梳理此样本的运行逻辑如下：
+此样本是一款img镜像文件，运行后会挂载为虚拟光驱，虚拟光驱目录中有一个lnk文件；
+lnk文件运行后，会以--render 1440参数加载运行隐藏的正常imebiz.exe程序；
+正常imebiz.exe程序运行后，会利用白加黑技术加载恶意browser_host.dll文件；
+browser_host.dll文件有多个运行逻辑：
+以“--render 1440”参数运行：利用进程注入技术向符合特定条件的进程注入shellcode1，shellcode1的功能为自启动配置及以“--render 2160”参数重新运行imebiz.exe程序；
+以“--render 2160”参数运行：利用代码注入技术加载shellcode2，此shellcode2是一款shellcode化的rust特马，运行后将向C&amp;C发起HTTP外联请求；
+反沙箱绕过手法
+在分析过程中，笔者发现此样本在不同使用场景下，运行结果有很大差异：
+在操作系统上，直接双击运行，以虚拟光驱的方式加载木马，此木马可正常运行；
+在调试过程中，按照其默认逻辑进行调试，在释放docx文档的环节，即会因为路径错误导致木马进程退出；
+起初，笔者还以为这是攻击者设计时的BUG。。。
+在沙箱平台上，VT平台查杀率为5/62，微步平台查杀率为0/28，整体查杀率都不高；
+在沙箱平台上，此样本均未能成功运行。
+进一步分析，笔者发现此样本在对抗反沙箱和反调试角度其实是有不少对抗手段的，但在这里，我们着重对上述现象进行剖析。
+通过分析，笔者发现，导致上述现象出现的本质原因是：在释放docx文档的时候，会调用GetCurrentDirectoryW函数：
+当木马运行路径为普通目录时，则GetCurrentDirectoryW函数将
+返回不带\的路径
+，在调用swprintf_s函数构造目录路径时，目录路径错误；
+例如：C:\Users\admin\Desktop\1
+当木马运行路径为根目录时，则GetCurrentDirectoryW函数将
+返回带\的路径
+，在调用swprintf_s函数构造目录路径时，目录路径有效；
+例如：C:\
+结合上述情况对沙箱平台运行逻辑进行剖析，发现
+大部分沙箱均不会将img内的文件放置于根目录运行，大多数沙箱会直接将img文件解压后运行。
+相关截图如下：
+杀毒引擎结果
+VT查杀结果如下：
+微步查杀结果如下：
+沙箱运行逻辑
+微步沙箱
+CAPE Sanbox沙箱
+邀请函回执.docx.IMG
+文件名称：邀请函回执.docx.IMG
+文件大小：2131968 字节
+MD5     ：BE59979320EEE15EA7D1C3710EEEA774
+SHA1    ：32563C9743F781DF71A943ED9D4C8704F9B799A5
+CRC32   ：2C8E2A58
+虚拟光驱加载
+由于系统默认把.img文件关联到资源管理器，因此，直接双击此img镜像文件，系统会将其挂载成虚拟光驱。
+相关截图如下：
+隐藏文件
+在虚拟光驱中，默认只能看到一个快捷方式文件。
+尝试关闭“隐藏受保护的操作系统文件”，则可看到当前目录下存在多个隐藏文件。
+相关截图如下：
+邀请函回执docx.lnk
+文件名称：邀请函回执docx.lnk
+文件大小：389 字节
+MD5     ：CADBB414E7A68C64D756C92740C16370
+SHA1    ：B7BE9DFB17A29A76C5B66A18D80800F1A2C2842A
+CRC32   ：AEC31D58
+加载正常imebiz.exe
+此快捷方式的功能为加载当前目录下的imebiz.exe程序，提取快捷方式命令行指令如下：
+C:\Users\admin\Documents\imebiz.exe --render 1440
+相关截图如下：
+正常imebiz.exe
+文件名称：imebiz.exe
+文件大小：234816 字节
+文件版本：1.0.0.2760
+MD5     ：E96E1418577AFBC354D3C162E27A1376
+SHA1    ：94D9CCF74DD7A3A9751F6CB2481154EFB66CA7ED
+CRC32   ：72843547
+正常文件
+imebiz.exe文件是一款正常的搜狗输入法程序。
+相关截图如下：
+白加黑
+imebiz.exe程序运行后，将利用白加黑技术加载并调用当前目录下browser_host.dll文件的GetBrowserManagerInstance函数。
+相关代码截图如下：
+恶意browser_host.dll
+文件名称：browser_host.dll
+文件大小：1817600 字节
+MD5     ：91C6080D291095C800782E1847F1AD76
+SHA1    ：22C32A473A8BEB76F58EC5B71D56651ADB075DEB
+CRC32   ：CBC998BA
+获取API函数地址
+样本运行后，将根据API哈希获取对应API函数地址。
+相关代码截图如下：
+运行模式判断
+样本运行后，将根据当前进程的命令行参数执行不同程序逻辑：
+模式1：命令行参数为”--render 1440“
+模式2：命令行参数为”--render 2160“
+模式3：不携带参数，则直接退出程序
+相关代码截图如下：
+模式1-反安全工具
+若样本进入模式1执行逻辑，则样本将遍历进程并计算进程名hash，判断进程名hash是否匹配内置的0xDFDD71B0、0x48323A80、0x76BC4427、0x11134B36、0xF904DA01值：
+若匹配，则将直接调用ExitProcess函数退出程序；
+若不匹配，则执行后续逻辑；
+相关代码截图如下：
+模式1-打开”邀请函回执.docx“
+若样本进入模式1执行逻辑，则样本将调用ShellExecuteW或CreateProcessW函数打开”邀请函回执.docx“文档。
+相关截图如下：
+相关代码截图如下：
+模式1-写imebiz.log
+若样本进入模式1执行逻辑，则样本将在TEMP目录下写imebiz.log文件，imebiz.log文件内容为当前程序路径信息。
+相关截图如下：
+相关代码截图如下：
+模式1-进程注入
+若样本进入模式1执行逻辑，则样本将遍历系统进程，寻找符合特定条件（64位系统、非系统路径、未被调试）的进程注入shellcode。
+寻找符合特定条件进程的代码截图如下：
+注入shellcode代码截图如下：
+模式2-互斥对象
+若样本进入模式2执行逻辑，则样本将创建互斥对象，确保系统中只存在一个进程实例，互斥对象名为：WebViewInstance_03
+相关代码截图如下：
+模式2-解密shellcode2
+若样本进入模式2执行逻辑，样本将调用AES算法对内置的加密shellcode进行解密。
+AES算法代码截图如下：
+模式2-代码注入
+若样本进入模式2执行逻辑，则样本将加载d3d10warp
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

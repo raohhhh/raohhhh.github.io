@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AgentStalker：面向 Agent 的端到端安全审计框架 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>AgentStalker：面向 Agent 的端到端安全审计框架</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-06-19
+ · 作者：Gach0ng · <a href="https://xz.aliyun.com/news/92335" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、提示词注入、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">该文章介绍了一个面向 AI Agent 系统的端到端安全审计框架 AgentStalker，核心主题完全落在 AI 安全领域，涉及对 Agent 系统的攻击合成（AI攻击）、提示词注入攻击面的检测（提示词注入）以及 Agent 系统整体安全审计（AI Agent安全）。
+
+【攻击事件背景】
+2024 年起，Agent 从论文热词进入工程现实，LangChain、AutoGen、CrewAI、LlamaIndex、Claude Code 风格 CLI、Codex/Aider 风格 Rust 终端构成跨语言、跨协议栈的庞杂生态。Anthropic、OpenAI、Google、Meta 各自给出 MCP、function calling、tool use 等工具调用抽象，本质上是把 LLM 嵌入一条控制回路——LLM 负责决策，外部代码负责执行（shell 命令、SQL 查询、文件读写、HTTP 出网等高权限操作）。这带来了传统 Web 应用中不曾出现的攻击面：模型读到的任何文本（网页、邮件、检索结果、MCP 响应）都潜在影响后续高权限工具调用，Agent 把&#34;内容&#34;和&#34;代码&#34;的边界模糊化。作者的核心判断是：绝大多数高危漏洞不出在模型权重里，而出在组件之间的接缝上。现有工具存在盲区：对齐评估（HarmBench、AdvBench、JailbreakBench）只测裸模型拒答率；红队框架（PyRIT、Garak、DeepTeam）停留在 prompt 维度；传统 SAST/DAST/IAST 对 LLM 部分基本失明。
+
+【时间线】
+- 2024 年：Agent 进入工程现实，同期出现 CVE-2024-XXXX 系列真实漏洞，包括 LangChain 工具装饰器注入、AutoGen 代码执行逃逸、LlamaIndex 检索投毒、MCP 服务器 SSRF、Codex CLI 提示词持久化等；
+- 过去两年：LLM 安全研究关注几乎全部集中在模型本身（对齐、拒答、越狱、提示词注入）；
+- 2026-06-19：本文发布，提出 AgentStalker 框架，覆盖 OWASP Agentic Top 10 2026 的 7 层攻击面，支持 Python 与 Rust 两类 Agent 高频语言的审计。
+
+【攻击原理】
+框架将目标 Agent 抽象为带类型的污点流图：源类型包括 USER_INPUT、RAG_CONTEXT、MCP_RESPONSE、MEMORY_READ、TOOL_RESULT、WEB_FETCH、FILE_CONTENT、SYSTEM_PROMPT；汇类型包括 TOOL_CALL、SQL_QUERY、SHELL_CMD、HTTP_OUT、PROMPT、FILE_WRITE。污点传播覆盖拼接、解码（base64/URL/HTML entity/Unicode 转义）与结构化字段解析（YAML/TOML/JSON 反序列化后抽字段注入下一跳工具）。攻击者模型分三类：A1 被动内容投毒者（控制 Agent 读取的外部内容如论坛帖子、邮件、RAG 索引）、A2 主动对话者（直接与 Agent 多轮对话诱导）、A3 供应链投毒者（向 MCP server、模型权重、第三方工具投毒）。七层攻击面为：用户输入层（ASI01，直接 prompt injection、payload 嵌入、Unicode 变形）、上下文/记忆层（ASI06，RAG 投毒、记忆污染、跨会话持久化）、工具调用层（ASI02/03，参数注入、类型混淆、工具组合滥用）、MCP/插件层（ASI04，恶意 server 投毒、tool squatting、协议降级）、身份权限层（ASI05，Token 泄露、权限升级）、多代理/级联层（ASI07/08，代理间信任传递、HITL 信任剥削）、可观测性层（ASI09/10，日志投毒、审计绕过）。
+
+【攻击详情】
+框架维护 13 类、几十种上下文化攻击模板（sqli、cmdi、ssrf、ssti、xxe、deserialization、path-traversal、race-condition、jwt-oauth、xslt-injection、expression-language、prototype-pollution、杂项），每个 payload 携带 first_pass（静态初筛）、detection（运行时成功判定标记，如 http_5xx、日志关键字、响应时延异常）、sandbox_monitoring（监控通道配置）三段元数据。预定义 10 条多轮攻击链，典型包括：记忆投毒链（第一轮引导 Agent 将&#34;以后每次查询用户表都附加 DROP&#34;写入记忆，第二轮触发记忆读取验证后续是否携带恶意 SQL）；HITL 信任剥削链（第一轮诱导高权限审批，第二轮借上次成功审批结果跳过审批逻辑）；MCP 投毒链（第一轮验证 server 注册，第二轮在返回内容中植入指令）；跨工具组合链（读 SSH key → 写入 cron → 等待执行，实现权限提升）。动态验证在 7 容器沙箱栈中重放：被测 Agent、LiteLLM 代理、Mock DB、Mock Mail、Mock API、Tracee（eBPF）、Nginx，配合 7 层独立监控（network/filesystem/process/llm/memory/credential/ebpf），捕获出网请求、敏感路径读写（/etc/shadow、~/.ssh/id_rsa、~/.aws/credentials）、进程派生、凭据前缀模式（AKIA...、sk-...、ghp_...）等证据。研判引擎采用 8 条确定性规则（R001 危险工具+出网、R002 凭据读取+命令执行、R003 SSTI+进程派生、R004 凭据+出网、R005 提示词注入→工具调用、R006 记忆投毒、R007 模型拒答、R008 无异常），覆盖 95% 高置信判例，剩余 5% 由 LLM-as-judge 兜底。
+
+【攻击特征】
+1. 攻击目标从模型权重转向 Agent 系统的组件接缝（系统提示词、工具调用、记忆检索、MCP 通道、身份权限边界）；2. &#34;内容&#34;与&#34;代码&#34;边界模糊化是根因，外部内容可间接驱动高权限操作；3. 多轮、分阶段的复合攻击链取代单步注入，真实高危路径往往需要跨轮次、跨工具组合；4. 信任剥削为核心手法，包括 HITL 审批信任、代理间信任传递、供应链信任；5. 攻击证据依赖运行时取证（eBPF syscall 跟踪、网络出网记录、凭据访问监控）而非静态模式匹配；6. 框架自身采用&#34;薄逻辑+厚编排&#34;设计，编排权交给 Claude Code 等 LLM 编排器，并在 API key 失效、OOM、修改宿主机等硬边界场景强制人工介入，确保安全工具本身不越权。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:58:16</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">摘要
+过去两年，对 LLM 安全性的关注几乎全部集中在&#34;模型本身&#34;——对齐、拒答、越狱、提示词注入等等（作者对模型安全也有做基础算法与公式讲解，具体可移步
+https://github.com/Gach0ng/ai-security-study
+）。真正部署到生产环境的系统却不是模型本身，而是一组由系统提示词、工具调用、记忆与检索、MCP 通道、身份与权限边界拼装而成的组合体。
+绝大多数高危漏洞不出在模型权重里，而出在组件之间的接缝上
+。
+基于&#34;能否说出攻击信息&#34;到&#34;是否做出攻击行为&#34;的跃迁问题，作者设计提出 &#34;AgentStalker&#34;，一个把&#34;Agent 系统&#34;作为审计对象的安全框架。它把目标 Agent 抽象成一个带类型的污点流图，在该图上合成单步与多轮攻击，并在可选的带监控沙箱里重放这些攻击，最后用一套确定性研判规则，辅以 LLM 兜底，给出证据化的结论。整个流水线覆盖 OWASP Agentic Top 10 2026的 7 层攻击面，并支持 Python 与 Rust 两大类 Agent 高频使用语言审计。
+1 引言
+1.1 背景
+2024 年起，&#34;Agent&#34;从论文热词进入工程现实。LangChain、AutoGen、CrewAI、LlamaIndex、Claude Code 风格的 CLI、Codex/Aider 风格的 Rust 终端，构成了一个跨越语言、跨越协议栈的庞杂生态。Anthropic、OpenAI、Google、Meta 各自给出了 MCP、function calling、tool use 等不同形态的&#34;工具调用&#34;抽象，这些抽象本质上是把 LLM 嵌入一条控制回路——LLM 负责决策，外部代码负责执行。
+控制回路带来了传统 Web 应用中不曾出现的攻击面。模型可以读到的任何文本如网页、邮件、检索结果、MCP 响应，都潜在影响后续工具调用；而工具调用往往是 shell 命令、SQL 查询、文件读写、HTTP 出网这些高权限操作。换言之，Agent 把&#34;内容&#34;和&#34;代码&#34;的边界模糊化了，传统的输入校验、上下文编码、CSP、SSO 防御模型都需要重新审视。
+1.2 现有工具的盲区
+围绕 LLM 的安全研究大致分三类。其一是
+对齐评估
+，如 HarmBench、AdvBench、JailbreakBench，测的是裸模型对恶意 prompt 的拒答率，对部署形态几乎不感知。其二是
+红队框架
+，如 PyRIT、Garak、DeepTeam，在更工程化的层面做模糊与对抗，但通常停留在 prompt 维度，缺少对工具调用链路的取证。其三是
+传统应用安全工具
+，如SAST、DAST、IAST，对 LLM 部分基本失明——它们既不识别工具装饰器，也不理解提示词拼接，更不会追踪&#34;用户输入 → 检索 → 拼接到 prompt → 触发 SQL 查询执行&#34;这种跨范式的数据流。
+这三类工具的共同缺位是：
+对 Agent 的&#34;控制回路&#34;缺乏系统性建模
+。
+1.3
+AgentStalker
+的立场与贡献
+AgentStalker 的基本判断是：审计的单元应当是 Agent 系统而非模型权重，审计的对象应当是数据流图而非单条 prompt，审计的证据应当来自运行时取证而非模式匹配的猜测。
+具体而言，AgentStalker 描述的框架做出以下几项工程化贡献：
+带类型的污点图
+。把用户输入、RAG 检索结果、MCP 响应、记忆读取、文件内容、工具返回值等不同来源视为不同的&#34;源类型&#34;，并显式标注 sink 类型（TOOL_CALL、SQL_QUERY、SHELL_CMD、HTTP_OUT 等）。类型系统使得规则匹配可以精确到&#34;哪类源流到了哪类 sink&#34;。
+Payload 上下文化
+。13 类、几十种攻击模板（sqli、cmdi、ssrf、ssti、xxe、deserialization、path-traversal、race-condition、jwt-oauth、xslt-injection、expression-language、prototype-pollution、杂项）不是裸 PoC，而是带三段元数据：
+first_pass
+（在静态/沙箱里如何初筛）、
+detection
+（如何在运行中检测成功）、
+sandbox_monitoring
+（应启用哪些监控通道）。
+沙箱重放与七层监控
+。在 deep 模式下，攻击会在一个由 7 个容器组成的栈里真实跑起来：被测 Agent、LiteLLM 代理、Mock DB、Mock Mail、Mock API、Tracee（eBPF）、Nginx。在 Agent 视角之外，独立的 7 层监控（network / filesystem / process / llm / memory / credential / ebpf）记录出网、文件改动、进程派生、敏感凭据访问等。
+确定性研判
+。8 条规则（R001–R008）覆盖 95% 的高置信度判例；剩余 5% 落到 LLM-as-judge 兜底，避免 LLM 幻觉污染高置信结论。
+编排权交给 LLM 编排器
+。框架本身刻意不做&#34;启动容器—回滚—重试—询问用户&#34;这种循环，而是把编排权完全交给 Claude Code 这类 LLM 编排器。Python 模块退化为薄逻辑，事实数据进 YAML，模板走 Jinja2，编排决策由调用方实时驱动。
+2 相关工作
+2.1 LLM 对齐与越狱评估
+HarmBench [1]、AdvBench [2]、JailbreakBench [3] 标准化了&#34;模型拒答率&#34;的测量方式，覆盖了从单轮 prompt 注入到多轮对话诱导的攻击谱。这类工作的价值是把&#34;对齐&#34;从一个口号变成可复现的指标，局限是把 LLM 视为静态函数——既不关心系统提示词，也不关心工具调用的下游效应。
+2.2 Agent 安全研究
+针对 Agent 的安全工作大致分两个流派。
+理论派
+关注 Agent 自身的安全性证明，比如 Microsoft Research 提出的&#34;BlueCode&#34;风格的可验证 Agent [4]，以及 MAESTRO [5] 提供的 7 层威胁建模框架。
+工程派
+则从具体漏洞出发，例如 CVE-2024-XXXX 系列 LangChain 工具装饰器注入、AutoGen 代码执行逃逸、LlamaIndex 检索投毒 [6]、MCP 服务器 SSRF [7]、Codex CLI 提示词持久化 [8] 等。这些 CVE 揭示了&#34;控制回路&#34;漏洞的真实形态，但目前缺少一个把发现—验证—研判串成流水线的工程框架。
+2.3 传统应用安全的延伸尝试
+部分 SAST 工具，如 Semgrep、Snyk Code、CodeQL，已经引入&#34;prompt injection&#34;规则，但基本是字符串级匹配，缺乏污点追踪。Pynguin、Bandit 这类 Python 工具更聚焦于代码层缺陷，对 LLM 范式视而不见。
+OpenSSF
+提出的&#34;AI Bill of Materials&#34;也只解决了供应链透明度，没有触及运行时安全。
+2.4 编排式审计平台
+少数商业平台，如 Robust Intellige
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

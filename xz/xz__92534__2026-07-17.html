@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>重构SRDI（Shellcode 反射式 DLL 注入） - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>重构SRDI（Shellcode 反射式 DLL 注入）</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：重构SRDI</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-07-17
+ · 作者：一天 · <a href="https://xz.aliyun.com/news/92534" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：无文件攻击、防御规避        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+本文并非针对某次具体攻击事件的分析，而是一篇红队攻击工具开发的技术深度文章。文章围绕作者开源的 Convert2Shellcode 项目（一个 SRDI/Shellcode 反射式 DLL 注入工具）的 v1 到 v2 完整重构展开。SRDI 技术广泛用于 Cobalt Strike Beacon、Sliver 等主流 C2 框架的 Payload 免杀与投递，文章中明确提及 Rust Beacon、Iris Beacon 等 C2 组件的适配，属于典型的攻击载荷开发与免杀对抗领域。
+
+【时间线】
+1. v1 阶段：作者最初作为学习 SRDI 的产物开发了 Convert2Shellcode，设计较为稚嫩，未充分考虑扩展性（用户参数传递、x86 支持、PE 类型兼容等）；
+2. 触发点：作者在编写 Rust Beacon 时，将 Rust Beacon 的 EXE 转换为 Shellcode 后运行报错，暴露出兼容性与稳定性问题；
+3. v2 重构：时隔一年后启动重构，重点解决运行上下文管理、用户参数传递、Rust 程序 Static TLS Data 初始化、导出函数调用、旧 PE 数据清理、映射后 PE 特征抹除、x86 支持以及与 Iris Beacon 睡眠混淆的冲突问题。
+
+【攻击原理】
+SRDI 的核心原理是将 PE 文件（EXE/DLL）转换为位置无关的 Shellcode，实现全程内存加载执行，无需落地文件：
+1. 生成阶段：Convert2Shellcode 将 RDI2 Header + raw PE + user data 拼接为最终 Shellcode；
+2. 加载阶段：Shellcode 内嵌的 Loader 通过 RCX/ECX 寄存器获取 Header 指针，解析 raw PE 位置与元数据；
+3. 内存映射：通过 VirtualAlloc 申请内存，将 PE 节复制到新映射基址，处理重定位表（Delta 修正）、修复导入表（LoadLibraryA/GetProcAddress）、调整节权限（VirtualProtect）；
+4. 执行阶段：执行 TLS Callback、调用入口点（EXE 走 OEP，DLL 走 DllMain）或通过 ROR13 hash 解析并调用指定导出函数。
+整个过程不产生磁盘文件，属于典型的无文件内存攻击技术。
+
+【攻击详情】
+1. RDI2 Header 协议设计：定义 0x20 字节的二进制头部（Magic &#34;RDI2&#34;、Version、Flags、PeOffset/PeSize、UserOffset/UserSize、ExportHash），实现 Shellcode 生成器与 Loader 的解耦，支持 front/post 两种静态布局；
+2. CTX 运行时上下文：以 rbp 为锚点在栈上开辟约 0x400 字节的上下文区，保存 Header 指针、源/目标 PE 基址、重定位 Delta、用户参数、已解析 API 地址（VirtualAlloc、VirtualProtect、LoadLibraryA、GetProcAddress、RtlAddFunctionTable、NtFlushInstructionCache、RtlGetVersion、LdrpHandleTlsData 等）、TLS 特征码缓冲区及 fake LDR_DATA_TABLE_ENTRY 等；
+3. 用户参数传递：支持 --user-data（文件读取）与 --user-data-hex（十六进制命令行输入）两种方式，参数以原始字节数组附加在 raw PE 之后，由被加载 DLL 的导出函数自行消费（可承载字符串、JSON、TLV、加密配置块等）；
+4. 指定导出函数调用：通过 --export-name/--export-hash 指定目标函数，Loader 在映射后的导出表中按 ROR13 hash 查找，以 (image_base, user_data, user_size) 三参数约定调用，避免破坏 DllMain 语义；
+5. PE 数据生命周期管理：MapImage 完成后通过 ClearSourcePe 将 Shellcode 内携带的原始 raw PE 数据清零，避免内存中长期残留两份 PE 数据；
+6. 映射后 PE 特征抹除：清除 mapped image header，并在抹除前保存 OEP/DllMain 入口地址；
+7. 睡眠混淆兼容：解决与 Iris Beacon 睡眠混淆（Sleep Obfuscation）的冲突，保证内存加密休眠机制与反射加载共存。
+
+【攻击特征】
+1. 无文件执行特征：Payload 以 Shellcode 形式投递，全程内存反射加载，不落地磁盘，规避基于文件的静态查杀；
+2. 内存痕迹消除特征：加载完成后清零 raw PE 数据、抹除映射后 PE 头部特征，对抗内存扫描（如 PE header 特征扫描、YARA 内存规则）；
+3. 睡眠混淆对抗特征：与 Iris Beacon 睡眠混淆协同，在休眠期对内存加密，规避内存取证与扫描；
+4. API 隐蔽解析特征：导出函数与 API 均通过 ROR13 hash 解析，Payload 内不出现明文字符串，规避字符串特征检测；
+5. 轻量化特征：测试 DLL 不依赖复杂 CRT，参数切分等逻辑手工实现，减小 Payload 体积与攻击面；
+6. 跨架构与跨语言兼容：支持 x86/x64 双架构、EXE/DLL 多类型 PE，并解决 Rust 程序 Static TLS Data 初始化问题，体现对现代 C2 框架（Rust Beacon）的适配能力。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:31:39</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>重构SRDI</p>
+    <div class="analysis" style="white-space:pre-wrap;">项目地址：
+https://github.com/onedays12/Convert2Shellcode
+时隔一年，我终于有动力开始重构
+Convert2Shellcode
+项目了。重构的原因主要有以下几点：
+在编写Rust Beacon时，我突发奇想，将Rust Beacon的EXE转换为Shellcode后运行，结果居然报错了。这让我意识到当前项目在兼容性和稳定性方面仍有不少问题。
+我想放弃在C Beacon内部导出
+ReflectiveLoader
+的设计，改为将
+ReflectiveLoader
+外置于Beacon DLL。这样一来，就可以在
+ReflectiveLoader
+中实现更多有趣且灵活的功能。
+这个项目最初只是我学习SRDI的产物，早期编写时设计还比较稚嫩，并没有充分考虑未来的扩展性。例如，如何传递用户参数、如何支持x86，以及如何兼容更多类型的PE文件等问题，当时都还没有完善处理。
+这篇文章将围绕
+Convert2Shellcode
+项目的完整重构方案展开，重点记录这次重构过程中遇到的问题、设计取舍以及对应的解决思路。主要内容包括：
+运行上下文的构造与管理
+用户参数传递机制的设计
+Rust 程序无法直接转换为 Shellcode 的问题分析：TLS Data
+DLL 指定导出函数的调用支持
+旧 PE 数据的清理方案
+映射后 PE 特征的抹除思路
+x86 EXE 转 Shellcode 的支持
+Convert2Shellcode
+与 Iris Beacon睡眠混淆冲突的解决思路
+一 、运行上下文的构造与管理
+1.1 RDI2 Header
+在SRDI Loader中，我定义
+RDI2 Header
+的二进制布局。RDI2 Header的价值在于把shellcode生成阶段和SRDI loader运行阶段解耦。生成器只负责拼接并填写header，loader只需要拿到header指针，就可以解析raw PE、user data和export调用信息。
+HDR_*
+定义的是
+RDI2_HEADER
+的字段偏移。这个header由
+Convert2Shellcode.c
+在生成shellcode时写入，loader入口处通过
+RCX/ECX
+拿到header指针后，再根据这些偏移解析raw PE、user data、flags和 export hash。
+大概等价于C结构体：
+typedef struct _RDI2_HEADER {
+    uint32_t Magic;       // 0x00: &#34;RDI2&#34;
+    uint16_t Version;     // 0x04
+    uint16_t Flags;       // 0x06
+    uint32_t PeOffset;    // 0x08
+    uint32_t PeSize;      // 0x0C
+    uint32_t UserOffset;  // 0x10
+    uint32_t UserSize;    // 0x14
+    uint32_t ExportHash;  // 0x18
+    uint32_t Reserved;    // 0x1C
+} RDI2_HEADER;            // 0x20 bytes
+各字段含义如下：
+Magic
+：用于识别RDI2 payload。当前常量
+0x32494452
+按小端序存储后对应ASCII字符串
+&#34;RDI2&#34;
+。若要替换Magic，生成器与四个SRDI Loader必须同步修改。
+Version
+：Header协议版本。目前生成器写入版本
+2
+，用于未来扩展和兼容性判断。
+Flags
+：功能开关位。当前仅定义 bit 0：
+RDI_FLAG_EXPORT (0x0001)
+。当该位被设置且
+ExportHash
+非零时，请求执行指定DLL导出函数。
+PeOffset
+：raw PE相对于RDI2 Header起始地址的偏移。当前生成器固定写入
+0x20
+，但使用偏移而非绝对地址，使front/post两种静态布局共享同一套loader逻辑。
+PeSize
+：raw PE文件大小。loader将其作为源PE长度元数据，并在
+ClearSourcePe
+阶段清理原始PE数据。
+UserOffset
+：用户数据相对于Header起始地址的偏移；没有用户数据时为
+0
+。
+UserSize
+：用户数据长度。导出模式下，loader将用户数据地址和长度传递给目标导出函数。
+ExportHash
+：目标具名导出函数的ROR13 hash。Header中不保存导出函数名，loader在映射后的目标 PE 导出表中按该 hash 查找。
+Reserved
+：保留字段。当前生成器写入
+0
+，供后续Header扩展使用。
+1.2 CTX上下文
+除了Header之外，SRDI Loader还需要在栈上定义CTX区域作为loader的临时状态中心。
+v1版本时我以
+[rbp+offset]
+临时槽位保存状态的早期手工映射loader。这三个值贯穿整个loader的整个加载流程：映射PE、重定位、修复导入表、调整节权限、执行TLS Callback、调用入口点，全都围绕这三个栈槽展开。 这种设计在功能较少时还能够接受，但随着后续要支持用户参数传递、指定导出函数调用、raw PE清理、mapped PE特征抹除、Rust程序所需的Static TLS Data初始化、以及x86架构时，原有结构就会变得难以扩展。
+[rbp+8] = 旧 DOS 头地址，也就是原始 PE 基址  
+[rbp+16] = 新 DOS 头地址，也就是 VirtualAlloc 后的新映射基址  
+[rbp+24] = 新 NT 头地址
+v2的上下文以
+rbp
+作为稳定锚点，在栈上开出
+CTX_SIZE
+大小的上下文区，用来保存解析后的header信息、源 PE 地址、映射后的image 地址、NT Header、重定位delta、用户参数、已解析的API地址以及TLS处理过程中需要的临时状态。它解决的是
+loader 执行过程中如何管理状态
+的问题。
+对应的C结构体大致是这样的
+#include &lt;stdint.h&gt;
+#include &lt;stddef.h&gt;
+
+#pragma pack(push, 1)
+
+typedef struct _RDI_RUNTIME_CONTEXT_X64_FRONT {
+    uint8_t  Reserved000[0x08];
+
+    uint64_t Header;                     // 0x008, RDI2_HEADER 指针
+    uint64_t SrcBase;                    // 0x010, shellcode 内 raw PE 地址
+    uint64_t DstBase;                    // 0x018, 映射后 PE 基址
+    uint64_t SrcNt;                      // 0x020, raw
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

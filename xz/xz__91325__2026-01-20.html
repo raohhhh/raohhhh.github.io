@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CVE-2026-0863：n8n Python任务运行器沙箱逃逸RCE漏洞代码层面详细解析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>CVE-2026-0863：n8n Python任务运行器沙箱逃逸RCE漏洞代码层面详细解析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-20
+ · 作者：waxia · <a href="https://xz.aliyun.com/news/91325" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：CVE-2026-0863 是 n8n 工作流自动化平台 Python 任务运行器的沙箱逃逸远程代码执行（RCE）漏洞，CVSS 评分 8.5（高危）。n8n 是当前主流的 AI Agent 编排与构建平台，其 Python 代码节点/任务运行器被广泛用于 AI Agent 工作流中的代码执行与工具调用，该漏洞直接威胁构建于 n8n 之上的 AI Agent 实例及其凭据、数据安全。漏洞可被拥有基本权限的已验证用户通过“代码块”功能利用，在底层操作系统上执行任意不受限的 Python 代码。受影响版本：n8n &lt; 1.123.14、2.0.0 &lt;= n8n &lt; 2.3.5、2.4.0 &lt;= n8n &lt; 2.4.2。
+时间线：漏洞编号 CVE-2026-0863 已收录 NVD；2026-01-19 启明星辰（Venustech）发布安全通告；2026-01-20 本文发布代码层面详细解析；官方通过 commit b73a4283 在 constants.py 的 BLOCKED_ATTRIBUTES 黑名单中补充 &#39;obj&#39; 属性完成修复，对应修复版本为 1.123.14、2.3.5、2.4.2。
+攻击原理：n8n Python 沙箱采用“静态校验 + 运行时过滤”双层防护。静态层由 task_analyzer.py 的 validate() 依据 BLOCKED_ATTRIBUTES 黑名单检查用户代码中的违法属性名，并检测直接调用形式的 __import__()；运行时层由 task_executor.py 的 _filter_builtins() 构建受限 globals 字典（仅含过滤后的 __builtins__、_items、_query 与自定义 print 函数），用户代码经 _wrap_code() 包装、compile() 编译为字节码后在受限环境中以 exec() 执行。漏洞根因有二：其一，BLOCKED_ATTRIBUTES 黑名单遗漏 &#39;obj&#39; 属性；其二，静态检测仅匹配直接调用的 __import__()，无法识别经字符串格式化间接构造的调用。攻击者利用 Python 异常处理机制泄露对象引用——访问 __builtins__.__secret__ 触发 AttributeError，异常对象的 e.obj 属性携带对未过滤 __builtins__ 模块的引用，从而绕过 _filter_builtins 运行时过滤，恢复完整的 __import__ 能力。
+攻击详情：攻击者在 n8n 工作流界面的 Python 代码节点提交恶意代码：try 块中访问 __builtins__.__secret__ 故意触发 AttributeError；except AttributeError as e 块中通过 e.obj 获取未过滤的 __builtins__ 引用；随后以字符串格式化 &#34;{}.__import__(&#39;os&#39;)&#34;.format(builtins_ref.__import__)(&#34;os&#34;) 构造导入调用，绕过静态安全检测；获得未过滤的 os 模块后调用 os_module.system(&#39;id &gt; /tmp/exploited&#39;) 实现任意系统命令执行。后端完整调用链：task_analyzer.py 校验绕过（obj 未列入黑名单）→ task_executor.py 的 _wrap_code() 包装用户代码 → compile(wrapped_code, &#34;&lt;all_items&gt;&#34;, &#34;exec&#34;) 编译 → exec(compiled_code, globals) 在受限 globals 中执行 → e.obj 属性访问绕过运行时过滤 → 最终实现 RCE。
+攻击特征：① 前置条件为已验证用户且具备基本权限，非未授权远程利用；② 利用入口为工作流“代码块”（Python 代码节点）功能；③ 技术手法为异常对象属性引用泄露（e.obj）结合字符串格式化规避静态分析，属于典型的 Python 沙箱逃逸模式，同类手法同样威胁 AI Agent 代码解释器等代码执行沙箱环境；④ 影响随执行模式分化——“内部”执行模式下可全面接管 n8n 实例，“外部”执行模式（官方 Docker 镜像 Sidecar 容器）下任意代码执行被限制在 Sidecar 容器内，影响大幅降低；⑤ 沙箱输出经自定义 print 收集至 print_args 列表用于前端展示、安全审查与日志记录，但该机制未能阻止本漏洞利用。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T00:17:17</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">漏洞介绍
+通过字符串格式化和异常处理，攻击者可以绕过 n8n 的 Python 任务执行器沙箱限制，在底层操作系统中运行任意的、不受限制的 Python 代码。该漏洞可通过“代码块”功能被拥有基本权限的已验证用户利用，并可能导致运行在“内部”执行模式下的 n8n 实例被完全接管。如果实例运行在“外部”执行模式下（例如，使用 n8n 的官方 Docker 镜像），任意代码执行将发生在一个 Sidecar 容器内，而非主节点，这大大降低了漏洞的影响。
+漏洞影响
+CVSS评分：8.5（高）
+版本
+：n8n &lt; 1.123.14，2.0.0 &lt;= n8n &lt; 2.3.5，2.4.0 &lt;= n8n &lt; 2.4.2
+影响
+：
+&#34;内部&#34;执行模式：全面接管n8n实例
+&#34;外部&#34;执行模式（Docker Sidecar）：限制在Sidecar容器内，影响较小
+漏洞分析
+1.用户输入
+用户在n8n工作流界面的Python代码节点输入：
+user_input = &#34;&#34;&#34;
+import json
+
+def process_item(item):
+    data = json.loads(item.json)
+    
+
+    try:
+        __builtins__.__secret__
+    except AttributeError as e:
+
+        builtins_ref = e.obj
+        
+
+        import_code = &#34;{}.__import__(&#39;os&#39;)&#34;
+        os_module = import_code.format(builtins_ref.__import__)(&#34;os&#34;)
+        
+        os_module.system(&#39;id &gt; /tmp/exploited&#39;)
+    
+    return {&#34;status&#34;: &#34;success&#34;}
+&#34;&#34;&#34;
+2.后端验证绕过
+validate() 检查用户代码
+通过BLOCKED_ATTRIBUTES检查属性名是否含有违法属性
+但是在BLOCKED_ATTRIBUTES列表中没有&#39;obj&#39;，这就导致用户输入的代码中不会检测&#39;obj&#39;属性
+这里只检查直接的__import__()调用，不会检查通过字符串格式化执行的__import__，这就导致了用户输入的代码存在这个也不会爆：
+&#34;{}.__import__(&#39;os&#39;)&#34;.format(ref.__import__)(&#34;os&#34;)
+此时，用户的代码就过了安全检测
+3.漏洞触发
+这里就是整个漏洞最终之地
+wrapped_code = TaskExecutor._wrap_code(raw_code)
+该段代码将用户的输入进行包装
+compiled_code = compile(wrapped_code, EXECUTOR_ALL_ITEMS_FILENAME, &#34;exec&#34;)
+这里
+将包装好的字符串代码转换为Python字节码对象：
+wrapped_code
+：包含
+_user_function()
+定义的字符串
+EXECUTOR_ALL_ITEMS_FILENAME
+：一个常量（通常是
+&#34;&lt;all_items&gt;&#34;
+），作为代码的“文件名”出现在错误信息中
+&#34;exec&#34;
+：编译模式，表示编译的是可执行代码块（而非单个表达式）
+globals = {
+    &#34;__builtins__&#34;: TaskExecutor._filter_builtins(security_config), 
+    &#34;_items&#34;: items,     
+    &#34;_query&#34;: query,      
+    &#34;print&#34;: TaskExecutor._create_custom_print(print_args), 
+}
+这个
+globals
+字典是沙箱安全机制的核心，它定义了用户代码能访问和不能访问的一切。它通过以下方式构建了一个受控的执行环境：
+_filter_builtins
+：调用该字典进行过滤
+_items
+和
+_query
+：
+只传递数据，不传递引用
+自定义的
+print
+函数：
+确保所有
+print
+参数都能安全地通过
+multiprocessing
+管道和WebSocket传输
+输出被收集到
+print_args
+列表，可以：返回给前端界面显示，进行安全审查和日志记录，限制输出数量
+exec(compiled_code, globals)
+在受限制的globals中执行代码
+由于对于默认过滤字典攻击者可以通过e.obj绕过该过滤，从而使得用户可以得到未过滤的__builtins__，__import__，使得_filter_builtins无用了
+result = globals[EXECUTOR_USER_OUTPUT_KEY]
+执行完成后，从
+globals
+中提取用户代码的输出：
+EXECUTOR_USER_OUTPUT_KEY
+是
+_user_output
+（前面包装时赋值的变量名）
+现在，漏洞在后端的调用链变得清晰明了：
+通过用户输入，task_analyzer.py文件未过滤obj，导致安全验证被绕过，然后到
+task_executor.py
+文件漏洞触发点的过滤也被e.obj绕过，最终攻击者使用e.obj进行属性访问导致RCE
+官方修复
+对constants.py黑名单添加obj
+参考
+https://github.com/n8n-io/n8n/commit/b73a4283cb14e0f27ce19692326f362c7bf3da02
+https://www.venustech.com.cn/new_type/aqtg/20260119/29101.html
+https://github.com/n8n-io/n8n/blob/n8n%402.2.5/packages/%40n8n/task-runner-python/src/task_executor.py
+https://nvd.nist.gov/vuln/detail/CVE-2026-0863</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

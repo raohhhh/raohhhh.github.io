@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ASM 劫持：绕过、篡改与无痕驻留 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>ASM 劫持：绕过、篡改与无痕驻留</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-05-09
+ · 作者：野指针 · <a href="https://xz.aliyun.com/news/92108" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">WEB安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：无文件攻击、防御规避、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+本文并非真实攻击事件报道，而是一篇主机安全方向的攻击技术实验/复现文章，系统演示如何利用 Java 平台原生机制（Instrumentation API + Attach API）配合 ASM 字节码操纵库，对运行中的 JVM 进程实施运行时方法体篡改，实现认证绕过、业务逻辑篡改与无痕驻留。原文标签“WEB安全”存在偏差：虽然靶标是一个 Spring Boot Web 应用（/login、/transfer 接口），但攻击并未利用任何 Web 层漏洞（如注入、越权），而是发生在主机/JVM 运行时层面，属于典型的后渗透阶段主机攻击技术。另需澄清：文中“Agent”指 Java Instrumentation Agent（字节码插桩代理），与 AI Agent 无关，不涉及 AI 安全范畴。
+
+【时间线】
+文章为技术演示，无真实事件时间线（发布于 2026-05-09）。实验流程为：编译目标应用并启动 → 记录目标 JVM PID → 建立正常行为基线（正确密码/错误密码/后门密码 __rt_diag__ 注入前均按预期返回 LOGIN_FAILED）→ 使用 javap 反编译分析 authenticate 方法字节码（方法描述符、局部变量表 slot 布局、操作数栈深度）→ 构建恶意 Agent JAR → 通过 Attach API 注入 → 验证后门生效。
+
+【攻击原理】
+1. Java Instrumentation 机制：JDK 5 起提供 java.lang.instrument 包，允许 Agent 对已加载类执行 redefineClasses()（重定义）或 retransformClasses()（重转换，可回滚）。两者均不能改变类结构签名（不能增删方法/字段、改变继承关系），但方法体内部字节码可被完全替换——而认证逻辑、业务判断恰恰位于方法体内，因此该限制对攻击者不构成障碍。
+2. Attach API 底层机制：基于 Unix 域套接字的进程间通信。调用 VirtualMachine.attach(pid) 时依次执行：向目标 JVM 发送 SIGQUIT 信号 → JVM 的 Signal Dispatcher 线程检查 /tmp/.attach_pid&lt;pid&gt; 文件是否存在 → 存在则启动 Attach Listener 线程并创建 /tmp/.java_pid&lt;pid&gt; 套接字 → attacher 通过该套接字发送 load 命令加载 Agent JAR → 目标 JVM 调用 agentmain 方法完成注入。
+3. ASM 字节码改写：通过“方法名 + descriptor”精确定位目标方法（如 authenticate 对应 (Ljava/lang/String;Ljava/lang/String;)Z），在方法体中注入后门判断逻辑。需精确处理局部变量表 slot 布局（slot 0=this、1=username、2=password、3 被 digest 与异常对象复用，分界点为偏移 62 的 catch 入口），否则会破坏原字节码语义。
+
+【攻击详情】
+- 靶标环境：Kali Linux 2026.1 + JDK 21 + Maven 3.9.12，目标为 Spring Boot 3.4.1 应用，核心组件包括 AuthService（SHA-256 口令哈希校验，admin 哈希硬编码）、TransferService（单笔限额 100 万的转账逻辑）、AuthController（REST 接口）。
+- 篡改目标：AuthService.authenticate() 方法，注入后门口令 __rt_diag__，使攻击者无需真实口令即可通过认证；TransferService 的限额逻辑同为可篡改目标。
+- 恶意 Agent 工程：MANIFEST 中声明 Agent-Class（Attach 注入路径，定位 agentmain）、Premain-Class（-javaagent 启动路径，定位 premain，用于持久化）、Can-Retransform-Classes/Can-Redefine-Classes（必须为 true，否则 addTransformer 抛 UnsupportedOperationException）；使用 maven-shade-plugin 将 org.objectweb.asm 重定位至 com.agent.shaded.asm，规避依赖冲突并降低静态特征。
+- 双入口设计：agentmain 支持对运行中进程的热注入，premain 支持随 JVM 启动加载，构成“注入 + 驻留”完整攻击链。
+
+【攻击特征】
+1. 无文件/内存驻留特征：字节码篡改仅存在于 JVM 内存中，磁盘上的原始 class 文件与 JAR 包保持不变，基于文件完整性校验（哈希比对、静态杀毒扫描）的检测手段完全失效；注入完成后 Agent JAR 可删除，篡改逻辑仍驻留内存，即标题所称“无痕驻留”。
+2. 防御规避特征：不改变类结构签名、仅替换方法体，且与合法 APM/诊断工具（SkyWalking、Arthas、JProfiler 等）使用完全相同的机制与代码路径，行为特征高度混淆；全程利用 JVM 原生合法机制，无内存破坏型漏洞利用，无恶意 shellcode 特征。
+3. 持久化特征：通过 Premain-Class + -javaagent 启动参数实现跨重启驻留，属于启动项类持久化手段的 JVM 变体。
+4. 前置条件：攻击者需已具备主机层面的代码执行权限（可向目标进程发信号、写 /tmp 目录、执行 attach 工具），属于典型后渗透/已立足内网阶段技术，常作为 APT 攻击链中的权限维持与认证绕过环节。
+5. 检测要点（主机侧）：监控 /tmp 下 .attach_pid*、.java_pid* 文件的异常创建、JVM 进程的异常 attach 事件、启动参数中出现非白名单的 -javaagent、运行时内存中类字节码与磁盘版本不一致（需内存 dump 比对）等信号。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T21:52:10</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">一、攻击链全景
+1.1 完整攻击链路
+1.2 Agent注入时序图
+1.3 字节码改写前后对比
+二、技术原理
+2.1 Java Instrumentation机制内部工作流
+JVM自JDK 5起提供
+java.lang.instrument
+包，允许通过Agent对已加载的类进行重定义（redefine）或重转换（retransform）。需要区分两个关键操作：
+操作
+方法
+约束
+适用场景
+Redefine
+redefineClasses()
+不能增删方法/字段，不能改变继承关系
+方法体内部逻辑修改
+Retransform
+retransformClasses()
+同上约束，但可回滚到原始版本
+可逆的运行时修改
+两者的核心限制相同：不能改变类的结构签名（schema）。这意味着不能添加新方法、新字段或改变方法签名。但方法体内部的字节码可以完全替换——这对于攻击者来说已经足够，因为认证逻辑、业务判断都发生在方法体内部。
+​
+2.2 Attach API底层机制
+Attach API的通信机制基于Unix域套接字。当调用
+VirtualMachine.attach(pid)
+时，底层执行以下步骤：
+向目标JVM进程发送
+SIGQUIT
+信号（在Linux上）；
+目标JVM的Signal Dispatcher线程接收信号后，检查
+/tmp/.attach_pid&lt;pid&gt;
+文件是否存在；
+若文件存在（由attacher创建），JVM启动Attach Listener线程；
+Attach Listener创建Unix域套接字
+/tmp/.java_pid&lt;pid&gt;
+；
+attacher通过该套接字发送命令（如
+load instrument agent.jar
+）；
+目标JVM加载Agent JAR，调用其
+agentmain
+方法。
+三、实验环境搭建
+3.1 系统环境
+Kali linux 2026.1
+jdk-21
+Apache Maven 3.9.12
+3.2
+目标应用完整代码
+3.2.1 项目结构
+3.2.2 pom.xml
+&lt;?xml version=&#34;1.0&#34; encoding=&#34;UTF-8&#34;?&gt;
+&lt;project xmlns=&#34;http://maven.apache.org/POM/4.0.0&#34;
+         xmlns:xsi=&#34;http://www.w3.org/2001/XMLSchema-instance&#34;
+         xsi:schemaLocation=&#34;http://maven.apache.org/POM/4.0.0
+         http://maven.apache.org/xsd/maven-4.0.0.xsd&#34;&gt;
+    &lt;modelVersion&gt;4.0.0&lt;/modelVersion&gt;
+
+    &lt;groupId&gt;com.victim&lt;/groupId&gt;
+    &lt;artifactId&gt;target-app&lt;/artifactId&gt;
+    &lt;version&gt;1.0.0&lt;/version&gt;
+    &lt;packaging&gt;jar&lt;/packaging&gt;
+
+    &lt;parent&gt;
+        &lt;groupId&gt;org.springframework.boot&lt;/groupId&gt;
+        &lt;artifactId&gt;spring-boot-starter-parent&lt;/artifactId&gt;
+        &lt;version&gt;3.4.1&lt;/version&gt;
+        &lt;relativePath/&gt;
+    &lt;/parent&gt;
+
+    &lt;properties&gt;
+        &lt;java.version&gt;21&lt;/java.version&gt;
+        &lt;maven.compiler.source&gt;21&lt;/maven.compiler.source&gt;
+        &lt;maven.compiler.target&gt;21&lt;/maven.compiler.target&gt;
+    &lt;/properties&gt;
+
+    &lt;dependencies&gt;
+        &lt;dependency&gt;
+            &lt;groupId&gt;org.springframework.boot&lt;/groupId&gt;
+            &lt;artifactId&gt;spring-boot-starter-web&lt;/artifactId&gt;
+        &lt;/dependency&gt;
+    &lt;/dependencies&gt;
+
+    &lt;build&gt;
+        &lt;plugins&gt;
+            &lt;plugin&gt;
+                &lt;groupId&gt;org.springframework.boot&lt;/groupId&gt;
+                &lt;artifactId&gt;spring-boot-maven-plugin&lt;/artifactId&gt;
+            &lt;/plugin&gt;
+            &lt;plugin&gt;
+                &lt;groupId&gt;org.apache.maven.plugins&lt;/groupId&gt;
+                &lt;artifactId&gt;maven-compiler-plugin&lt;/artifactId&gt;
+                &lt;version&gt;3.14.0&lt;/version&gt;
+                &lt;configuration&gt;
+                    &lt;source&gt;24&lt;/source&gt;
+                    &lt;target&gt;24&lt;/target&gt;
+                &lt;/configuration&gt;
+            &lt;/plugin&gt;
+        &lt;/plugins&gt;
+    &lt;/build&gt;
+&lt;/project&gt;
+3.2.3 Application.java（启动类）
+package com.victim;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+@SpringBootApplication
+public class Application {
+    public static void main(String[] args) {
+        SpringApplication.run(Application.class, args);
+    }
+}
+3.2.4 AuthService.java
+package com.victim.service;
+
+import org.springframework.stereotype.Service;
+import java.security.MessageDigest;
+import java.nio.charset.Stan
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

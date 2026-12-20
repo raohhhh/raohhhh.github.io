@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>基于模块践踏的反思产生的全新SHELLCODE检测绕过 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>基于模块践踏的反思产生的全新SHELLCODE检测绕过</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：[原创]基于模块践踏的反思产生的全新SHELLCODE检测绕过</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-11-05
+ · 作者：ShaShen4404 · <a href="https://xz.aliyun.com/news/93087" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：无文件攻击、防御规避、恶意进程检测        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+本文并非针对特定真实攻击事件的复盘，而是一篇红队/免杀方向的原创技术研究。背景是当代 EDR/EPP/NGAV 普遍依赖调用栈回溯、内存特征扫描、VAD（虚拟地址描述符）变化监控等手段查杀 SHELLCODE：直接 VirtualAlloc 分配 RWX 内存（UNBACKED MEMORY）并执行的裸加载器在 NGAV 眼中&#39;如同裸奔&#39;。文章系统回顾了 MODULE STOMPING（模块践踏）这一经典防御规避技术的原理与当前检测面，并基于&#39;反思&#39;提出全新改进方案 Self-constructed Stomping（自构建践踏），属于典型的主机侧攻防对抗研究。
+
+【时间线（技术演进脉络）】
+- 2020 年前后：以文中引用的 Sleep Duck Eye &#39;SimpleCheckIn2020&#39; 为代表的检测逻辑成熟——遍历进程内存、跳过 MEM_IMAGE 类型区域、检查 AllocationProtect 是否为 PAGE_EXECUTE 系列，非镜像可执行内存即判定为 SHELLCODE 或 JIT 代码；
+- 其后：MODULE STOMPING 兴起，通过践踏合法系统 DLL 的 .text 段使 payload 落于 MEM_IMAGE 区域，规避 UNBACKED MEMORY 检测；
+- 当前：各大厂商已针对模块践踏新增检测点——系统 DLL 内存与磁盘内容不一致、对系统 DLL 的 VirtualProtect 行为；
+- 2026-11（本文发布）：提出 Self-constructed Stomping，以自构造 PE + SEC_IMAGE 节映射彻底消除 VirtualProtect 触发点。
+
+【攻击原理】
+1. 检测侧原理：EDR 通过 VirtualQueryEx 遍历目标进程内存块，mbi.Type 为 MEM_IMAGE 则视为合法镜像跳过；否则检查 AllocationProtect 是否含 PAGE_EXECUTE/PAGE_EXECUTE_READ/PAGE_EXECUTE_READWRITE/PAGE_EXECUTE_WRITECOPY，命中即判定 UNBACKED MEMORY 可疑（还会读取内存首两字节判断是否为 MZ 开头的 PE 模块）；调用栈回溯发现栈帧位于 UNBACKED MEMORY 亦可判定为 SHELLCODE。
+2. MODULE STOMPING 原理：不走 LoadLibrary（规避 API 监控与模块列表记录）手动映射 C:\Windows\System32\combase.dll（手动完成节区拷贝、基址重定位、导入表解析、按节属性设置内存保护）；校验 .text 段自入口点起剩余空间能否容纳 payload；VirtualProtect 将入口点改为 RW → memcpy 覆写 shellcode → 恢复原属性；最后通过 ConvertThreadToFiber/CreateFiber/SwitchToFiber 切换执行流，规避 CreateThread/NtCreateThreadEx 线程创建回调检测。
+3. Self-constructed Stomping 原理：构造最小 x64 PE（.text 原始数据全零、节表直接声明 EXECUTE|READ|WRITE、AddressOfEntryPoint 指向 .text RVA）→ 写入 %TEMP% 临时文件 → 以 GENERIC_READ|GENERIC_EXECUTE 重开 → NtCreateSection(SEC_IMAGE) 创建节对象并关闭文件句柄 → NtMapViewOfSection 映射后立即 DeleteFileW 删除临时文件 → memcpy 将 shellcode 写入 base+.text RVA → 直接 call 入口执行（SEH 兜底）→ NtUnmapViewOfSection + NtClose 清理。
+
+【攻击详情】
+- 模块践踏的两大检测面：(1) 系统 DLL 的内存与磁盘内容对不上；(2) 对系统 DLL 的 VirtualProtect 操作——两次属性变更、同一地址、最终变回 EXECUTE，结合特征扫描即可区分 HOOK 或加载器。
+- Self-constructed Stomping 的绕过逻辑：(1) 当前多数 NGAV 规则链为&#39;VirtualProtect 两次→匹配是否系统 DLL→CRC/内存校验&#39;，且仅校验系统 DLL（全量 DLL 校验开销过大，除支持自定义规则的 SentinelOne 外）；(2) 自构造 PE 的节属性在映射时即生效，全程无需 VirtualProtect，消除了主要触发点（作者亦承认会新增其他触发点，属&#39;新窗口期&#39;技术）。
+- 文中代码为验证级 PoC，作者声明当前确实可绕过主流检测，但绕过更多监测点需自行补充。
+
+【攻击特征（检测侧可参考的行为特征）】
+- 进程内出现 SEC_IMAGE 类型映射，但底层文件已被删除（文件句柄关闭、磁盘文件消失）；
+- %TEMP% 目录出现短生命周期的最小化 PE 文件（.text 全零、节内容异常小、入口点即 .text RVA）；
+- NtCreateSection(SEC_IMAGE) + NtMapViewOfSection + DeleteFileW 的调用序列；
+- Fiber API（ConvertThreadToFiber/CreateFiber/SwitchToFiber）承载执行流，无新线程创建；
+- 内存区域为 MEM_IMAGE 但无对应 LoadLibrary 记录/模块列表项；
+- 自构造 PE 的 .text 段内容与磁盘原文件不一致（覆写 shellcode 后）；
+- 全程无 VirtualProtect 调用但可执行内存内容发生变化；
+- MITRE ATT&amp;CK 视角：属 T1055（进程注入族）、T1620（反射式代码加载）及防御规避战术范畴，模块践踏本身是典型的 Defense Evasion 手法。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T19:01:59</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>[原创]基于模块践踏的反思产生的全新SHELLCODE检测绕过</p>
+    <div class="analysis" style="white-space:pre-wrap;">· 背景知识
+当代 EDR / EPP 目前都依赖调用栈来查杀SHELLCODE，HOOK你内存函数，扫你内存特征，扫特征，然后再结合你这个程序联网的特征，直接就可以判定你是SHELLCODE加载了
+那你不好奇
+为什么可以通过调用栈查杀SHELLCODE吗？
+· 一个最简单的加载器
+#include &lt;Windows.h&gt;
+#include &lt;stdio.h&gt;
+#pragma comment(linker, &#34;subsystem:\&#34;Windwos\&#34; /entry:\&#34;mainCRTStartup\ &#34; &#34;)
+
+int main(){
+
+  char shellcode[]= &#34;SHELLCODE&#34;;
+  void* exec=VirtualAlloc(0,sizeof(shellcode), MEM_COMMIT, PAGE_EXXCUTE_READWRITE);
+  memcpy(exec,shellcode,sizeof (shellcode));
+  ((void(*)())exec)();
+  
+}
+· 查杀要点
+我们要查杀这个SHELLCODE，重点就是这个
+EXECUTE。
+你的VAD变化了，反作弊也经常这么查。
+调用栈回溯-&gt;查你栈帧-&gt;如果栈帧在UNBACKED MEMORY之中，那八九不离十是个SHELLCODE或者JIT代码
+以下是从鸭鸭的Sleep Duck Eye中摘取的代码
+auto SimpleCheckIn2020(HANDLE hProcess, uint64_t Address) -&gt; bool {
+    MEMORY_BASIC_INFORMATION mbi = {0};
+    SIZE_T ReadNum = 0;
+    bool detect = false;
+    do {
+        if (VirtualQueryEx(hProcess, (PVOID)Address, &amp;mbi, sizeof(mbi)) ==
+            false) {
+            break;
+        }
+        if (mbi.Type == MEM_IMAGE) {
+            break;
+        }
+        bool CheckExcuteFlag = mbi.AllocationProtect &amp; PAGE_EXECUTE ||
+                               mbi.AllocationProtect &amp; PAGE_EXECUTE_READ ||
+                               mbi.AllocationProtect &amp; PAGE_EXECUTE_READWRITE ||
+                               mbi.AllocationProtect &amp; PAGE_EXECUTE_WRITECOPY;
+        if (CheckExcuteFlag) {
+            printf(&#34;rwx memory detect-&gt; \n\t&#34;);
+            PrintProcessInfoFromHandle(hProcess);
+            detect = true;
+            char PEStack[0x2];
+            if (ReadProcessMemory(hProcess, mbi.BaseAddress, PEStack,
+                                  sizeof(PEStack), &amp;ReadNum)) {
+                if (PEStack[0] == &#39;M&#39; &amp;&amp; PEStack[1] == &#39;Z&#39;) {
+                    printf(&#34;rwx memory has pe module-&gt; \n\t&#34;);
+                    PrintProcessInfoFromHandle(hProcess);
+                }
+            }
+        } else if (mbi.AllocationProtect &amp; PAGE_READONLY ||
+                   mbi.AllocationProtect &amp; PAGE_READWRITE ||
+                   mbi.AllocationProtect &amp; PAGE_NOACCESS) {
+            printf(&#34;no-excute-page detect at %p \n\t&#34;, Address);
+            PrintProcessInfoFromHandle(hProcess);
+            detect = true;
+        }
+    } while (false);
+    return detect;
+}
+他做了什么，很简单，打开进程，遍历内存块，判是不是IMAGE，是IMAGE就跳过。
+然后判断内存属性是不是
+PAGE_EXECUTE PAGE_EXECUTE_READ PAGE_EXECUTE_READWRITE PAGE_EXECUTE_WRITECOPY
+其中一个
+如果是：那就说明这玩意是UNBACKED MEMORY啊，那你很可疑了
+这种直接VirtualAlloc UNBACKED MEMORY然后加载SHELLCODE的方式在NGAV眼里就和裸奔一样，通通被看光。
+一下就被揪出来了。
+这时候聪明的你，肯定会上网查资料了，这时候你又能查到一个技术叫
+MODULE STOMPING（模块践踏）
+·
+MODULE STOMPING原理
+· 代码分析
+引用项目代码：
+模块践踏GITHUB
+（其实看到他的测试还蛮无语的，其他的不知道，你测个360干嘛，360可不查SHELLCODE）
+咳咳...回归正题。
+BOOL LoadDllFile(IN LPCSTR szDllFilePath, OUT HMODULE* phModule, OUT PULONG_PTR puEntryPnt)
+{
+	HANDLE hFile = INVALID_HANDLE_VALUE;
+	LPVOID pFileBuffer = NULL;
+	LPVOID pImageBase = NULL;
+	BOOL   bRet = FALSE;
+	DWORD  dwFileSize = 0;
+	DWORD  dwBytesRead = 0;
+
+	PIMAGE_DOS_HEADER pDosHeader = NULL;
+	PIMAGE_NT_HEADERS pNtHeaders = NULL;
+	PIMAGE_SECTION_HEADER pSectionHeader = NULL;
+
+	hFile = CreateFileA(
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

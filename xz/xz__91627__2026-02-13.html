@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>名单类型银狐样本的对抗分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>名单类型银狐样本的对抗分析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-02-13
+ · 作者：T1anwu · <a href="https://xz.aliyun.com/news/91627" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：防御规避        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+银狐是国内长期活跃的黑产攻击团伙，以社工钓鱼手段传播木马著称。本文聚焦其中&#34;名单类型&#34;的银狐变种，即以&#34;2026年第一季度违规内职人员名单信息公告.exe&#34;等人事/违规名单类诱饵实施钓鱼的攻击活动。该类样本变化快、活跃度高，其加载器已经历多次迭代，近期迭代重点在混淆层面，导致IDA分析易崩溃、关键函数被大量垃圾基本块掩盖而难以定位。文章核心是分析如何对抗（去混淆）这类样本，并还原其注入攻击链。
+
+时间线：
+- 文章发布于2026年2月13日，反映2026年第一季度的攻击活动；
+- 近期样本在原有混淆基础上又新增一层运行时解密（样本SHA256：8cd23d5552c846482cefa3a0344928e924312416a9ac6f1b9f2e6a1f05ae13f2）；
+- 攻击链后半段（自我删除、shellcode加载流程）与该团伙以往攻击链无显著差异。
+
+攻击原理（完整攻击链）：
+1. 钓鱼投递：伪装成名单/公告类EXE诱饵文件；
+2. 反调试：程序启动时检测调试器，检测到即退出；
+3. 内存解密：通过ZwProtectVirtualMemory修改.text段内存属性后进行异或解密，解密数据为编译后处理植入的数据；
+4. 注入目标选择：遍历系统所有服务，定位计划任务服务进程PID作为后续注入目标；
+5. ALPC/线程池注入：与开源PoolParty技术的RemoteTpAlpcInsertion一一对应——TpAllocAlpcCompletion创建与shellcode地址关联的TP_ALPC结构 → NtAlpcCreatePort创建ALPC端口 → VirtualAllocEx在目标进程分配内存 → WriteProcessMemory写入伪造的TP_ALPC结构 → NtAlpcSetInformation将ALPC端口与目标进程的完成端口关联 → NtAlpcConnectPort发送消息触发回调执行shellcode；
+6. 自我删除并进入shellcode后续执行流程。
+
+攻击详情：
+- 混淆实现：采用虚假控制流（Bogus Control Flow, BCF）与不透明谓词，伪代码中充斥大量无意义浮点运算（如(double)(7-3*2.0)恒等于1）；同时将常量隐藏于两类构造中：返回常量的极小函数（如sub_14008E740仅mov al,6; ret）和只读全局变量（如byte_1400BE9C0，交叉引用全部为读取无写入），使IDA无法进行常量传播、死代码无法被消除；
+- 去对抗方法：利用IDA的死代码消除（DCE）机制，编写IDAPython脚本将call返回常量函数patch为mov al,立即数（剩余字节以NOP填充，并额外处理xor al,al等价形式），将只读全局变量重定义为const常量，使IDA将其识别为确定值计算并自动剔除不可达代码；
+- 字符串解密：去混淆后提取出解密算法v13[i]=(i-111)+v13[i]-2*((i-111)&amp;v13[i])（异或运算的算术等价形式），key为(i±随机数)，据此可批量解密样本内字符串；
+- API隐匿：通过LoadLibraryA+GetProcAddress动态解析VirtualAllocEx、WriteProcessMemory等敏感API。
+
+攻击特征（可作为检测参考）：
+- 诱饵文件名采用&#34;违规人员名单&#34;&#34;信息公告&#34;等人事类社工话术；
+- 启动即进行反调试检测；
+- .text段存在编译后加密数据，运行时经ZwProtectVirtualMemory+异或解密还原代码；
+- 大量间接函数调用隐藏真实控制流；
+- BCF混淆+不透明谓词+常量隐藏函数/只读全局变量组合使用；
+- 遍历服务定位计划任务服务进程并实施ALPC线程池注入（PoolParty变体）；
+- TpAllocAlpcCompletion、NtAlpcCreatePort、NtAlpcSetInformation、NtAlpcConnectPort等ALPC与线程池API的组合调用行为；
+- 执行后自我删除以消除落地痕迹。
+
+综上，本文虽以二进制逆向分析为方法论，但实质内容围绕银狐木马的防御规避技术（反调试、代码加密、控制流混淆、ALPC进程注入、自我删除）展开，与标签库中&#34;防御规避&#34;高度匹配；文中未涉及横向移动、权限提升、持久化机制的明确分析，银狐属黑产犯罪团伙而非典型APT，故不匹配其余子标签。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T23:07:04</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">背景
+笔者最近一直在关注银狐的攻击，发现有一类的银狐变化特别快，而且还特别活跃。相信各位师傅看过这样子的银狐钓鱼:
+2026年第一季度违规内职人员名单信息公告.exe
+，这个团伙现在的加载器已经是多次迭代的，近期主要在混淆方面进行迭代，增加了混淆后，又不好分析，ida还容易崩，单步调试好一会，找到关键函数却眼前一黑，密密麻麻的基本块糊在一起，文章会着重分析如何减轻垃圾代码的影响。
+详细分析
+其实对这种混淆，可以直接打断点，针对关键API调用进行动态调试，花点时间也能分析出来。笔者是犟种，就是要看看这混淆代码下是怎么个事。不过先不急，最近这批样本也迭代了一波，不会ida开屏就看到混淆代码了，多加了一层解密，找一个比较新的样本（8cd23d5552c846482cefa3a0344928e924312416a9ac6f1b9f2e6a1f05ae13f2），来看看怎么个事。
+最开始会简单检测一下调试器，检测到就退出程序
+然后进入解密，ZwProtectVirtualMemory修改内存属性后异或解密，解密的数据位于.text段，属于编译后处理的数据。
+我们转入到解密后的代码中，函数的调用是间接调用的，这里就不过多说明，分析关键代码，开始遍历所有服务找到计划任务的服务进程pid，为后续注入做准备。
+然后风格突变，起手看到流程图中基础块挤成一片。
+查看伪代码有大量的计算过程，这是虚假控制流 (Bogus Control Flow, BCF)中的不透明谓词 (Opaque Predicate)，常见的混淆方式。
+我们要做的是利用IDA 的“死代码消除”（DCE）功能，让这些代码在ida中的分析被识别为确定值计算，ida就能在展示分析结果时把不会执行的代码去除，如
+if([变量]!=[变量]){
+    code
+    ......
+}
+变成
+if([常量]!=[常量]){
+    code
+    ......
+}
+这批代码中有两种固定值被设计成变量，如sub_14008E740，将常量藏在函数中使得ida无法计算。
+char sub_14008E740()
+{
+  return 6;
+}
+
+#汇编代码
+; char sub_14008E740()
+sub_14008E740 proc near
+mov     al, 6
+retn
+sub_14008E740 endp
+还有大量的全局变量如byte_1400BE9C0，声明为char类型，有初始值，查看交叉引用，全部为读取没有写入，实则是常量。
+以这两个作为切入点，直接用AI写ipython脚本替换所有call 返回常量的函数的指令为mov al,立即数，如
+call sub_14008E740 =&gt; mov al, 6
+，剩余字节用nop替代，
+char byte_1400BE9C0
+就修改定义变成常量
+const char byte_1400BE9C0
+，用AI来写这个ipython脚本，先要对返回常量的函数进行识别，后续发现
+mov al, 0
+实际代码会是
+xor al,al
+，需要再额外处理。
+def is_simple_constant_function(func_ea):
+    &#34;&#34;&#34;
+    检查函数是否为简单的返回常量函数：mov al, 常量; ret
+    &#34;&#34;&#34;
+    try:
+        # 获取函数结束地址
+        func_end = idc.get_func_attr(func_ea, idc.FUNCATTR_END)
+        
+        # 遍历函数指令
+        current = func_ea
+        instructions = []
+        
+        while current &lt; func_end:
+            # 解码指令
+            insn = ida_ua.insn_t()
+            insn_len = ida_ua.decode_insn(insn, current)
+            if insn_len == 0:
+                break
+            
+            # 收集指令信息
+            mnem = idc.print_insn_mnem(current)
+            op1 = idc.print_operand(current, 0)
+            op2 = idc.print_operand(current, 1)
+            instructions.append((current, mnem, op1, op2))
+            
+            current += insn_len
+        
+        # 检查指令模式
+        if len(instructions) == 2:
+            # 第一条指令：mov al, 常量
+            if (instructions[0][1] == &#34;mov&#34; and 
+                instructions[0][2] in [&#34;al&#34;, &#34;AL&#34;, &#34;eax&#34;, &#34;EAX&#34;, &#34;ax&#34;, &#34;AX&#34;] and
+                instructions[0][3].isdigit() and 0 &lt;= int(instructions[0][3]) &lt;= 9):
+                # 第二条指令：ret
+                if instructions[1][1] in [&#34;retn&#34;, &#34;ret&#34;]:
+                    return True, int(instructions[0][3])
+            # 第一条指令：xor al,al
+            elif (instructions[0][1] == &#34;xor&#34; and 
+                instructions[0][2] in [&#34;al&#34;, &#34;AL&#34;, &#34;eax&#34;, &#34;EAX&#34;, &#34;ax&#34;, &#34;AX&#34;] and
+                instructions[0][3] in [&#34;al&#34;, &#34;AL&#34;, &#34;eax&#34;, &#34;EAX&#34;, &#34;ax&#34;, &#34;AX&#34;]):
+                
+                if instructions[1][1] in [&#34;retn&#34;, &#34;ret&#34;]:
+                    return True, int(0)
+    except Exception as e:
+        print(f&#34;检查函数 {hex(func_ea)} 时出错: {e}&#34;)
+    
+    return False, None
+后续只需要对识别为目标函数的直接调用替换成赋值指令。
+def patch_call_
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>【AI安全】CVE-2026-26023深度分析：Dify中的XSS漏洞利用 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>【AI安全】CVE-2026-26023深度分析：Dify中的XSS漏洞利用</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：【AI安全】CVE-2026-26023深度分析：Dify中的XSS利用</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-03-26
+ · 作者：Fausto · <a href="https://xz.aliyun.com/news/91845" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+CVE-2026-26023是开源大模型应用开发平台Dify（影响版本&lt; 1.13.0）中的一处存储型XSS漏洞。漏洞根源在于Dify聊天前端渲染ECharts图表代码块时，对用户输入或大语言模型（LLM）输出中的动态内容缺乏安全过滤与沙箱隔离，使用了不安全的new Function()动态执行代码，导致任意JavaScript代码执行。文章核心观点是：在Dify这类深度集成高权限操作API的AI工作区平台中，传统Web XSS漏洞的危害被指数级放大，可从中危XSS升级为窃取工作空间管理员权限的完整攻击链，最终导致整个AI应用生态（应用、数据集、密钥）沦陷。
+
+二、时间线
+- 漏洞存在于Dify 1.13.0之前的所有版本，问题代码位于web/app/components/base/markdown-blocks/code-block.tsx；
+- Dify官方在1.13.0版本彻底修复：完全移除new Function()动态执行逻辑，仅允许JSON.parse()解析，解析失败直接置为error状态并终止处理；
+- 文章于2026-03-26发布，完整披露了漏洞原理、攻击链构建、复现步骤与修复加固方案。
+
+三、攻击原理
+1. 漏洞入口：前端识别到echarts代码块后先尝试JSON.parse()解析；解析失败（内容含JS函数、注释等非纯JSON结构）时进入catch块，执行new Function(&#39;return &#39; + trimmedContent)()；
+2. 代码执行：new Function()会在全局作用域创建并执行函数，而trimmedContent完全由用户或LLM控制，攻击者可构造含立即执行函数表达式（IIFE）的ECharts配置（如_x: (() =&gt; {恶意代码})()），实现任意JS代码执行，构成DOM型XSS；
+3. 危害放大：利用Dify默认持久化聊天历史的“存储”属性，与管理员/所有者查看、审计历史记录时前端自动渲染的“触发”属性，将自XSS转化为存储型XSS，恶意脚本在高权限查看者的浏览器上下文中执行。
+
+四、攻击详情
+完整攻击链（四步闭环）：
+1. 载荷注入：攻击者（恶意内部成员，或诱导管理员的外部攻击者）将恶意ECharts载荷注入聊天记录（直接发送或诱导AI在回复中生成）；
+2. 令牌窃取：受害者（管理员/所有者）查看应用日志触发渲染，恶意脚本通过document.cookie读取CSRF令牌；
+3. API滥用：脚本携带受害者合法Cookie与窃取的CSRF Token，向POST /api/workspaces/current/members/invite-email端点发起请求，请求体为邀请攻击者邮箱以admin角色加入工作区，全程静默完成；
+4. 权限获取：系统向攻击者邮箱发送含激活链接的邀请邮件，攻击者点击链接登录，即可以管理员身份获得对所有应用、数据集、密钥的完全访问权限，受害者毫无感知。
+扩展利用场景——RAG文档投毒：攻击者将恶意ECharts代码植入知识库文档，当用户提问触发知识库检索、AI在回复中“引用”该代码块时，载荷自动进入聊天记录并触发攻击，注入环节更隐蔽、利用条件更低。文章验证了上传含载荷的txt文档至知识库后，通过对话诱导AI原样输出知识库内容即可触发完整攻击链。
+
+五、攻击特征
+1. AI场景放大效应：LLM输出成为攻击载荷载体，RAG知识库成为间接注入通道，体现了AI生态下传统Web漏洞攻击面的指数级放大，是AI平台安全新攻击手法的典型案例；
+2. 组合攻击链：存储型XSS + CSRF令牌窃取 + 高权限API滥用，实现从无权限/普通用户到工作区管理员的静默应用层权限提升（属Web应用层提权，非主机层提权，故不匹配主机安全类标签）；
+3. 借助受害者已授权浏览器上下文（合法Cookie+CSRF Token）发起请求，且CSRF令牌存储于JS可读Cookie中，防护被轻易绕过；
+4. 防御建议：升级至1.13.0以上版本（移除动态代码执行、仅允许纯JSON解析）、强制启用CSP（配置NEXT_PUBLIC_CSP_WHITELIST）、后端对echarts等可执行代码块进行语法树分析或关键字过滤、遵循权限最小化原则审查成员邀请权限。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T22:34:09</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>【AI安全】CVE-2026-26023深度分析：Dify中的XSS利用</p>
+    <div class="analysis" style="white-space:pre-wrap;">本文内容仅供技术学习与交流使用，严禁用于任何非法用途。请遵守《中华人民共和国网络安全法》等相关法律法规，因违规使用产生的一切后果，由使用者自行承担，与作者无关。
+一、引言
+本文深入分析了Dify项目中存在的一处中危XSS（跨站脚本）漏洞。该漏洞源于其聊天前端在渲染ECharts图表代码块时，未能对动态内容进行有效安全过滤，导致用户输入或大语言模型输出中包含的特定JavaScript代码得以执行。我们可以进一步利用此漏洞，在受害者查看历史聊天记录时触发恶意脚本，进而借助受害者浏览器的已授权上下文，调用Dify后端API，最终实现
+从中危XSS到窃取工作空间权限的危害提升
+。
+二、漏洞概述
+CVE编号
+：CVE-2026-26023
+漏洞类型
+：跨站脚本攻击
+影响组件
+：Dify（
+https://github.com/langgenius/dify
+）
+影响版本
+：Dify &lt; 1.13.0
+风险等级
+：高危
+根本原因
+：前端在处理用户或AI模型返回的
+echarts
+代码块时，使用了不安全的
+new Function()
+动态执行代码，且未对输入内容进行有效过滤和沙箱隔离。
+三、技术原理深度分析
+3.1 漏洞入口
+该漏洞的根本原因在于Dify前端在处理
+echarts
+代码块时，为了“灵活”地解析用户或大语言模型（LLM）输入的、可能包含函数等动态内容的ECharts配置，采用了不安全的动态代码执行方式。
+在
+1.13.0
+版本之前的
+web/app/components/base/markdown-blocks/code-block.tsx
+文件中，当代码块语言被识别为
+echarts
+时，其核心逻辑如下：
+首先尝试使用
+JSON.parse()
+解析输入内容。如果内容是标准的JSON格式，则解析成功。
+关键漏洞点
+：如果
+JSON.parse()
+解析失败（例如，输入内容包含JavaScript函数、注释等非纯JSON结构），代码会进入一个
+catch
+块，并尝试使用
+new Function()
+来执行这段字符串。
+try {
+  // eslint-disable-next-line no-new-func
+  const result = new Function(`return ${trimmedContent}`)()
+  if (typeof result === &#39;object&#39; &amp;&amp; result !== null) {
+    setFinalChartOption(result)
+    setChartState(&#39;success&#39;)
+    processedRef.current = true
+    return
+  }
+}
+new Function()
+构造函数会将其最后一个字符串参数作为函数体，并在
+全局作用域
+下创建一个新的函数并执行。这里的
+trimmedContent
+完全由用户或LLM控制，攻击者可以构造如
+{_x: (() =&gt; {恶意代码})()}
+这样的ECharts配置。当这段配置被
+new Function(
+return ${trimmedContent}
+)()
+执行时，其中嵌入的任意JavaScript代码（如
+alert(document.domain)
+或更复杂的攻击载荷）就会被执行，从而触发了DOM型XSS漏洞。
+3.2 攻击载荷示例
+一个简单的验证载荷如下，其中
+_x
+属性被赋予一个立即执行函数表达式，在图表初始化时便会触发
+alert
+。
+```echarts
+  ({
+    title: { text: &#39;Test XSS&#39; },
+    series: [],
+    _x: (() =&gt; {
+      alert(&#39;这是一个xss&#39;);
+      return 1;
+    })()
+  })
+这证明了代码执行xss脚本能力，但仅是一个纯自娱自乐的弹窗xss，危害有限，但是可以结合后续的攻击链提升危害。
+3.3 漏洞危害提升点分析
+想要提升这个漏洞的危害，我们要利用Dify的“存储”与“触发”属性，达到如下图的效果：
+存储
+：Dify默认会保存用户与AI的对话历史。这意味着包含恶意ECharts代码的消息会被持久化存储在后台数据库中。
+触发
+：当工作区管理员、拥有者或其他有权限的用户在Web控制台中查看、审计这些历史聊天记录时，前端会自动渲染所有消息内容。一旦渲染到恶意的
+echarts
+代码块，其中嵌入的JavaScript便会在
+查看者的浏览器上下文
+中立即触发。
+然后再配合
+API权限的利用（如图所示）
+，对拥有
+邀请成员
+的受害者权限进行攻击，形成了权限提升的闭环，至此，一个无害的“自我XSS”演变成了一个真正的
+存储型XSS
+，可以获取到管理员的工作空间权限。
+四、攻击链构建
+4.1 利用场景
+攻击者
+：一个拥有普通用户账号的恶意内部成员，或一个通过诱导管理员点击外部链接在聊天中植入恶意代码的外部攻击者。
+受害者
+：拥有
+管理员
+或
+所有者
+权限的工作区成员。
+前置条件
+：攻击者能够将恶意载荷注入到聊天记录中（例如，自己发送，或诱导AI在回复中生成）。
+4.2 利用步骤详解
+构造恶意API调用载荷
+：攻击者需要构造一个ECharts配置，其“恶意函数”的核心是向Dify的后端邀请API发送一个
+POST
+请求。
+窃取CSRF Token
+：Dify使用CSRF令牌进行防护。该令牌存储在Cookie中，因此可以被页面内的JavaScript直接读取 (
+document.cookie
+)。
+发起授权请求
+：在受害者浏览器中执行的恶意代码，携带受害者登录的合法Cookie和窃取到的CSRF Token，访问以下关键API端点：
+POST /api/workspaces/current/members/invite-email
+请求体为：
+{“emails“: [“attacker@evil.com“], “role“: “admin“}
+。
+静默完成攻击
+：该请求在受害者毫无感知的情况下成功执行。系统会向攻击者的邮箱发送一封包含激活链接的邀请邮件。攻击者点击链接，即可以
+管理员
+身份加入工作区，获得对所有应用、数据集、密钥的完全访问权限，实现获取管理员工作空间权限。
+4.3 攻击复现
+1、
+攻击者：
+假设攻击者获取到了我们的一个dify应用，此时攻击者没有登录，没有任何账号权限的
+2、
+攻击者：
+然后攻击者构造攻击载荷，目的是窃取管理员的csrf token为其添加账号，并将攻击载荷留存至日志中。
+```echarts
+fetch(&#34;http://xxxxx/console/api/workspaces/current/members/invite-email&#34;, {
+    method: &#34;POST&#34;,
+    credentials: &#34;include&#34;,
+    headers: {
+        &#34;Content-Type&#34;: &#34;application/json&#34;,
+        &#34;x-csrf-token&#34;: document.cookie
+            .split(&#34;; 
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

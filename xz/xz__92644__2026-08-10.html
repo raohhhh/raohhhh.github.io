@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>如何让 Hermes Agent 用上 BurpSuite MCP？ - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>如何让 Hermes Agent 用上 BurpSuite MCP？</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-08-10
+ · 作者：zhousir · <a href="https://xz.aliyun.com/news/92644" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【文章主题与背景】
+本文是一篇 AI Agent 与安全工具深度集成的技术实践文章（原属 AI 专栏），核心内容是让开源 AI Agent 框架 Hermes Agent（NousResearch 出品）通过 MCP（Model Context Protocol）协议原生对接 Burp Suite 的 AI Agent 插件（v0.9.0），实现 AI 驱动的自动化 Web 安全测试。作者针对 Freebuf 已有 OpenClaw + MCPorter 方案的三大不足（依赖 npm 中间翻译层、仅原生支持 Linux、缺乏踩坑细节），提出更简洁的 Hermes 原生 MCP 架构，并完整记录了从零跑通的全过程。
+
+【技术架构】
+- Hermes 方案：Hermes Agent → Burp AI Agent（MCP Server，监听 127.0.0.1:9876）→ Burp Suite，三层直连，无中间件
+- OpenClaw 方案：OpenClaw → MCPorter（npm 包）→ Burp AI Agent → Burp Suite，四层架构
+- 运行环境：Windows 11 宿主机（Burp Suite 2026.3.x + JDK 21）+ WSL Ubuntu 22.04（Hermes Agent v0.13+ + Python 3.11），通过 netsh portproxy 端口转发与 vEthernet (WSL) 虚拟网卡（172.18.x.1）实现跨子系统通信
+
+【关键技术问题与解决方案（踩坑记录）】
+1. WSL 网络桥接：Burp AI Agent v0.9.0 仅支持绑定 127.0.0.1（改 0.0.0.0 会直接报错），需用 Windows netsh portproxy 将 0.0.0.0:9876 转发至 127.0.0.1:9876；操作顺序严格（先删 portproxy → 启动 MCP Server → 再加 portproxy），否则端口被占报 &#39;Port in use&#39;
+2. JDK 版本兼容：Burp 2026 版需 JDK 21（class file version 65.0），JDK 17 报 UnsupportedClassVersionError，需安装 Eclipse Temurin 21 并注意 PATH 指向旧版本的问题
+3. Windows 防火墙拦截：Defender 默认拦截来自 vEthernet (WSL) 网卡的入站连接，需关闭防火墙或添加 9876 端口 TCP 放行规则
+4. CORS/Origin 校验绕过：Hermes 的 httpx 客户端自动携带 Origin 头，Burp AI Agent v0.9.0 的 CORS 白名单校验直接返回 403 Forbidden；通过在 config.yaml 中将 Origin 设为空字符串使客户端不发送该头，绕过校验
+5. 异步 tools/call 机制：所有 MCP 工具调用均返回 202 Accepted，实际结果通过 SSE 连接异步推送；需封装脚本维持 SSE 长连接获取 sessionId 并读取异步结果（burp_mcp.py）
+6. 隐私脱敏：Burp AI Agent 的 Privacy mode（BALANCED）会将 Cookie/Authorization 替换为 [REDACTED]/[STRIPPED]，需改为 OFF 才能获取完整凭据
+
+【AI Agent 安全相关要点】
+- 工具权限模型：Unsafe mode 控制 Agent 读写权限（启用后才能发送请求），体现 AI Agent 操作安全工具时的权限分级设计
+- 数据隐私机制：Privacy mode 的脱敏策略涉及 AI Agent 处理敏感凭据（Cookie、JWT、Authorization）时的泄露风险权衡
+- 访问控制：MCP Server 的 CORS/Origin 校验是 AI Agent 接入安全工具的边界控制机制，文中通过空 Origin 头实现绕过
+- 工具全量注册：Hermes 自动发现并注册 Burp 全部 51 个工具（http1_request、proxy_http_history_regex、Repeater、Intruder、Collaborator 等），意味着 AI Agent 获得对攻击性安全工具的完全控制能力，是 AI Agent 武器化/工具化能力的典型体现
+- 提权操作：fix_burp_portproxy.py 通过 UAC 弹窗实现 WSL 环境下的 Windows 管理员权限操作
+
+【实战应用（授权 SRC 测试）】
+作者在某车企 SRC 授权范围内，通过 AI Agent 查询 Burp 代理历史并批量探测子域名，发现两类可报告问题：
+- Countly 分析平台 /i 端点无鉴权即可写入数据（数据污染风险）
+- 登录页前端 JS 暴露多个内部 API 域名（customer-appointment-api、service-center-customer-api、leadscenter-api 等，属信息泄露）
+
+【局限性与风险提示】
+- Burp 社区版 AI 功能（ai_analyze、ai_passive_scan）不可用，只能依赖 Hermes 自身 LLM 能力
+- WAF（Cloudflare）会拦截 Burp 直接发送的请求，需配合浏览器代理获取真实流量
+- 文中为打通链路关闭了防火墙、关闭了隐私脱敏、绕过了 CORS 校验，测试环境可行但存在明显安全风险
+- 后续规划接入浏览器 MCP 工具，构建&#39;AI 控制浏览器访问 + Burp 自动抓包 + AI 自动分析&#39;的全自动化攻击链闭环，体现了 AI Agent 在渗透测试领域的能力演进方向</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:08:05</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">一、先说两句
+现在 AI Agent 越来越火，搞安全的肯定想的是——能不能让 AI 帮我操作 Burp Suite？
+Freebuf 上已经有一篇文章讲 OpenClaw 接 Burp MCP 了，但我自己照着配的时候发现几个问题：一是那篇文章主要针对 Linux 环境，我平时用 WSL；二是中间隔了一层 MCPorter，架构有点绕；三是踩坑基本没写——实际配起来根本不是三分钟搞定的事。
+所以我换了个方案：用 Hermes Agent。这玩意儿原生就支持 MCP 协议，不用额外装中间件。但坦白说，从零到真正跑通，我花了一整个下午。这篇文章就是把那些坑记下来，给后来人省点时间。
+二、两个方案，差在哪
+先简单对比一下两个方案的区别。
+Freebuf 那篇用的是 OpenClaw + MCPorter 的组合。MCPorter 是个 npm 包，相当于在 OpenClaw 和 Burp MCP 之间加了一层翻译官。架构上是：
+OpenClaw → MCPorter → Burp AI Agent → Burp Suite
+Hermes 的方案就简单了：
+Hermes Agent → Burp AI Agent → Burp Suite
+对比项
+OpenClaw + MCPorter
+Hermes Agent
+MCP 接入方式
+额外装 npm 包 mcporter
+自带 native-mcp 客户端
+安装步骤
+4 步：装 OpenClaw → 装 MCPorter → 配 MCP → 配 Burp
+3 步：装 Hermes → 配 config.yaml → 启动
+平台支持
+原生 Linux
+Linux / macOS / WSL 都能跑
+工具注册
+手动配或靠 skill
+自动发现，全量注册
+异步处理
+文章没提
+我踩了坑，后面讲
+隐私脱敏
+文章没提
+我也踩了坑
+核心结论：Hermes 的架构更干净，但这不代表你没坑踩。
+三、开搞之前，先把东西备齐
+3.1 你需要什么
+我这边环境是这样的：
+宿主机
+: Windows 11
+WSL
+: Ubuntu 22.04
+Burp Suite
+: 2026.3.x 版本（专业版社区版都行）
+JDK
+: 必须 21+（后面会讲为什么这是个坑）
+Burp AI Agent 插件
+: v0.9.0
+Hermes Agent
+: v0.13+
+Python
+: 3.11+
+3.2 装 Burp 和加载插件
+Burp 的安装就不细说了，网上教程一堆。只说一点——JDK 版本一定要 21 以上。我第一次拿 JDK 17 跑最新版 Burp，直接报
+UnsupportedClassVersionError
+，class file version 65.0 啥的。查了半天才发现是 Java 版本太老。
+插件下载地址在 GitHub 上：
+https://github.com/six2dez/burp-ai-agent/releases
+，下载 v0.9.0 的 jar 包。
+加载方式：Burp Suite → Extensions → Add → Extension type 选 Java → 选中下载的 jar 文件。
+加载成功之后，Burp 界面会多出一个叫
+Custom AI Agent
+的标签页。点进去，找到 MCP Server 设置，Host 填
+127.0.0.1
+，Port 填
+9876
+。
+一定要勾上 Unsafe mode
+，不然 Agent 只能读不能写，发不了请求。
+还有，记得去 Settings → Privacy &amp; Logging，
+把 Privacy mode 从 BALANCED 改成 OFF。不然你查到的 Cookie 和 Authorization 全是
+[REDACTED]
+，啥也看不出来。
+3.3 装 Hermes
+装 Hermes 倒是简单，一行命令：
+curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh | bash
+但装完之后有两个坑等着你。
+坑 1：
+hermes
+命令找不到。
+官方装到了
+~/.hermes/hermes-agent/hermes
+，但没加 PATH。你得手动加：
+echo &#39;export PATH=&#34;$HOME/.hermes/hermes-agent:$PATH&#34;&#39; &gt;&gt; ~/.profile
+注意是
+.profile
+不是
+.bashrc
+，WSL 启动时读的是
+.profile
+。我一开始写 .bashrc 里了，source 了三次都没用，郁闷了半天。
+坑 2：装完跑
+hermes
+报缺少模块。
+ModuleNotFoundError: No module named &#39;prompt_toolkit&#39;
+补齐一下就好：
+pip install --break-system-packages fire prompt_toolkit rich openai requests pyyaml
+3.4 网络拓扑
+先搞清楚 WSL 和 Windows 之间是怎么通信的：
+Burp AI Agent (127.0.0.1:9876)  ← Burp 绑定在本机环回地址
+    ↕ netsh portproxy (0.0.0.0:9876 → 127.0.0.1:9876)
+WSL → Windows 网关 IP (172.18.x.1:9876)
+关键点：WSL 里的 Windows 宿主机 IP 不是
+192.168.x.x
+，而是
+vEthernet (WSL)
+那个虚拟网卡的地址。在 Windows 上跑
+ipconfig
+可以看到，一般是
+172.18.x.1
+这种。
+四、踩坑记录——全文最有价值的部分
+说实话，前面那些安装配置半小时就搞完了。真正花时间的，是下面这五个坑。
+4.1 WSL 网络桥接的两难选择
+Burp AI Agent 默认只监听
+127.0.0.1
+——也就是只有 Windows 本机能访问。但我的 Hermes 跑在 WSL 里，WSL 的 127.0.0.1 和 Windows 的 127.0.0.1 不是一回事，它们是各自独立的。
+所以我需要让 Burp 监听
+0.0.0.0
+，这样 WSL 才能通过 Windows 的 IP 连上来。
+但问题来了——Burp AI Agent v0.9.0 不支持绑
+0.0.0.0
+。你改成 0.0.0.0，MCP Server 直接变 Error，完全起不来。
+没办法，只能绑回
+127.0.0.1
+，然后用 Windows 的
+netsh portproxy
+做端口转发。这条命令把 Windows 的
+0.0.0.0:9876
+转发到
+127.0.0.1:9876
+：
+netsh interface portproxy add v4tov4 listenport=9876 listenaddress=0.0.0.0 connectport=9876 connectaddress=127.0.0.1
+然后
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

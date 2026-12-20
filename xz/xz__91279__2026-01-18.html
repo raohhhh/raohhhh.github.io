@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Windows任务计划COM Handler在权限维持中的应用 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>Windows任务计划COM Handler在权限维持中的应用</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-18
+ · 作者：ybdt · <a href="https://xz.aliyun.com/news/91279" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">渗透测试</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：防御规避、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】本文并非针对特定攻击事件的分析报告，而是一篇Windows终端攻防技术研究文章（原始标签为渗透测试），系统介绍了Windows任务计划程序中鲜为人知的动作类型——COM Handler被滥用于隐蔽权限维持与免杀的原理、C++完整实现及检测方法。作者提到该技术曾在护网行动中实战使用并成功规避AV/EDR检测，甚至因安全运营人员无法定位恶意文件而将其误加白。
+
+【攻击原理】Windows任务计划的常规动作包括启动程序、发送电子邮件、显示消息，而COM Handler是一种特殊动作：任务触发时，任务计划程序（作为COM客户端）不会启动新的exe进程，而是从任务配置中获取CLSID交给COM运行时；COM运行时依据CLSID查询注册表定位DLL（COM服务端），将其加载进宿主进程dllhost.exe的内存，调用固定导出函数DllGetClassObject创建类工厂对象，再由类工厂创建TaskHandler对象，最终由任务计划程序调用其Start方法执行代码。攻击者只需实现一个COM服务端DLL并完成注册，即可让恶意代码在合法系统进程内运行，原生实现进程注入效果，对应MITRE ATT&amp;CK的T1053.005（计划任务）与T1122（COM劫持）等战术技术。
+
+【攻击详情】完整攻击链分三步：1）COM服务端开发：用C++编写DLL，导出DllGetClassObject与DllCanUnloadNow函数，实现IClassFactory类工厂和ITaskHandler接口（Start/Stop/Pause/Resume方法），恶意逻辑置于Start方法中；编译产物可任意改名改后缀（示例改为comhandler.dat）并存放于任意路径。2）COM注册：在HKCU\SOFTWARE\Classes下创建6个注册表项（CLSID根项、AppId值、InprocServer32指向DLL路径、ThreadingModel=Both、AppID项及DllSurrogate值），因全部位于HKCU故无需管理员权限；注册环节还可劫持系统已注册的COM Handler（篡改已有CLSID注册表项指向自身DLL），并可通过reg add/reg import、注册表API、INF文件（本质是白文件SetupAPI.dll在修改注册表）等多种方式实施以绕过部分安全软件监测。3）任务计划创建：COM Handler动作无法通过GUI或CLI直接指定，只能通过导入XML或调用任务计划API创建；示例XML定义了注册触发器（创建即执行）与日历触发器（每1小时执行、失败后每1小时重试最多999次），动作节点为ComHandler并指向自定义CLSID，通过schtasks /create /xml导入；实战中可借助trustedsec的CS-Remote-OPs-BOF项目（reg_set、schtaskscreate）在Cobalt Strike中远程实施。
+
+【防御规避特征】1）执行方式多样：可注册新COM、劫持已有COM Handler、劫持已有任务计划（修改其配置中的CLSID）、或将COM Handler设为第二个动作，不同AV/EDR侧重点不同，总有一种方式可绕过；2）进程链干净：传统方式下svchost.exe(-k netsvcs -p -s Schedule)的子进程为cmd.exe/powershell.exe/rundll32.exe等易触发告警，而COM Handler方式下进程链为svchost.exe → dllhost.exe，dllhost.exe加载DLL属常规操作，可疑性大幅降低；3）参数隐蔽：传给dllhost.exe的命令行仅为/Processid:{CLSID}，不像mimikatz的privilege::debug、sekurlsa::logonpasswords等参数易被特征匹配。
+
+【攻击特征与检测要点】注册表痕迹：HKCU\SOFTWARE\Classes\CLSID\{CLSID}\InprocServer32指向非常规路径（如用户Desktop目录）或非常规后缀（.dat）的文件；任务计划XML中出现ComHandler动作与自定义CLSID，且GUI/CLI中动作仅显示为Custom Handler、无法直接看到DLL路径；进程行为：svchost.exe → dllhost.exe /Processid:{CLSID}的进程链，以及dllhost.exe加载非系统目录DLL；持久化配置：每小时触发、失败重试999次等。检测方法：从任务计划XML文件提取CLSID → 查询该CLSID在注册表中的位置 → 核查InprocServer32子项指向的文件是否为恶意文件。
+
+【时间线】本文为技术研究文章，无具体攻击事件时间线；文章发布于2026-01-18，作者提及该技术此前已在护网行动中验证有效。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T00:21:19</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">0x1 前言
+先知社区中没看到关于Windows任务计划COM Handler的文章，遂写一篇关于Windows任务计划COM Handler
+​
+本文会先介绍Windows任务计划COM Handler是什么（下文简称COM Handler），然后介绍它在权限维持中的应用，最后介绍通过C++实现COM Handler、通过注册表注册COM Handler、通过任务计划调用COM Handler
+0x2 COM Handler是什么
+我们都知道Windows任务计划中的动作包括：启动程序、发送电子邮件、显示消息
+​
+其实还有一个动作叫COM Handler，我们无法通过任务计划的GUI或CLI直接指定动作为COM Handler，但可以通过导入xml文件或调用任务计划API的方式创建，先看看它的样子，如下图所示，COM Handler创建后，动作的名字是Custom Handler
+​
+那COM Handler是什么呢，在Windows任务计划程序中，COM Handler是一种特殊的动作，与传统的“启动程序”或“发送电子邮件”不同，它允许任务计划程序调用一个注册在系统中的 COM 对象来执行特定的逻辑。
+​
+简单来说，当任务触发时，任务计划程序不会启动一个新的exe进程，而是加载一个指定的dll文件并在任务计划程序的进程中运行代码
+0x3 COM Handler滥用
+看完上面的介绍，经常搞Windows终端攻防的同学都会想到，这是原生免杀的命令执行和权限维持特性，攻击者可以利用这个特性执行恶意dll，dll运行在任务计划宿主进程taskhostw.exe中，原生实现了进程注入，再配置创建任务计划，还可隐蔽实现权限维持，隐蔽性主要体现在以下几个方面
+1.执行方式多种多样
+正常流程是自己实现一个COM Handler，注册到系统，创建任务计划，其中注册到系统这个环节还可以劫持系统中已注册的COM Handler（修改已有COM Handler对应的注册表项，使其指向自己的dll）
+通过reg add的方式，或通过reg import的方式
+通过注册表API
+通过INF文件的方式，通过INF文件修改注册表本质是SetupAPI.dll在修改注册表，这是一个白文件，也可以绕过部分安全软件的监测
+等等
+创建任务计划这个环节，还可以劫持系统中已有的任务计划（修改已有任务计划配置文件中的CLSID，使其指向自己的COM Handler），甚至可以将COM Handler设置为第二个动作，不同AV/EDR的侧重点是不同的，上述这么多方式，我相信总有一种对你有用
+2.进程链更干净
+AV/EDR或病毒分析师经常通过可疑的进程链来判定某个白文件是否被滥用，比如任务计划进程的子进程是cmd.exe、powershell.exe、rundll32.exe等，则被认为是可疑的，在某些严格的组织中，不仅仅是cmd.exe、powshell.exe，如果子进程是不常见的程序、或进程对应的程序位于非常见路径下（比如非C:\Windows\System32），均会触发告警
+但当使用COM Handler时，执行COM Handler的进程是dllhost.exe，所以任务计划进程的子进程是dllhost.exe，dllhost.exe载入dll也是一个常规操作，大大降低了可疑性
+正常创建一个任务计划，新进程会作为任务计划服务程序的子进程，如下图所示：svchost.exe -k netsvcs -p -s Schedule下面出现了cmd.exe，通常被认为是可疑的
+当使用COM Handler时，执行dll的是dllhost.exe，进程链变成了svchost.exe -&gt; dllhost.exe，命令行参数是/Processid:{6B9279D0-D220-4288-AFDF-E424F558FEF2}，很难被界定为是可疑操作
+3.参数更隐蔽
+很多AV/EDR也会通过进程的命令行参数来检测恶意行为，比如经典的mimikatz提取凭证时用到的参数
+privilege::debug
+sekurlsa::logonpasswords
+而COM Handler传给dllhost的是一串CLSID，很难被界定为是可疑参数
+​
+之前在护网行动中也使用过这项技术，在触发AV/EDR告警时，怀疑安全运营人员由于找不到恶意文件在哪里，甚至会将其加白
+0x4 COM Handler实现权限维持
+先捋一下底层逻辑：
+​
+当创建的计划任务被触发时，任务计划程序（此时作为COM客户端）从配置文件中获取CLSID传给COM运行时，COM运行时根据CLSID从注册表中查询DLL（此时作为COM服务端）的位置，COM运行时将DLL载入到内存后，从DLL中查找固定名称的函数DllGetClassObject
+​
+也就是说DLL首先需要实现导出函数DllGetClassObject，然后就是常规的，先创建类工厂（Class Factory）对象，再通过类工厂对象创建TaskHandler对象，最后通过TaskHandler对象中的方法Start执行恶意代码，其实我们就是实现了一个COM服务端
+​
+相应的实现过程分为三步
+开发一个DLL形式的COM服务端
+注册COM，将开发好的DLL注册到相应的注册表位置
+创建计划任务，只能通过XML或API的方式创建
+COM服务端开发
+Source.def，声明dllmain中需要导出的函数
+LIBRARY ComActionCpp
+EXPORTS
+    DllCanUnloadNow   PRIVATE
+    DllGetClassObject PRIVATE
+​
+dllmain.cpp，注释中包含相应解释
+#include &lt;initguid.h&gt;
+#include &lt;comdef.h&gt;
+#include &#34;ClassFactory.hpp&#34;
+#include &#34;TaskHandler.hpp&#34;
+
+// 此处的值需要是注册表中注册的CLSID
+extern &#34;C&#34; {
+    DEFINE_GUID(CLSID_TaskHandler, 0xECABD3A3, 0x725D, 0x4334, 0xAA, 0xFC, 0xBB, 0x13, 0x23, 0x4F, 0x12, 0x02);
+}
+
+extern &#34;C&#34; BOOL WINAPI DllMain(HINSTANCE hInstance, DWORD dwReason, LPVOID lpReserved)
+{
+    return TRUE;
+}
+
+#pragma warning(push)
+#pragma warning(disable: 28252)
+#pragma warning(disable: 28251)
+
+// COM运行时载入DLL后，会首先调用名为DllGetClassObject的函数
+// 创建类工厂对象后，传给COM运行时，COM运行时拿到类工厂对象后，创建TaskHandler对象
+// 最后将TaskHandler对象传给COM客户端（任务计划程序），由COM客户端调用其中的方法Start
+STDAPI DllGetCla
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

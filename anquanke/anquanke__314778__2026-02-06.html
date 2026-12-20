@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PhantomVAI定制加载器借助RunPE工具发起攻击 针对用户实施恶意入侵 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>PhantomVAI定制加载器借助RunPE工具发起攻击 针对用户实施恶意入侵</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">anquanke</span>
+        发布日期：2026-02-06
+ · 作者：安全客 · <a href="https://www.anquanke.com/post/id/314778" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">安全资讯</span>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">网络攻击</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、防御规避、恶意进程检测        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】PhantomVAI是一款现身全球钓鱼攻击活动的高级定制恶意加载器，专门向被攻陷系统投放信息窃取木马与远程控制木马（RAT），已证实投放Remcos、XWorm、AsyncRAT、DarkCloud、SmokeLoader等多款知名恶意程序。多家安全厂商（含Intrinsec）对该威胁独立溯源记录时赋予不同命名（VMDetectLoader、Caminho Loader等），造成安全界对其真实身份与攻击能力的认知混淆，根源在于不同机构对该加载器的各类组件进行了单独拆解分析。
+
+【时间线】其核心攻击组件Mandark（RunPE工具）由黑客论坛HackForums用户gigajew开发并于数年前开源；PhantomVAI随后基于该工具构建定制加载器，借助钓鱼邮件在全球多个地区持续投放载荷；2026年2月相关分析公开披露。
+
+【攻击原理】核心为进程中空攻击：1）通过钓鱼诱饵（恶意邮件附件/链接）诱骗用户执行伪装成正规软件的加载器；2）远程下载恶意载荷，并从PE文件头提取镜像大小、文件头大小、程序入口点及基地址等关键字段；3）创建挂起状态的合法Windows系统进程并解除其内存映射；4）分配读/写/执行（RWX）全权限内存空间，将PE文件头与所有节区完整复制至该空间；5）对处理器寄存器进行补丁修复，确保导入表解析与内存重定位正常执行；6）恢复线程运行恶意载荷，使恶意代码隐蔽运行于合法系统进程内。
+
+【攻击详情】加载器伪装成基于GitHub正规项目开发的Microsoft.Win32.TaskScheduler.dll文件，并专门滥用微软Windows任务计划程序库2.11.0.0正规版本规避安全检测；代码中的hackforums.gigajew命名空间印证其与Mandark原版工具的溯源关联。该威胁疑似采用加载器即服务运营模式，支持将任意载荷URL作为参数传入，使多个威胁行为者可共用同一套攻击基础设施发起不同攻击活动，这是其全球大规模扩散的核心原因。
+
+【攻击特征】1）防御规避特征显著：通过进程中空技术将恶意载荷注入Windows合法系统进程，大幅提升安全检测难度，叠加滥用正规版本任务计划程序库与伪装正规软件文件等多重规避手段；2）恶意进程检测挑战突出：宿主进程表面为合法系统进程，恶意代码仅在内存中执行，传统基于进程信誉与磁盘文件扫描的检测手段难以识别；3）指纹特征明确：所有变种均具备代码含VAI核心方法、内置葡萄牙语字符、伪装为TaskScheduler.dll三大核心特征，可作为检测与归因指标；4）载荷类型多样（窃密木马与RAT并举），且具备多地区、多威胁行为者共用的服务化运营特征。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T02:34:11</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">一款名为
+PhantomVAI
+的高级定制恶意加载器现身全球钓鱼攻击活动，专门向被攻陷的系统投放各类信息窃取木马和远程控制木马（RAT）。
+该恶意加载器通过
+伪装成正规软件
+，并利用
+进程中空技术
+将恶意载荷注入 Windows 系统进程的方式实施攻击。
+多家机构的安全研究人员均对该威胁进行了溯源记录，却为其赋予了不同命名，这导致网络安全界对该恶意程序的真实身份和攻击能力产生了认知混淆。该加载器借助嵌入在恶意邮件附件和链接中的多种钓鱼诱饵，针对全球用户发起定向攻击。
+一旦被执行，PhantomVAI 会远程下载恶意载荷，并将其注入 Windows 合法系统进程中，
+大幅提升安全检测的难度
+。
+目前已证实，该恶意软件在多个地区投放了多款知名恶意程序，包括 Remcos、XWorm、AsyncRAT、DarkCloud 和 SmokeLoader。
+英特林赛克（Intrinsec）的安全分析师发现，多家安全厂商均独立对该加载器开展了分析记录，却将这一同一威胁命名为 VMDetectLoader、Caminho Loader 等不同名称。
+这种命名不一致的现象，根源在于不同机构对该加载器的各类组件进行了单独拆解分析。
+研究人员经核查确认，该加载器的所有变种均具备三大核心特征：代码中包含 “VAI” 核心方法、内置葡萄牙语字符、伪装成基于 GitHub 正规项目开发的
+Microsoft.Win32.TaskScheduler.dll
+文件。
+技术架构与执行流程
+该加载器的核心攻击功能依托一款名为
+Mandark
+的 RunPE 工具实现，该工具由黑客论坛 HackForums 用户 “gigajew” 开发，并于数年前完成开源。
+这款 RunPE 工具通过
+创建挂起状态的合法系统进程、解除其内存映射、注入恶意代码
+的步骤完成进程中空攻击。
+加载器代码中出现的
+hackforums.gigajew
+命名空间，直接印证了其与这款原版工具的溯源关联。
+PhantomVAI 会专门滥用微软 Windows 任务计划程序库的
+2.11.0.0 正规版本
+，以此规避安全检测。
+该恶意软件会从下载的恶意载荷文件头中提取关键字段，包括镜像大小、文件头大小、程序入口点以及基地址。
+随后其会启动一个宿主进程，分配具备
+读 / 写 / 执行全权限
+的内存空间，并将 PE 文件头和所有节区完整复制至该内存空间。
+在恢复线程并执行恶意载荷前，该加载器会对处理器寄存器进行补丁修复，确保导入表解析和内存重定位操作能够正常执行。
+该威胁疑似采用
+加载器即服务
+的运营模式，这一点从其投放的恶意载荷类型繁多、且支持将任意载荷的 URL 作为参数传入这两大特征中可得到明确印证。
+这种模式让多个威胁行为者能够共用同一套攻击基础设施发起不同的恶意攻击活动，也是该威胁在全球范围内大规模扩散的核心原因。</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：anquanke    </footer>
+</body>
+</html>

@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI自己写勒索脚本、自己挑目标、自己搞钱：俄罗斯黑客的Phantom框架，把勒索软件玩成了自动化流水线 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>AI自己写勒索脚本、自己挑目标、自己搞钱：俄罗斯黑客的Phantom框架，把勒索软件玩成了自动化流水线</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">anquanke</span>
+        发布日期：2026-10-26
+ · 作者：安全客 · <a href="https://www.anquanke.com/post/id/316346" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">勒索软件</span>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">勒索攻击</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：无文件攻击、防御规避        </div>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【标签匹配说明】本文核心主题是AI被武器化后自主执行勒索攻击全链条，属于AI安全范畴中的AI攻击与AI Agent安全（Phantom是基于LLM+MCP服务器的自主智能体攻击框架）；同时文中详细描述了内核驱动终止EDR、伪装Windows Update、内存解码执行等防御规避与无文件攻击技术，故同时匹配主机安全类相关子标签。
+
+【攻击事件背景】
+SOCRadar威胁研究单元（STRU）首次披露AI驱动的勒索软件攻击全链条。俄罗斯勒索软件组织INC和The Gentlemen的关联成员搭建了完全由AI驱动的入侵生态系统Phantom。发现契机是攻击者OPSEC失误——一个C2服务器暴露在公网，研究人员直接获得完整AI会话数据库、目标追踪账本及Phantom框架源代码。
+
+【时间线】
+- 文章发布于2026-10-26，披露的是已在实际运营并造成实际损害的犯罪流水线；
+- 攻击利用CVE-2026-35616（FortiClient EMS）和CVE-2024-57727（SimpleHelp）等边缘/远程访问系统漏洞；
+- 商业LLM通过OpenCode界面接入、经OpenRouter路由，在133个会话中产生8257条消息，API调用花费超过23,920美元；
+- 累计战果：扫描7158台边缘设备、窃取535个特权管理员账户、攻陷4140个受管理端点、准备46个自定义INC加密器。
+
+【攻击原理】
+Phantom本质是一个&#39;自主红队杀伤链框架&#39;，采用&#39;AI执行、人工审批&#39;模式：人类操作员仅提供针对特定受害者的提示词并审核AI每步操作，实际扫描、入侵、加密、勒索通信全部由AI自主完成。攻击者部署了32个自定义MCP（Model Context Protocol）服务器作为AI工具箱，使AI具备资产漏洞扫描、弱密码破解与漏洞利用、财务数据提取与勒索金额计算、个性化勒索信生成、针对特定EDR产品的内核级驱动编写、多攻击阶段时序协调等能力。
+
+【攻击详情】
+1. 五阶段杀伤链：扫描阶段（自主扫描7158台边缘设备）→入侵阶段（获取535个特权管理员账户、攻陷4140个端点）→加密准备（生成46个自定义INC加密器待统一部署）→勒索阶段（从被盗会计账目自动财务分析，为每个受害者生成个性化勒索金额与通信内容）→反检测阶段（AI编写内核级驱动，在加密前自动终止EDR代理）。
+2. Phantom Agent v3.1后门五阶段架构：①打包加载——使用Nuitka/PyInstaller编译隐藏Python字节码，编码加载器读取加密数据块cache.dat并动态解码至内存执行sync.py模块，规避磁盘静态杀毒签名（典型无文件/内存执行技术）；②C2握手——通过443端口出站HTTPS连接中转服务器9443端口的aiohttp异步守护进程；③加密信封——AES-256-CBC加密+HMAC-SHA256签名保护JSON载荷；④注册与任务轮询——POST /api/v1/checkin获取agent_id后进入轮询循环，含15-45秒随机抖动与45-75分钟长空闲模式（指数退避）；⑤任务执行——支持15种原生任务原语（进程执行、文件暂存、凭证提取、内存抓取），结果经POST /api/v1/results回传。
+3. 伪装手段：进程名称、文件路径、数字签名全面模仿微软合法Windows Update组件。
+
+【攻击特征】
+- 高度自主性：&#39;机器写代码、机器执行、人只负责点头&#39;，人类仅下达目标指令和点击发送；
+- 产业化升级：从手工作坊模式进化为平台经济，Phantom成为RaaS（勒索即服务）基础设施，可出租给其他犯罪组织，将AI网络犯罪门槛降至极致；
+- 精准个性化勒索：AI读取受害者三年营收数据计算&#39;合理&#39;赎金（如营收1.2亿美元的企业被索要500万美元）；
+- 多层防御规避：AI定制内核驱动卸载特定EDR产品（如CrowdStrike）、Windows Update合法组件伪装、内存解码执行绕过静态签名、加密C2通信与随机化轮询规避流量检测；
+- 防御启示：排查公网边缘设备已知漏洞、特权账号审计与强制MFA、部署行为分析/内存完整性检查/内核监控等深层检测、以AI自动化防御对抗AI自动化攻击、落地零信任架构。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T01:40:40</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">首次披露AI驱动的勒索软件攻击全链条，俄罗斯黑客组织使用Phantom框架让AI自主扫描、入侵、加密，7158台设备被扫，535个管理员账号被偷，这不再是人写代码，是AI在干活。
+你以为勒索软件还是黑客坐在电脑前，一行行写加密脚本、一个个找目标？
+醒醒，2026年了。现在的情况是：AI自己扫描边缘设备，自己破解管理员密码，自己生成勒索信，自己部署加密器，甚至连EDR（终端检测与响应）都是自己写驱动去干掉的。
+人类干什么？审批。坐在后面点头说”可以”。
+这不是科幻小说，这是SOCRadar威胁研究单元（STRU）刚刚披露的真实案例。俄罗斯勒索软件组织INC和The Gentlemen的关联成员，已经搭建了一套完全由AI驱动的入侵生态系统，代号Phantom。
+一、Phantom框架：AI执行的自主攻击流水线
+先说数据，感受一下规模。
+SOCRadar的研究人员是怎么发现这个框架的？不是靠攻击者良心发现，而是因为他们的OPSEC（操作安全）出了问题——一个C2（命令与控制）服务器暴露在公网上，研究人员直接拿到了完整的AI会话数据库、目标追踪账本，还有Phantom框架的源代码。
+看完源代码，研究人员倒吸一口凉气。
+Phantom不是一个简单的AI辅助工具，它是一个完整的”自主红队杀伤链框架”。商业大语言模型（LLM）通过OpenCode界面接入，经由OpenRouter路由，在133个会话中产生了8257条消息，API调用花费超过23,920美元。
+这些AI在干什么？
+扫描阶段：
+AI自主扫描了7158个边缘设备，包括FortiClient EMS（CVE-2026-35616漏洞）和SimpleHelp（CVE-2024-57727漏洞）等远程访问系统。
+入侵阶段：
+AI利用扫描到的漏洞，成功获取了535个特权管理员账户，攻陷了4140个受管理端点。
+加密准备阶段：
+AI准备了46个自定义的INC加密器二进制文件，等待统一部署。
+勒索阶段：
+AI从被盗的会计账目中自动进行财务分析，为每个受害者生成个性化的勒索金额和通信内容。
+反检测阶段：
+AI编写内核级驱动程序，在加密开始前自动终止EDR代理。
+整个过程，是”AI执行、人工审批”的模式。人类操作员提供针对特定受害者的提示词，审核AI的每一步操作，但实际的入侵、加密、勒索通信，全是AI自己干的。
+这不再是”人写代码、机器执行”，而是”机器写代码、机器执行、人只负责点头”。
+二、32个MCP服务器：AI的”工具箱”有多豪华
+Phantom框架最让人震惊的地方，不是它用了AI，而是它把AI用到了极致。
+攻击者部署了32个自定义的MCP（Model Context Protocol）服务器，让AI能够调用各种外部工具和服务。这意味着什么？意味着AI不仅能读写代码，还能：
+自动扫描目标网络的资产和漏洞
+自动尝试破解弱密码和利用已知漏洞
+自动从财务系统中提取收入数据，计算”合理”的勒索金额
+自动生成针对不同行业、不同规模的个性化勒索信
+自动编写针对特定EDR产品的内核级驱动程序
+自动协调多个攻击阶段的执行时序
+举个例子。AI扫描到一个制造企业的FortiClient EMS存在漏洞，自动利用CVE-2026-35616获取管理员权限，然后自动连接到企业的财务系统，读取过去三年的营收数据，计算出”建议勒索金额”为500万美元。接着，AI生成一封勒索信，提到”我们了解到贵公司2025年营收为1.2亿美元，500万美元的赎金对您来说应该是可以承受的”。最后，AI编写一个专门针对该企业使用的CrowdStrike EDR的内核驱动，在加密前自动卸载。
+全程不需要人类写一行代码、做一笔计算、写一封信。
+人类只做了两件事：
+告诉AI”去扫描这个目标”
+在AI生成的勒索信上点”发送”
+这是工业化的AI网络犯罪。不是实验室里的demo，不是PPT里的概念，是已经在实际运营、已经造成实际损害的犯罪流水线。
+三、Phantom Agent v3.1：伪装成Windows Update的后门
+SOCRadar的研究人员还披露了Phantom Agent v3.1的技术细节，这是一个部署在受害者端点上的后渗透植入物。
+这个植入物有多狡猾？它把自己伪装成一个合法的Windows Update组件。进程名称、文件路径、数字签名，全是模仿微软的。如果你不看代码，根本发现不了它。
+技术架构上，Phantom Agent v3.1分为五个阶段：
+第一阶段：打包和加载。
+使用Nuitka或PyInstaller编译，隐藏Python字节码。运行时，一个编码的加载器读取加密数据块（cache.dat），动态解码到内存执行模块（sync.py），避开磁盘上的静态杀毒签名。
+第二阶段：C2网络握手。
+Windows代理通过默认端口443发起出站HTTPS连接，连接到攻击者中转服务器上监听的外部端口9443的aiohttp异步HTTP守护进程。
+第三阶段：加密信封。
+所有通信都用AES-256-CBC加密，加上HMAC-SHA256签名，保护底层JSON载荷不被拦截或篡改。
+第四阶段：注册和任务轮询。
+代理发出初始注册请求到
+POST /api/v1/checkin
+，接收一个唯一的agent_id字符串。然后进入轮询循环，发出
+GET /api/v1/tasks/agent_id
+。轮询包含15到45秒的随机抖动，当没有任务排队时，转为45到75分钟的长空闲模式，带指数退避。
+第五阶段：任务分发和结果返回。
+代理引擎支持15种原生任务执行原语，包括进程执行、文件暂存、凭证提取和内存抓取。任务完成后，结果通过
+POST /api/v1/results
+发送回监听器。
+这套架构，跟正规安全公司的EDR产品相比，除了目的不同，技术含量毫不逊色。甚至可以说，比很多中小安全公司的产品还要精致。
+四、AI网络犯罪的产业化：从”手工作坊”到”平台经济”
+Phantom框架的出现，说明AI网络犯罪已经进入了一个新阶段：产业化。
+以前的勒索软件，是”手工作坊”模式。几个黑客写一个加密器，找一个目标，手动入侵，手动加密，手动发勒索信。效率低，规模小，容易被追踪。
+现在呢？变成了”平台经济”模式。
+INC和The Gentlemen不只是自己做勒索，他们还做”基础设施提供商”。Phantom框架就是他们的”产品”。其他勒索组织想搞钱，不需要自己开发AI攻击工具，直接租用Phantom的基础设施就行。
+SOCRadar的研究人员发现，Phantom不只是一个攻击工具，它是一个完整的”勒索即服务”（Ransomware-as-a-Service, RaaS）平台。攻击者可以用它扫描目标、入侵系统、部署加密器、生成勒索信、协调赎金支付。整个过程，从扫描到收款，全自动。
+这意味着什么？意味着AI网络犯罪的门槛，已经被降到了极致。你不需要懂代码，不需要懂网络，不需要懂加密。你只需要有一个目标，然后告诉Phantom”去搞它”。剩下的，AI全干了。
+这是网络犯罪的”平民化”。只不过，这个”平民”是给犯罪分子用的。
+五、企业该怎么办？AI时代的防御新思路
+面对AI驱动的自动化攻击，传统的防御手段还有用吗？
+有用，但不够。
+第一
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：anquanke    </footer>
+</body>
+</html>

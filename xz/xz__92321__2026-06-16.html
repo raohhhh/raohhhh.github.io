@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>基于 BYOVD 的 Windows 内核态任意写（Arbitrary Write）免杀技术探讨 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>基于 BYOVD 的 Windows 内核态任意写（Arbitrary Write）免杀技术探讨</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-06-16
+ · 作者：YMsora · <a href="https://xz.aliyun.com/news/92321" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">漏洞分析</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：防御规避、权限提升        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">- 攻击事件背景
+本文是一篇技术博客（发布于2026-06-16），探讨基于 BYOVD（Bring Your Own Vulnerable Driver，自带漏洞驱动）的 Windows 内核态免杀技术。文章指出 Windows 10/11 的杀软策略愈发激进，引入大量底层 API Hook，传统注入、loader 分离加密、白加黑、加壳签名等免杀手段在最终拼组执行时仍会触发 Hook 检测，因此作者转向内核态进阶免杀路线。
+
+- 时间线
+文章为技术原理与实验分享，非真实攻击事件复盘，无攻击时间线。技术脉络为：传统用户态免杀（注入/loader/加壳）→ 受限于底层 Hook → 引入 syscall 直接内核调用 → 受限于驱动签名强制（DSE）→ 引入 BYOVD 加载微软白名单漏洞驱动 → 获得内核任意写原语 → 定位并终止杀软进程。
+
+- 攻击原理
+1. 权限提升（Ring3→Ring0）：正常程序无内核写权限，自写驱动又因无微软证书签名被拒。攻击者利用微软白名单中存在漏洞的合法签名驱动（示例使用 HackSysExtremeVulnerableDriver），通过 DeviceIoControl 与驱动通信，触发其 IOCTL 处理代码中直接使用用户态传入的 Type3InputBuffer 指针的缺陷，形成 WRITE_WHAT_WHERE 任意写原语，以 Ring 0 权限向任意内核地址写入任意数据。
+2. 内核地址泄露：利用未公开 API NtQuerySystemInformation（class=16，SystemHandleInformation）获取全系统句柄表，通过 OpenProcess 将目标进程句柄挂到自身进程后，在句柄表中比对 UniqueProcessId 与 HandleValue，取出 Object 字段即得到目标进程的 EPROCESS 内核地址。
+3. 终止杀软：结合 WinDbg 调试获取的版本相关偏移（示例为 EPROCESS+0x4B8），通过任意写原语将目标字段清零，实现 kill 杀软进程，从而绕过动态检测。
+
+- 攻击详情
+文章附完整 PoC 代码，攻击链路为：CreateToolhelp32Snapshot 快照遍历进程获取目标 PID → OpenProcess 申请句柄 → 循环 VirtualAlloc + 缓冲区倍增策略调用 NtQuerySystemInformation（处理 0xC0000004 长度不足返回码）→ 遍历句柄表定位 EPROCESS 地址 → CreateFileA 打开 \\.\HackSysExtremeVulnerableDriver 设备 → 构造 WRITE_WHAT_WHERE 结构（What 指向待写值 0，Where 指向 EPROCESS+0x4B8）→ DeviceIoControl 发送 IOCTL 0x22200B 完成内核写入。作者还提及后续可深入研究隐式加载 sys、更多未公开 API 等进阶方向。
+
+- 攻击特征
+① 防御规避特征明显：以&#39;免杀&#39;为核心目标，通过内核态操作绕过杀软在用户态 API 层的静态与动态 Hook 检测；② BYOVD 特征：滥用微软签名白名单漏洞驱动绕过驱动签名强制机制，属于典型的合法签名驱动滥用；③ 依赖未公开 API（NtQuerySystemInformation）进行内核信息泄露；④ 偏移量与 Windows 版本强相关，需 WinDbg 调试或盲打确定，体现版本敏感性；⑤ 攻击目标为安全软件进程本身（终止/致盲 EDR），属于典型的杀软对抗/致盲手法；⑥ 文章声明仅供合法合规安全研究与防御提升使用，PoC 以 notepad.exe 为实验靶标。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:59:38</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">基于 BYOVD 的 Windows 内核态任意写（Arbitrary Write）免杀技术探讨
+今天聊聊免杀，
+本技术及代码仅供合法合规的安全研究与防御提升使用，严禁用于任何非法攻击；因不当使用导致的系统崩溃或法律后果，均由行为人自行承担。
+流行的免杀大类基本分为一体的注入，但是这种对于静态分析较为明显，也是最初级的一种
+再者是引入加载器loader，也就是机器码与loader分开，这样可以大大降低被杀的风险，
+双边进行多重的分块强加密，最后进行拼组，对于免杀绕过效率会大大提高，我在之前
+也是手搓过一个示例，过了大部分杀软
+以及诸多DLL白加黑，加壳，签名等等的技术
+当然，今天的重点不是这些方法，
+这次主要谈谈内核态的进阶免杀理解
+都知道，杀软都是有静态和动态免杀的，而这些时候
+windows在10/11的杀软策略尤为激进，
+引入了大量的底层hook，即使加密在最后拼凑的时候还是会触发api的hook
+这里介绍其中一种进阶方法
+在windows底层api之下，存在systemcall，也就是内核方法的入门
+程序如果对于内核进行调用，是可以绕开常规hook的
+当然，正常的程序却没有随意写的权限，
+如果自己写改内存的程序也会没有正确的证书签名而被微软拒绝
+这里就要引入一个新概念了，也就是劫持ring3改ring0
+正常的驱动很多时候会向内存执行许多操作，
+比如调度电，提电压等等，
+但是如果是漏洞sys，就会有可以被劫持的写内存的接口，
+而windows底层api DeviceIoControl可以对于驱动进行通信
+如果说存在类似
+//直接获取用户态传入的原始结构体指针
+PWRITE_WHAT_WHERE pBuf = (PWRITE_WHAT_WHERE)irpStack-&gt;Parameters.DeviceIoControl.Type3InputBuffer;
+
+//直接赋值
+ULONG_PTR what = *(pBuf-&gt;What);
+PULONG_PTR where = pBuf-&gt;Where;
+
+// 用 Ring 0 权限向攻击者指定的任意内核地址写入任意数据
+*where = what;
+的代码，当然是可以更加复杂的，这只是一个最小示例
+在微软白名单的漏洞驱动进行加载后，就存在了内存任意写
+当然，任意写的目的还是kill杀软，这里就要引入下一个概念，
+也就是句柄了，在windows里handle无比重要，
+当我想kill一个程序的时候，必须拿到它在内存里的地址，
+windows的底层存在未公开api NtQuerySystemInformation
+这里注意需要二次分段传参为好，对于主机的影响是最小的，提前获取到内存盒大小
+在这里返回的内核句柄表的子参与prccess pid进行比对
+查找pid较为简单，类似函数如下
+DWORD GetProcessIdByPID(const wchar_t* procName) {
+    DWORD pid = 0;
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot != INVALID_HANDLE_VALUE) {
+        PROCESSENTRY32W entry;
+        entry.dwSize = sizeof(entry);
+        if (Process32FirstW(snapshot, &amp;entry)) {
+            do {
+                if (wcscmp(entry.szExeFile, procName) == 0) {
+                    pid = entry.th32ProcessID;
+                    break;
+                }
+            } while (Process32NextW(snapshot, &amp;entry));
+        }
+        CloseHandle(snapshot);
+    }
+    return pid;
+}
+提两个小知识，CreateToolhelp32Snapshot可以拍下当前所有状态的函数，也就可以查询了，
+这里也是利用这个原理，以及
+PROCESSENTRY32W entry;
+        entry.dwSize = sizeof(entry);
+是必须的，微软文档要求需传入。
+再往下，句柄的地址表基本上是句柄xxx，指向内核0xxxxxx，
+我们只有pid，可以通过openprocess api进行句柄信息的申请
+挂载在自身之后，我们就可以在大表中遍历了
+for (ULONG i = 0; i &lt; pHandleInfo-&gt;NumberOfHandles; i++) {
+    if (pHandleInfo-&gt;Handles[i].UniqueProcessId == currentPid &amp;&amp;
+        (HANDLE)(ULONG_PTR)pHandleInfo-&gt;Handles[i].HandleValue == hTargetProc) {
+        EprocessAddress = (ULONG_PTR)pHandleInfo-&gt;Handles[i].Object;
+        break;
+    }
+}
+Object也就拿到了指向目标程序的内核地址
+这样重点就剩下最后一步了，在找到了内存地址之后，就要算核心电源的地址了
+这之中存在偏移，在尝试了大量的调试甚至盲打之后，发现windbg其实挺一劳永逸的
+不同的版本的偏移不一样，调试就不赘述了
+当然注意的事还有很多，在申请句柄表的时候不清楚内存分配还炸了好几次
+后面就用小算法弥补了，
+免杀中这仅仅还是冰山一角，要学的东西还是很多hh
+比如在如何隐式加载sys，很多未公开api和进阶的方法
+逆流而上吧， YMsora~
+这里补下我手搓的小实验程序
+#include &lt;stdio.h&gt;
+#include &lt;windows.h&gt;
+#include &lt;tlhelp32.h&gt;
+#include &lt;iostream&gt;
+
+#define HAVE_IOCTL_ARBITRARY_WRITE 0x22200B
+#pragma comment(lib, &#34;ntdll.lib&#34;)
+
+typedef struct _SYSTEM_HANDLE_TABLE_ENTRY_INFO {
+    USHORT UniqueProcessId;
+    USHORT CreatorBackTraceIndex;
+    UCHAR ObjectTypeIndex;
+    UCHAR HandleAttributes;
+    USHORT HandleValue;
+    PVOID Object;
+    ULONG GrantedAccess;
+} SYSTEM_HANDLE_TABLE_ENTRY_INFO, *PSYSTEM_
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

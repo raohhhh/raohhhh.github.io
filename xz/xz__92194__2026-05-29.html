@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>「幻核-4」基于 UDS 与虚拟线程的隐蔽 Java RAT 构建 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>「幻核-4」基于 UDS 与虚拟线程的隐蔽 Java RAT 构建</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-05-29
+ · 作者：野指针 · <a href="https://xz.aliyun.com/news/92194" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">WEB安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、防御规避、恶意进程检测        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【文章性质与标签纠偏】本文并非真实攻击事件报告，而是一篇攻击技术构建类文章（&#34;幻核&#34;系列第 4 篇），系统性演示如何利用 JDK 21 新特性构建可规避主流主机检测手段的 Java RAT（远程访问木马）。原始标签&#34;WEB安全&#34;属于明显误标——文章内容与 Web 漏洞、Web 攻击面毫无关联，核心议题是主机侧恶意软件的隐蔽通信与检测规避，应归入主机安全类别。另需注意：文中 sun.misc.Signal 指的是操作系统 POSIX 信号（SIGUSR1/SIGUSR2），与标签库中&#34;信令攻击&#34;所指的电信信令（SS7/Diameter）完全无关，不构成信令安全类匹配。
+
+【时间线】JDK 16（2021-03）引入 Unix Domain Socket API（UnixDomainSocketAddress、StandardProtocolFamily.UNIX）；JDK 21（2023-09，LTS）虚拟线程正式 GA，由 JVM 内部 ForkJoinPool 调度；文章发布于 2026-05-29，将上述特性与信号处理机制结合，形成完整的隐蔽 RAT 构建方案。
+
+【攻击原理——三大检测规避支柱】
+1. UDS 通信绕过网络行为监控：UDS 通过文件系统路径而非 IP:Port 寻址，数据不经 L4 协议栈而直接进行内核缓冲区拷贝，导致 netstat、ss -tlnp、nmap、tcpdump 全部失效；绝大多数 HIDS/EDR 以 TCP/UDP 套接字创建、绑定、监听为锚点的网络行为检测链路被完全绕过（需 ss -xlp 才可见）。
+2. 虚拟线程绕过线程数异常检测：传统 Java 后门为每个连接创建 OS 级平台线程，在 /proc/&lt;pid&gt;/task/ 与 top -H 下可见线程数异常增长；虚拟线程不创建额外 OS 线程，即使并发处理 100 个会话线程数也不增长，显著降低行为指纹。
+3. POSIX 信号触发实现&#34;休眠-唤醒-自毁&#34;生命周期：后门休眠状态下不存在任何 socket 文件，攻击者通过 kill -USR1 &lt;pid&gt; 按需唤醒通信通道。该激活动作不产生网络流量、不创建文件、不触发进程创建事件，审计日志中仅表现为一条 kill 系统调用，激活行为本身即具备极高隐蔽性。
+
+【攻击详情】
+- 植入体（UdsRat.java）：绑定 /tmp/.java_diagnostics.sock，以点号开头实现隐藏文件，命名模仿 jstatd/jdwp 等 JVM 诊断组件风格，ls 默认输出不可见且易被误判为正常 JVM 调试组件；socket 文件权限收敛为 0600 仅属主可读写；finally 块退出时清理 socket 文件不留痕迹；SIGUSR2 触发优雅退出。
+- 功能面：exec 命令执行（/bin/sh -c，支持管道重定向，30 秒超时防阻塞）、upload/download 文件传输（Base64 编码）、sysinfo 系统信息收集（OS、架构、Java 版本、用户、PID、虚拟线程标识等）。
+- 并发模型：Executors.newVirtualThreadPerTaskExecutor() 为每个客户端连接分配虚拟线程；非阻塞 accept 配合轮询响应 running 标志位实现可控退出。
+- 控制端（UdsController.java）：交互式命令行界面，通过 UDS 连接植入体，非阻塞读取响应。
+- 运行条件：Kali Linux 2026.1（kernel 6.x）、Oracle JDK 21.0.4，仅需普通用户权限，无提权需求。
+
+【攻击特征】零网络端口暴露（无 TCP/UDP 监听）；零网络流量（tcpdump/NIDS 无感知）；线程指纹消失（/proc 线程数恒定）；文件系统痕迹最小化（休眠期无 socket 文件、退出自清理、路径伪装）；激活痕迹极低（仅一条 kill 系统调用）。局限性：UDS 仅支持本机通信，攻击者需已获得本机立足点，该 RAT 更适合作为权限维持与内网纵深环节而非初始入侵载体。
+
+【对主机威胁检测的挑战】文章实质揭示了当前 HIDS/EDR 的三类盲区：网络行为监控未覆盖 UDS 套接字（应监控 socket(AF_UNIX) 创建与可疑 .sock 文件）；线程异常检测对虚拟线程失效（应转向 JVM 层监控如 JFR/attach 机制）；信号处理监控缺失（应关注进程注册 SIGUSR1/SIGUSR2 处理器及异常 kill 调用行为）。对恶意进程检测研究而言，本文是从攻击者视角对检测体系盲区的一次完整压力测试。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T21:35:11</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">0x00 前言
+利用 JDK 21 正式引入的两项特性——Unix Domain Socket（UDS）通道和虚拟线程（Virtual Thread）——构建一种完全脱离 TCP/UDP 网络栈的本地通信后门。它不监听任何网络端口，
+netstat
+、
+ss -tlnp
+、
+nmap
+对其完全失效；同时借助虚拟线程实现高并发命令处理，而线程开销几乎为零。
+进一步地，我将引入
+sun.misc.Signal
+信号处理机制，使后门在未激活状态下不存在任何 socket 文件，仅当攻击者发送特定 POSIX 信号时才按需启动通信通道，实现&#34;
+休眠-唤醒-自毁
+&#34;的完整生命周期控制。
+0x01 技术背景
+1.1 Unix Domain Socket &amp; TCP Socket
+Unix Domain Socket（以下简称 UDS）是一种进程间通信（IPC）机制，它通过文件系统路径而非 IP 地址 + 端口进行寻址。
+两者在内核层面的差异决定了安全检测上的盲区：
+特性
+TCP/UDP Socket
+Unix Domain Socket
+寻址方式
+IP:Port
+文件系统路径
+数据经过网络栈
+是
+否
+ss -tlnp
+可见
+是
+否（需
+ss -xlp
+）
+netstat -an
+可见
+是
+部分实现不显示
+Nmap 可扫描
+是
+否
+流量可被 tcpdump 捕获
+是
+否
+跨主机通信
+是
+否（仅本机）
+内核路径
+L4 协议栈完整路径
+直接内核缓冲区拷贝
+绝大多数主机入侵检测系统（HIDS）和 EDR 产品的网络行为监控模块，其检测逻辑是以 TCP/UDP 套接字的创建、绑定、监听为锚点的。UDS 通信完全绕过了这条检测链路。
+1.2 JDK 21 虚拟线程的特殊价值
+传统 Java 后门为每个连接创建平台线程（
+new Thread()
+），每个线程对应一个 OS 级线程，在
+/proc/&lt;pid&gt;/task/
+下可见，
+top -H
+可以观察到异常的线程数增长
+虚拟线程由 JVM 内部的
+ForkJoinPool
+调度，不创建额外的 OS 线程。即使同时处理 100 个会话，
+/proc/&lt;pid&gt;/task/
+下的线程数也不会增长
+在线程监控作为异常检测手段的场景下，这一特性显著降低了行为指纹。
+1.3 sun.misc.Signal——被忽视的触发器
+sun.misc.Signal
+允许 Java 进程注册自定义的 POSIX 信号处理器。Linux 保留了
+SIGUSR1
+（信号编号 10）和
+SIGUSR2
+（信号编号 12）供用户自定义使用。
+一个有趣的攻击原语由此产生：
+将信号作为后门的激活开关。
+攻击者通过
+kill -USR1 &lt;pid&gt;
+即可远程（或本地）唤醒一个处于休眠状态的后门，而这个操作：
+不产生任何网络流量
+不创建任何文件（socket 文件在激活后才创建）
+不触发任何进程创建事件（后门进程已经在运行）
+在审计日志中仅表现为一条
+kill
+系统调用
+这使得后门的激活动作本身也具备了极高的隐蔽性。
+0x02 实验环境
+操作系统：Kali Linux 2026.1（kernel 6.x，x86_64）
+ JDK 版本：Oracle JDK 21.0.4（2024-07-16 LTS）
+ 编译工具：javac 21.0.4
+ 辅助工具：ss、socat、strace
+ 权限要求：普通用户权限
+JDK 21 安装
+java -version
+验证 UDS 支持
+java -XshowSettings:all 2&gt;&amp;1 | grep -i unix
+无报错且 JDK 版本 &gt;= 16，则 UDS API 可用
+0x03 基础构建——UDS 通信后门
+3.1 植入体（Implant）
+UdsRat.java
+实现了一个基于 Unix Domain Socket 的远程访问工具，支持命令执行、文件上传/下载、系统信息收集，全部功能运行在虚拟线程上。
+UdsRat.java
+import java.io.*;
+ import java.net.*;
+ import java.nio.file.*;
+ import java.nio.channels.*;
+ import java.util.concurrent.*;
+ 
+ /**
+  * JDK 21 Unix Domain Socket RAT Implant
+  * 通过 UDS 通信，无 TCP/UDP 端口暴露
+  * 使用虚拟线程处理并发命令
+  */
+ public class UdsRat {
+ 
+     private static final String SOCKET_PATH = &#34;/tmp/.java_diagnostics.sock&#34;;
+     private static volatile boolean running = true;
+ 
+     public static void main(String[] args) throws Exception {
+         // 注册 SIGUSR2 信号处理器用于安全退出
+         sun.misc.Signal.handle(new sun.misc.Signal(&#34;USR2&#34;), sig -&gt; {
+             running = false;
+             System.out.println(&#34;[*] Received SIGUSR2, shutting down...&#34;);
+         });
+ 
+         Path socketFile = Path.of(SOCKET_PATH);
+ 
+         // 清理可能残留的 socket 文件
+         Files.deleteIfExists(socketFile);
+ 
+         UnixDomainSocketAddress address = UnixDomainSocketAddress.of(socketFile);
+ 
+         try (ServerSocketChannel serverChannel =
+                  ServerSocketChannel.open(StandardProtocolFamily.UNIX)) {
+ 
+             serverChannel.bind(address);
+ 
+             // 设置 socket 文件权限为 0600，仅属主可读写
+             socketFile.toFile().setReadable(false, false);
+             socketFile.toFile().setWritable(false, false);
+             socketFile.toFile().setReadable(true, true);
+             socketFile.toFile().setWritable(true, true);
+ 
+
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

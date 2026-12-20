@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>现代C2框架中Beacon级联机制深度解析：TCP与SMB协议下的树状代理网络构建 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>现代C2框架中Beacon级联机制深度解析：TCP与SMB协议下的树状代理网络构建</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-02-27
+ · 作者：一天 · <a href="https://xz.aliyun.com/news/91645" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">安全工具</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：防御规避、横向移动        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+本文并非针对特定攻击事件的分析，而是对现代C2框架（Cobalt Strike、Sliver、Havoc等）中Beacon级联（Beacon Cascading）机制的技术深度解析。Beacon级联是攻击者（红队/APT组织）在突破边界后向内网纵深扩展的核心手段：在边缘出网主机上建立pivot（支点/网关），再从支点向内网纵深继续建立支点，直至将内网不出网主机级联成树状控制代理链。文章从协议选型、拓扑结构、数据结构设计、数据包构造到完整级联流程，系统还原了该攻击技术的实现原理，属于典型的内网横向移动与流量隐匿技术分析。
+
+二、攻击原理
+1. 树形拓扑架构：级联网络遵循两条核心规则——&#39;一个节点有且只有一个父节点&#39;、&#39;一个节点可以有多个子节点&#39;，构成树状代理链。选择树而非图的原因是避免多父节点导致的路由路径不唯一问题，降低路由算法复杂度。
+2. 源路由与逐跳封装：寻路算法基于源路由思想，从目标节点自下而上回溯父节点直至Gateway，Server根据路径对任务包进行逐层封装（CMD_FORWARD转发包嵌套内层命令包），实现跨隔离网段的命令下发与结果回传。
+3. 分层路由设计：每个节点只维护自己的邻居（上游唯一连接Upstream + 下游连接池Children），符合网络协议分层思想；中间节点对下游数据只做透明转发不做解析，注册与拓扑维护统一由Server处理，形成清晰的权限分层（RouteID与AgentID映射机制）。
+4. 协议胶合层：TCP Beacon凭借全双工特性和协议无状态性充当不同C2协议（HTTP/DNS）之间级联的通用桥梁；SMB Beacon则利用Windows域的信任基础设施充当胶合层。
+
+三、攻击详情
+1. TCP级联实现：以Cobalt Strike的connect命令为例，演示了三级网络（server&lt;-&gt;gateway1&lt;-&gt;pivot1&lt;-&gt;pivot4）的级联过程——Server下发connect任务包给gateway，gateway通过AddPivot与子节点建立TCP连接，子节点发送注册包经CMD_FORWARD逐层封装转发回Server完成注册（RegisterPivot建立routeID与agentID映射）。数据包采用TLV自定义协议（长度4B+命令类型1B+payload），核心命令包括CMD_EXEC、CMD_CONNECT、CMD_FORWARD、CMD_REGISTER、CMD_ACK。
+2. SMB级联实现：SMB Beacon（命名管道）在AD环境中通过445端口通信，子Beacon通过连接父Beacon暴露的命名管道实现反向级联。
+3. 级联清理机制：当gateway掉线时，Server通过Pivots.Links递归清理整个子树，保证路由通畅。
+
+四、攻击特征
+1. 横向移动特征：攻击者从出网边界主机（如192.168.3.0/24网段）出发，逐层渗透隔离网段（192.168.52.0/24、192.168.93.0/24、192.168.174.0/24），将不出网主机纳入控制，形成多级代理链，是典型的内网横向移动路径。
+2. 防御规避特征：（1）SMB级联支持无端口监听——子Beacon通过命名管道实现反向级联，在主机层不留TCP监听端口，规避端口扫描检测；（2）SMB流量伪装——在AD环境中，SMB流量（文件共享、组策略更新、认证票据交换均依赖445端口）比异常的TCP端口连接更&#39;正常&#39;，利用域信任基础设施实现流量隐匿；（3）逐跳封装使中间节点数据流呈现为普通转发流量，且中间节点无法解析下游注册信息，降低单点失陷后的暴露面。
+3. 流量特征：Beacon本身成为应用层路由器，Team Server的HTTP/DNS流量在gateway处转换为内部私有协议再透传，C2通信链路被重构为逐跳封装的代理链，增加流量分析与溯源难度。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T23:03:48</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">不知道各位师傅是否对Beacon的级联感到好奇呢？Beacon级联（Beacon Cascading）是现代C2框架（如Cobalt Strike、Sliver、Havoc等）中最精妙的设计之一，在边缘出网主机上建立一个pivot（支点，其实对于第一个支点我更习惯称为网关），之后并从这个支点向内网纵深，扩大战果，继续建立支点，直至将内网不出网主机级联形成树状的控制代理链。其实Beacon的级联它对比于socks代理、端口转发那样作为一个独立的服务组件存在，它更像是从网络隧道概念中移植一小部分功能融入到整个Beacon的生命周期，让Beacon本身成为一个应用层路由器。
+一、基础概念
+1.1 级联协议
+当然并非所有的通信协议协议都能承当级联网络的基底，在现代C2框架中常常将TCP、SMB作为Windows内网域中的级联协议。
+TCP Beacon
+之所以成为通用选择，不仅因为其全双工特性，更在于它的
+协议无状态性
+为封装提供了最大自由度，充当着不同协议的
+通用胶合层
+，适用在不同的操作系统。具体体现为当父Beacon作为gateway，将Team Server的HTTP/DNS流量转换为内部私有协议，再通过TCP socket连接透传给子Beacon。除此之外，在AD域中也存在TCP+SMB的组合形成级联。
+SMB Beacon
+（命名管道）的价值在于
+利用Windows域的信任基础设施
+，与TCP一样，SMB也可以充当着不同协议的
+通用胶合层
+，但它更多的是用在Windows上。在AD环境中，SMB流量比异常的TCP端口连接更&#34;正常&#34;——文件共享、组策略更新、认证票据交换都依赖445端口。更关键的是，SMB级联支持
+无端口监听
+：子Beacon通过连接父Beacon暴露的命名管道实现反向级联，这在主机层不留TCP监听端口，规避了端口扫描的风险。
+本人将以对网络代理一窍不通的小白身份初步学习网络代理方面的编程知识，力求以最简单有效的代码还原出级现代C2的级联功能。
+1.2 特定术语
+为了使级联网络易于维护和管理，它应该满足两条规则，请记住两条规则是整个网络运行的底层根基！
+规则1
+：一个节点有且只有一个父节点
+规则2
+：一个节点可以有多个子节点
+看着这两条规则，是否能让各位想到数据结构上的
+树
+呢？没错最初的思路就起源于树的拓扑结构。为什么是树而非图呢？这很好理解：
+路由算法的恶梦
+，由于图允许节点拥有多个父节点，导致server与目标节点的路径不唯一，需要的路由算法代码量和复杂度高了好几倍，我只是学习一下级联网络而已没必要引入图这种复杂的数据结构。
+由上面的两条规则很容易就构造出一个级联网络拓扑图出来。
+注意
+：在实际的C2服务器编写中，监听器（listener）才是与各个gateway保持着物理连接的角色，为了描述方便我下图中的拓扑结构忽略了监听器。
+从图片中可以找到以下路径
+路径1：server&lt;-&gt;getway1&lt;-&gt;pivot1&lt;-&gt;pivot4
+路径2：server&lt;-&gt;getway1&lt;-&gt;pivot2
+路径3：server&lt;-&gt;getway2&lt;-&gt;pivot3
+路径4：server&lt;-&gt;getway3
+其中
+路径1
+是非常典型的
+三级网络
+，
+路径3
+是典型的
+二级网络
+，下文将围绕这两条路径编写代码和运行过程的分析，不过在进行代码编写之前，有必要说几个定义：
+（一）
+Gateway (网关节点)
+：与 Teamserver 建立
+直连连接
+的 Agent，作为整个代理树的根锚点，所有来自子树的流量必须经过Gateway上报。
+（二）
+Pivot (跳板节点）
+：通过父节点
+间接注册
+到 Server 的 Agent，处于代理链中间层或末端
+（三）
+寻路算法（路由算法）
+：基于
+源路由
+思想的逐跳封装，即从目标节点从下往上寻找父亲节点，直到寻找到Gateway节点
+（四）
+连接上游（Upstream）
+：维护与父节点的
+唯一连接（很好的体现了规则1）
+，作为控制通道和数据出口，主要负责
+接收来自上游的数据
+、
+识别指令
+以及
+下行转发
+（五）
+管理下游 (Children)
+：维护到
+多个子节点
+的连接池（体现了规则2），实现代理链的纵向扩展，主要负责
+上行封装
+以及
+本地自治
+（六）
+级联网络（多级代理）
+：一种基于
+树形拓扑
+构建的
+分层代理架构
+，通过严格遵循&#34;单父多子&#34;的约束规则，将原本直接暴露的C2通信链路重构为
+逐跳封装
+的代理链。
+二、TCP级联
+2.1 CS的Connect命令
+在本篇文章我不会详细的介绍代码的编写，更侧重于流程分析数据流向，具体的源码就从github获取。
+TCP是C2常见的一种控制协议，在《
+C2通信协议解析（一）：HTTP(s)、mTLS、WebSocket、DNS-先知社区
+》我就详细的介绍了TCP协议的流量分帧、命令下发、命令执行和结果回显等C2协议中必备的流程，而在本文中会介绍一种更高级的玩法——TCP级联。
+TCP级联与socks代理的实现非常相似，都具备数据转发的能力。对于TCP级联，sever知道全局拓扑，而对于socks代理，每个节点相当于一个代理服务器且只负责数据的透明传输，当然这两者于我而言并没有太大的差异。
+为了引出TCP级联的相关概念，又要请出安全界的大杀器——CobaltStrike了，它有一个神奇的命令
+connect
+，可以通过tcp连接将处在隔离网段的目标形成级联网络，查看命令帮助。
+beacon&gt; help connect
+Use: connect [target]
+     connect [target] [port]
+
+Connect to a TCP Beacon and re-establish control of it. All requests for 
+connected Beacon will go through this Beacon.
+
+Use &#39;unlink&#39; to disconnect from a TCP Beacon.
+靶机环境
+①靶机1
+网段1（出网网段）：192.168.3.0/24
+网段2： 192.168.52.0/24
+②靶机2
+网段2：192.168.52.0/24
+网段3：192.168.93.0/24
+③
+靶机3
+网段3：192.168.93.0/24
+网段4：192.168.174.0/24
+步骤
+（一）
+生成三个监听器
+：①http类型的监听器，server监听192.168.3.1:4444；②tcp bind类型监听器，beacon监听器0.0.0.0:4444；③tcp bind类型的监听器，beacon监听器0.0.0.0:5555
+（二）
+生成三个beacon，并放置到相应的靶机上
+：http类型的beacon放置到靶机1中，监听4444端口的beacon靶机放置到靶机2中，监听5555端口的beacon放置到靶机2中
+（三）级联操作
+当靶机1上线到CS后，输入命令：
+connect 192.168.52.3 4444
+靶机2上线到了CS，可以看到明显的级联标志。
+在靶机2上，输入命令：
+connect 192.168.93.3 5555
+此时
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

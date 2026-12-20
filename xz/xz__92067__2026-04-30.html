@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PHP 过滤器链无文件远程代码执行（RCE）分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>PHP 过滤器链无文件远程代码执行（RCE）分析</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：PHP Filter Chain 无文件 RCE分析</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-04-30
+ · 作者：野指针 · <a href="https://xz.aliyun.com/news/92067" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">WEB安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：无文件攻击、防御规避        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+本文是对 PHP Filter Chain（过滤器链）无文件攻击技术的深度分析文章。该技术源自法国安全公司 Synacktiv 的研究（配套利用工具 php_filter_chain_generator），其核心价值在于将一个普通的本地文件包含（LFI）漏洞，在不写入任何文件的前提下直接升级为远程代码执行（RCE），属于典型的无文件攻击范式。文章发布于 2026-04-30，包含完整的原理推导、靶场搭建、漏洞利用复现、Payload 结构解析及防御检测方案，属于技术分析类文章而非真实攻击事件复盘，因此无攻击时间线。
+
+攻击原理：
+1. php://filter 元包装器机制：PHP 流包装器允许在读写流数据时通过 | 管道符链式应用多个过滤器，前一个过滤器的输出作为后一个过滤器的输入，构成数据变换管道。
+2. 字节注入（无中生有）：利用 convert.iconv.UTF-8.CSISO2022KR 编码转换的确定性副作用——任意输入经该转换后都会在输出开头追加 ISO-2022-KR 指示序列 \x1b$)C，实现从空流中注入已知字节；其他编码对（UTF-16/UTF-32 的 BOM 字节 \xff\xfe、UTF-7 的 + 前缀等）可注入不同前缀字节。
+3. 字节筛选：convert.base64-decode 会静默忽略所有非 Base64 字母表字符，充当&#39;噪声过滤器&#39;，滤除注入的杂质字节，仅保留有效 Base64 字符。
+4. 累积拼接：通过&#39;封装→注入→筛选&#39;的迭代循环，每次向结果字符串追加一个 Base64 字符，最终拼接出完整的 Base64 编码 PHP payload，经最后一次 base64-decode 还原为 PHP 代码并通过 include 执行。
+5. 位对齐处理：利用 UTF-7 转换将 Base64 填充符 = 变形为 +AD0-（非 Base64 字符被静默丢弃），避免解码截断；工具内部包含复杂的位移补齐计算以解决 Base64 3字节转4字符的位对齐问题。
+
+攻击详情：
+- 靶场环境：Docker（php:8.1-apache），漏洞代码为 include($_GET[&#39;page&#39;])，且 allow_url_include=Off（证明该攻击不受远程包含开关限制）。
+- 利用工具：php_filter_chain_generator，通过 --chain 参数指定目标 payload，--rawbase64 生成 Base64 中间态用于验证。
+- 利用流程：生成 webshell payload（&lt;?php system($_GET[&#34;cmd&#34;]);?&gt;）的 filter chain → URL 编码后作为 page 参数发送 → 通过 cmd 参数执行任意系统命令（id 等）。
+- 反弹 Shell：构造 &lt;?php eval($_POST[&#39;cmd&#39;]); ?&gt; 对应的 filter chain，配合监听端成功获取反弹 shell，实现完整 RCE 闭环。
+- Payload 结构：以 php://temp 空临时流为资源，由多个迭代单元构成，每个单元通过 base64-encode 封装保护已有数据、iconv 编码链在流前端注入含目标字符的杂乱字节、base64-decode 提纯滤除杂质，在内存中精准&#39;捏造&#39;出完整 payload，被作者称为&#39;字节炼金术&#39;。
+
+攻击特征：
+1. 无文件性：全程不落盘，payload 完全在内存中生成与执行，resource 指向 php://temp 空临时流，不依赖任何目标文件内容，绕过磁盘监控与文件完整性校验。
+2. 流量特征：请求参数中出现 php://filter、convert.iconv、convert.base64 等关键字组成的长链组合，可用于 IDS/IPS 与 WAF 检测。
+3. 防御规避能力：攻击利用协议包装器而非路径偏移，路径穿越过滤（str_replace(&#39;../&#39;)）完全无效；绕过文件权限、allow_url_include 限制等传统防御边界；利用 base64-decode 的容错性作为攻击生存空间。
+4. 确定性利用：依赖 iconv 编码转换中冷门但百分之百确定的转换副作用（BOM/转义序列），将底层设计的确定性转化为攻击载荷。
+5. 检测与防御方案：Suricata/Snort 规则（content 匹配 php://filter + convert.iconv + convert.base64 组合）、ModSecurity WAF 正则规则、Nginx/Apache 层查询字符串拦截；代码层采用静态白名单路由、协议头阻断 + realpath 物理路径锚定；环境层配置 open_basedir、allow_url_include=Off、disable_functions（system/exec 等）实现纵深防御。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T22:00:38</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>PHP Filter Chain 无文件 RCE分析</p>
+    <div class="analysis" style="white-space:pre-wrap;">0 引言
+通过精心构造
+php://filter
+链，在不写入任何文件的前提下，将一个普通的本地文件包含（LFI）漏洞直接升级为远程代码执行（RCE）。该技术的核心在于利用 PHP 流过滤器中的字符编码转换（
+convert.iconv
+）配合 Base64 编解码，从一个空资源或已知文件逐步&#34;生成&#34;任意字节序列，最终拼接出完整的 PHP 代码并通过
+include
+执行。
+免责声明：本文内容仅用于合法的安全研究、渗透测试学习及 CTF 竞赛。未经授权对他人系统进行测试属于违法行为，读者须自行承担法律责任。
+1 相关技术
+php://filter 流包装器机制
+PHP 的流包装器（Stream Wrapper）为文件操作提供了统一的抽象层。
+php://filter
+是其中一个元包装器（meta-wrapper），允许在读取或写入流数据时应用一个或多个过滤器（filter）进行数据变换。
+// 基本语法 
+php://filter/read=&lt;filter_list&gt;/resource=&lt;stream&gt;
+
+//读取文件并进行 base64 编码 
+include(&#34;php://filter/read=convert.base64-encode/resource=/etc/passwd&#34;); 
+
+// 多重过滤器通过 | 管道符连接 
+include(&#34;php://filter/convert.iconv.UTF-8.UTF-7|convert.base64-decode/resource=data://,test&#34;);
+过滤器可以链式组合，数据依次通过每个过滤器处理，前一个过滤器的输出作为后一个过滤器的输入。这种管道机制是构建 Filter Chain 攻击的基础。
+核心过滤器类型
+过滤器
+功能
+在攻击中的作用
+convert.base64-encode
+Base64 编码
+将二进制数据转为可控 ASCII 字符集
+convert.base64-decode
+Base64 解码
+清除非 Base64 字符，实现字符&#34;筛选&#34;
+convert.iconv.X.Y
+字符编码转换
+引入特定前缀字节，是生成任意字符的关键
+convert.quoted-printable-encode
+QP 编码
+将不可打印字符转为 =XX 格式
+string.rot13
+ROT13 变换
+辅助字符变换
+convert.iconv 与字符编码转换
+convert.iconv.&lt;input_encoding&gt;.&lt;output_encoding&gt;
+调用系统的 iconv 库进行字符集转换。不同编码之间的转换会引入特定的 BOM（字节顺序标记）或转义序列，这正是攻击的切入点。
+当使用
+convert.iconv.UTF-8.CSISO2022KR
+处理任意输入时，输出会被自动添加 ISO-2022-KR 的指示序列
+\x1b$)C
+（即 ESC $ ) C）。这个行为是确定性的且不依赖输入内容，意味着可以从&#34;无&#34;中生成已知字节。
+​
+空输入经过 CSISO2022KR 编码后产生固定前缀
+filter 中编码名支持 UTF8 和 UTF-8 两种写法
+用 xxd 展示更直观的十六进制视图
+这4个字节就是 ISO-2022-KR 的&#34;指示序列&#34;(designator) # \x1b = ESC (转义符), $)C = ISO-2022-KR 标识。
+是构造 PHP Filter 绕过与 RCE 链子的关键前置特征字节。
+攻击原理
+整个攻击的逻辑可以概括为：
+2 漏洞原理
+从零生成任意字节的数学逻辑
+如何从一个空字符串（或已知内容的文件）出发，通过纯粹的编码转换操作，生成任意目标字符串？
+阶段一：字节注入
+利用
+convert.iconv.UTF-8.CSISO2022KR
+向数据流注入已知字节
+\x1b$)C
+。每次调用都会在当前数据的开头追加这 4 个字节。通过其他编码转换（如 UTF-16、UTF-32、UCS-4 等），可以注入不同的 BOM 和转义字节。
+阶段二：字节筛选与变换
+convert.base64-decode
+的一个重要特性：它会静默忽略所有非 Base64 字母表中的字符（即不属于 A-Za-z0-9+/= 的字符）。这意味着可以先通过 iconv 引入包含目标字符的混合字节流，再通过 base64-decode 滤除&#34;噪声&#34;字节，只保留有效的 Base64 字符。
+阶段三：累积拼接
+重复执行&#34;注入→筛选&#34;循环，每次向结果字符串的特定位置追加新的字符片段，最终拼接出完整的 Base64 编码的 PHP payload，再通过最后一次
+convert.base64-decode
+还原为原始 PHP 代码。
+具体编码对利用
+通过穷举 iconv 支持的编码对组合，发现了多组可产生有用字节的转换：
+编码转换对
+产生的前缀字节
+Base64 有效字符
+UTF-8 → CSISO2022KR
+\x1b$)C
+C
+UTF-8 → UTF-7
++
+(特定输入)
++
+8859_1 → UCS-4
+4字节宽字符
+取决于输入
+UTF-8 → UTF-16
+\xff\xfe
+(BOM)
+/
+UTF-8 → UTF-32
+\xff\xfe\x00\x00
+/
+单字符生成的完整链路
+以生成字符 &#34;C&#34; 为例，展示一条完整的 filter 链路：
+3 环境搭建
+创建漏洞靶机
+# 1. 创建实验目录
+mkdir -p ~/lab/php-filter-chain &amp;&amp; cd ~/lab/php-filter-chain
+
+# 2. 创建带 LFI 漏洞的 PHP 文件
+cat &gt; vuln.php &lt;&lt; &#39;EOF&#39;
+&lt;?php
+// 存在文件包含漏洞
+$page = $_GET[&#39;page&#39;] ?? &#39;default&#39;;
+include($page);
+?&gt;
+EOF
+
+# 3. 创建 Dockerfile
+cat &gt; Dockerfile &lt;&lt; &#39;EOF&#39;
+FROM php:8.1-apache
+COPY vuln.php /var/www/html/index.php
+RUN echo &#34;allow_url_include = Off&#34; &gt;&gt; /usr/local/etc/php/php.ini
+EXPOSE 80
+EOF
+
+# 4. 构建镜像并启动容器
+docker build -t php-filter-lab .
+docker run -d --name filter-lab -p 8888:80 php-filter-lab
+启动靶机
+验证环境就绪
+正常的文件包含（base64 读取 /etc/passwd）
+curl &#34;http://localhost:8888/?page=php://filter/convert.base64-encode/resource=/etc/passwd&#34;
+验证 php://filter 可正常链式使用
+curl &#34;http://localhost:8888/?page=php://filter/convert.base64-encode|convert.base64-decode/re
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

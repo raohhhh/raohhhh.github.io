@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CVE-2025-48957：AstrBot AI 路径遍历与认证绕过后端调用链深度解析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>CVE-2025-48957：AstrBot AI 路径遍历与认证绕过后端调用链深度解析</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：CVE-2025-48957：AstrBot AI路径遍历与认证绕过后端调用链深度解析</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-28
+ · 作者：waxia · <a href="https://xz.aliyun.com/news/91469" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">- 攻击事件背景：AstrBot 是一款开源的大型语言模型（LLM）聊天机器人与开发框架，用于部署 LLM 对话服务。CVE-2025-48957 是影响其 3.4.4 至 3.5.12 之前版本的高危漏洞（CVSS 7.5），本质为认证绕过与路径遍历两个缺陷的组合：攻击者无需任何凭据即可远程读取服务器上的任意文件，直接导致 LLM 提供商 API 密钥、账户密码等核心敏感数据泄露。服务默认以 0.0.0.0 绑定并固定监听 6185 端口，外网可直接访问，漏洞暴露面极大，属于针对 AI/LLM 基础设施的典型攻击场景。
+- 时间线：受影响版本为 3.4.4 &lt;= 版本 &lt; 3.5.12；漏洞编号 CVE-2025-48957（NVD 已收录）；官方通过 commit cceadf222c46813c7f41115b40d371e7eb91e492 完成修复；本文发布于 2026-01-28，属于漏洞披露后的后端调用链深度复盘与代码审计。
+- 攻击原理：（1）认证绕过：请求中间件中先判断 request.path 是否等于 /api/chat/get_file，命中即直接 return，而 JWT 令牌的读取与校验（Authorization 头）位于该 return 语句之后，导致该路由的整个鉴权流程被跳过，形成未授权访问，作者推断这是开发失误（多写一个 return）造成的逻辑缺陷；（2）路径遍历：ChatRoute 继承 Route 基类，通过 self.routes 字典将 /chat/get_file 映射到 GET 方法的 get_file 处理函数，再由父类 register_routes() 以 /api 前缀注册到 Quart 应用；get_file 方法中通过 request.args.get(&#39;filename&#39;) 直接获取用户输入，再用 os.path.join(self.imgs_dir, filename) 与固定目录 data/webchat/imgs 拼接，全程未做任何过滤或规范化，filename 中包含 ../ 即可逃逸预设目录；后缀检查仅排除音频与图片文件，其余文件内容通过 QuartResponse(f.read()) 原样返回，最终实现任意文件读取。
+- 攻击详情：攻击者只需向目标发送单个未认证 GET 请求即可完成利用：GET /api/chat/get_file?filename=../../../config/cmd_config.json（Host 指向目标 6185 端口），即可读取 AstrBot 核心配置文件 cmd_config.json，获取 LLM 提供商 API 密钥、平台账号密码等敏感信息；攻击者还可继续构造 ../ 序列遍历读取服务进程权限可读的任意文件（系统配置、密钥文件等），窃取的 LLM API 密钥可用于盗刷模型调用额度、冒用受害者身份，造成直接经济损失。
+- 攻击特征：零认证利用，单个 GET 请求即可完成攻击，无需有效 Token 或任何交互；固定端口 6185 且绑定 0.0.0.0，便于外网扫描与批量自动化利用；请求中 filename 参数含 ../ 路径穿越序列并指向敏感配置文件；危害以敏感信息泄露为主（LLM API 密钥、账户密码），CVSS 7.5 高危；漏洞本质为 CWE-287（认证缺失）与 CWE-22（路径遍历）的组合，攻击对象为 AI/LLM 基础设施，泄露的核心资产是 LLM 密钥。修复方案：将免认证白名单收敛为 /api/auth/login 与 /api/file，恢复该路由的 Token 认证；使用 os.path.basename() 剥离文件名中的目录部分以阻断穿越；使用 os.path.realpath() 解析符号链接与真实路径，并以 real_file_path.startswith(real_imgs_dir) 前缀校验确保最终路径落在允许目录内。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T23:37:37</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>CVE-2025-48957：AstrBot AI路径遍历与认证绕过后端调用链深度解析</p>
+    <div class="analysis" style="white-space:pre-wrap;">漏洞简介
+AstrBot 是一款大型语言模型聊天机器人和开发框架。在 3.4.4 至 3.5.12 版本中存在一个路径遍历漏洞，可能导致信息泄露，例如泄露大语言模型提供商的 API 密钥、账户密码及其他敏感数据
+漏洞影响
+评分：7.5（高危）
+版本：
+3.4.4 &lt;=,&lt;3.5.12
+漏洞分析
+前端请求
+攻击者构造恶意请求包
+GET /api/chat/get_file?filename=../../../config/cmd_config.json HTTP/1.1
+Host: 192.168.1.100:6185
+User-Agent: curl/7.68.0
+Accept: */*
+Connection: close
+后端调用链
+return self.app.run_task(host=&#34;0.0.0.0&#34;, port=6185, shutdown_trigger=self.shutdown_trigger_placeholder)
+外网可访问，且端口固定为6185
+if request.path == &#34;/api/chat/get_file&#34;:
+            return
+        # claim jwt
+        token = request.headers.get(&#34;Authorization&#34;)
+在这里：如果请求路径恰好匹配 /api/chat/get_file，函数会立即通过 return 语句结束执行。由于 return 语句位于获取和验证 Authorization 头部的前面，因此所有后续的令牌获取和验证代码都被跳过，不会执行
+这就导致了路由
+/api/chat/get_file
+不需要认证就能够访问
+看到这里，应该是开发的失误，多打了个回车，从而导致的无认证访问
+接下来看看该路由是如何引发漏洞的
+可以看见ChatRoute继承了Route
+self.routes = {
+            &#39;/chat/send&#39;: (&#39;POST&#39;, self.chat),
+            &#39;/chat/new_conversation&#39;: (&#39;GET&#39;, self.new_conversation),
+            &#39;/chat/conversations&#39;: (&#39;GET&#39;, self.get_conversations),
+            &#39;/chat/get_conversation&#39;: (&#39;GET&#39;, self.get_conversation),
+            &#39;/chat/delete_conversation&#39;: (&#39;GET&#39;, self.delete_conversation),
+            &#39;/chat/get_file&#39;: (&#39;GET&#39;, self.get_file),
+            &#39;/chat/post_image&#39;: (&#39;POST&#39;, self.post_image),
+            &#39;/chat/post_file&#39;: (&#39;POST&#39;, self.post_file),
+            &#39;/chat/status&#39;: (&#39;GET&#39;, self.status),
+        }
+这里是注册路由端点/chat/get_file
+self.register_routes()
+然后调用父类Route的方法register_routes去注册
+跳到该方法看看
+def register_routes(self):
+        for route, (method, func) in self.routes.items():
+            self.app.add_url_rule(f&#34;/api{route}&#34;, view_func=func, methods=[method])
+当访问 GET /api/chat/get_file 时自动调用 self.get_file 方法
+这是
+get_file 方法，在该方法中
+filename = request.args.get(&#39;filename&#39;)
+获取filename传参
+with open(os.path.join(self.imgs_dir, filename), &#34;rb&#34;) as f:
+不检查filename参数，就使用os.path.join()拼接self.imgs_dir和filename
+self.imgs_dir是预设路径
+self.imgs_dir = &#34;data/webchat/imgs&#34;
+检查文件后缀，不是音频和图片的话就执行
+return QuartResponse(f.read())
+返回文件内容
+这就使得filename中存在../时，可导致路径跨越，从而造成任意文件读取
+漏洞修复
+allowed_endpoints = [&#34;/api/auth/login&#34;, &#34;/api/file&#34;]
+移除了 /api/chat/get_file，使得访问该路径时需要Token认证
+os.path.basename(filename)：剥离文件名中的目录部分
+os.path.realpath()：解析符号链接和绝对路径
+路径验证：
+real_file_path.startswith(real_imgs_dir)
+确保最终路径确实在允许的目录内
+参考
+https://github.com/AstrBotDevs/AstrBot/commit/cceadf222c46813c7f41115b40d371e7eb91e492
+https://github.com/AstrBotDevs/AstrBot/blob/v3.4.5/dashboard/src/router/MainRoutes.ts
+https://nvd.nist.gov/vuln/detail/CVE-2025-48957</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

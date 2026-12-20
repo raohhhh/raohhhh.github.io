@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>基于AI生成的WinRAR钓鱼网站攻防分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>基于AI生成的WinRAR钓鱼网站攻防分析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-04-28
+ · 作者：T0daySeeker · <a href="https://xz.aliyun.com/news/92047" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、LotL攻击、防御规避、恶意进程检测、权限提升、持久化        </div>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+2026年4月，安全研究人员监测到一起针对国内用户的WinRAR钓鱼网站攻击活动。该攻击的突出特点在于攻击者利用AI生成技术制作高仿真钓鱼页面，并通过搜索引擎优化（SEO投毒）使钓鱼网站在搜索&#39;www.rarlab.com&#39;关键词时排名仅次于官方正版网站。钓鱼域名与官方域名高度相似，页面设计甚至比官网更精致，包含详细的软件介绍与版本更新说明。攻击者还在恶意压缩包中掺杂正版WinRAR安装程序，以降低用户警惕性。
+
+【时间线】
+- 2026年4月24日：捆绑的正版winrar-x64-720.exe文件修改时间；
+- 2026年4月28日：分析文章发布；
+- 文章撰写期间：攻击者察觉攻击行为可能被曝光，将钓鱼网站下载地址从恶意压缩包临时替换为WinRAR官方正版下载地址，以规避检测、隐藏自身，待风声过后可能再次恢复恶意下载链接。
+
+【攻击原理】
+完整攻击链路：SEO投毒引流 → AI生成钓鱼页面诱导下载 → 自解压程序释放正版安装包与恶意载荷 → 恶意样本检查/提升管理员权限 → 多线程瘫痪系统安全防护（禁用ETW、令牌提权、禁用安全软件、终止杀软进程）→ 滥用合法Process Monitor驱动关闭安全软件进程 → COM接口创建计划任务持久化 → 执行内置shellcode → 外联C2（143.92.56.122:7788）接收后续加密载荷。
+
+【攻击详情】
+1. 钓鱼入口与伪装：搜索&#39;www.rarlab.com&#39;时第二个结果即为钓鱼网站；页面内容经千问、豆包两款AI工具检测均确认为AI生成，AI生成特征表现为文字表述过于规整、句式单一、部分内容存在逻辑冗余、缺乏官方站点的技术严谨性。
+2. 恶意文件投放：winrarlab-x64-52.zip内仅含自解压程序winrarlab-x64-52.exe，自解压命令将BenchmarkTool.exe与正版winrar-x64-720.exe静默解压到%temp%目录、智能更新覆盖旧文件并自动运行，同时释放.sys驱动文件，两个程序均请求管理员权限运行。
+3. BenchmarkTool.exe（核心恶意载荷）行为分析：
+- 权限检查与提权：检测当前是否以管理员权限运行，若否则调用ShellExecuteExA以管理员权限重新运行；运行中另通过DuplicateTokenEx、ImpersonateLoggedOnUser复制指定进程令牌句柄实现提权；
+- 环境探测：遍历系统进程检测火绒安全软件（HipsDaemon.exe、HipsTray.exe、HipsMain.exe）；
+- 字符串加密：使用多个解密函数（含XOR 0x5A异或解密）加密关键字符串，分析者基于AI构建IDA自动化解密脚本完成批量解密；
+- 禁用ETW：通过VirtualProtect将EtwEventWrite、EtwEventWriteEx、EtwEventWriteFull函数首字节改为0xC3（retn），暴力打补丁禁用ETW事件追踪；
+- 瘫痪安全软件：通过暴力卸载内核驱动、禁用服务项、修改系统注册表等方式瘫痪Windows Defender、腾讯电脑管家等主流安全防护机制；
+- 终止金山毒霸进程：kxescore.exe、kxetray.exe、kxesapp.exe、KSafeTray.exe、KSafe.exe、kwatch.exe；
+- 驱动滥用（LotL手法）：在temp目录释放Process Monitor驱动文件，调用NtLoadDriver加载至系统内核，随后通过驱动功能关闭360、火绒、QQ电脑管家、卡巴斯基、Avast、McAfee、Avira、金山、2345等50余个安全软件进程；
+- 二次确认：再次遍历进程检测MsMpEng.exe、HipsDaemon.exe、360tray.exe、avp.exe、ekrn.exe、QQPCTray.exe，确认安全软件已成功关闭；
+- 持久化：通过COM接口创建伪装成Adobe更新程序的计划任务，实现自启动持久化；
+- 载荷执行：调用CreateThread启动内置shellcode。
+4. Shellcode阶段行为：循环调用解密混淆代码解密shellcode载荷；动态获取API函数；调用CreateDirectoryA创建%AppData%下的78059E8700006DAC目录；调用CreateFileA打开该目录下&#39;1&#39;文件，若存在则读取内容并解密提取后续载荷；调用socket向143.92.56.122:7788发起外联请求，接收后续加密载荷数据。
+
+【攻击特征】
+- AI赋能攻击（新型手段）：利用生成式AI制作高仿真钓鱼页面，制作精良、内容详实，页面质量远超传统钓鱼站点，属于AI辅助网络攻击的典型实践；
+- 真假混杂投递：捆绑带正常数字签名的正版WinRAR安装程序（与官网Hash一致），降低用户与安全产品的警惕性；
+- 多层次防御规避：ETW函数补丁禁用、关键字符串加密、暴力卸载安全驱动、禁用服务、修改注册表、驱动级杀软进程查杀、二次进程确认；
+- LotL手法：滥用合法签名的Process Monitor驱动实现内核级安全软件进程关闭，并利用COM接口等系统原生机制创建计划任务；
+- 双重权限提升：ShellExecuteExA管理员权限重启与令牌复制模拟（DuplicateTokenEx/ImpersonateLoggedOnUser）并用；
+- 持久化隐蔽：计划任务伪装为Adobe更新程序；
+- 分阶段载荷加载：shellcode解密+动态API解析+本地文件缓存（%AppData%目录）+C2远程载荷拉取；
+- 反曝光意识强：攻击者发现被分析后临时将下载地址切换为官方正版链接以规避检测。
+
+【IOC】
+- 钓鱼下载地址：https://pub-e694d27497344c608babd0c00c8a9655.r2.dev/p7/winrarlab-x64-52.zip
+- winrarlab-x64-52.zip SHA256：354db49c4ba8b73075ce4f2b1064694d562653be2dc13009d2a2f01d9a53b2c5
+- winrarlab-x64-52.exe SHA256：1978e9515162c21bd2ea4c484fcceff79a812fcebc21b031929af804a1f5b98b
+- BenchmarkTool.exe SHA256：27e03b69d4b1763f6b2aa808d44bbc06a8ce2287e8bb2617fa361b45c649ad52
+- C2服务器：143.92.56.122:7788</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T22:08:52</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">概述
+近日，笔者监测到一个针对国内用户的WinRAR钓鱼网站，该网站利用AI生成逼真页面、仿冒官方域名排名，诱导用户下载携带恶意载荷的“WinRAR安装包”。
+与常规钓鱼站点不同，该网站页面利用AI技术生成，制作精良、内容详实，且攻击者还会通过掺杂正常WinRAR安装程序的方式降低用户警惕性。
+在本篇文章中，笔者将从钓鱼入口、站点特征、恶意文件分析等维度，全面拆解该钓鱼攻击的完整链路。
+钓鱼网站入口与伪装特征
+诱导入口
+通过分析，笔者发现攻击者通过搜索引擎优化手段，使钓鱼网站在搜索关键词
+&#34;www.rarlab.com&#34;
+时排名靠前。
+结合实际测试发现，搜索
+&#34;www.rarlab.com&#34;
+关键词后，第一个结果为WinRAR官方正版地址，第二个结果即为钓鱼网站。
+钓鱼网站域名与官方域名高度相似，极易被用户误点。
+相关截图如下：
+伪装细节
+访问该钓鱼网站后发现，其页面设计比WinRAR官方网站更为精致，包含详细的软件介绍、版本更新说明等内容。
+当用户点击“下载”按钮时，系统会跳转至第三方站点下载文件，下载地址为：
+https://pub-e694d27497344c608babd0c00c8a9655.r2.dev/p7/winrarlab-x64-52.zip
+相关截图如下：
+钓鱼网站分析
+AI生成站点
+在浏览此网站的过程中，笔者发现此网站的每个页面内容都介绍的挺详细。
+但是细细品味文字后，就会感觉具有明显的AI生成痕迹：文字表述过于规整、句式单一，部分内容存在逻辑冗余，且缺乏官方站点的技术严谨性。
+为验证这一判断，笔者使用国内千问、豆包两款AI工具对页面内容进行检测，两款工具均明确反馈该网站内容为AI生成。
+千问反馈的结果如下：
+豆包反馈的结果如下：
+网站页面截图如下：
+正常网站对比
+对比WinRAR官方网站（
+https://www.win-rar.com/download.html
+），发现官方站点风格简洁，无多余冗余内容。
+相关截图如下：
+winrarlab-x64-52.zip
+文件名称：winrarlab-x64-52.zip
+文件大小：4085202 字节
+MD5     ：7344613C530FCA8E64956AB4E5A57A27
+SHA1    ：EFC280AF6E0E5DF1E3E6D5D98049DB53647E4652
+CRC32   ：AF16F11A
+SHA256  ：354db49c4ba8b73075ce4f2b1064694d562653be2dc13009d2a2f01d9a53b2c5
+压缩包
+尝试对钓鱼网站中下载的压缩包进行分析，发现此压缩包中仅有一个winrarlab-x64-52.exe文件。
+相关截图如下：
+winrarlab-x64-52.exe
+文件名称：\winrarlab-x64-52\winrarlab-x64-52.exe
+文件大小：109066580 字节
+MD5     ：E2092D3EF631DE0EF4AE1FB2564352EC
+SHA1    ：17C0B2D3DC011EA5689D3004145F85C9B83255E7
+CRC32   ：018A331F
+SHA256  ：1978e9515162c21bd2ea4c484fcceff79a812fcebc21b031929af804a1f5b98b
+自解压程序
+尝试对winrarlab-x64-52.exe文件进行分析，发现winrarlab-x64-52.exe文件是一个自解压程序。
+自解压命令如下：
+Path=%temp%
+Setup=BenchmarkTool.exe
+Setup=winrar-x64-720.exe
+Silent=1
+Overwrite=1
+Update=U
+梳理自解压命令功能为：把BenchmarkTool.exe、winrar-x64-720.exe文件静默解压到%temp%目录、智能更新覆盖旧文件，解压完自动运行两个程序。
+相关截图如下：
+释放文件
+模拟运行winrarlab-x64-52.exe程序自解压流程，发现此样本运行后，除了会释放BenchmarkTool.exe、winrar-x64-720.exe样本，还会释放一个sys驱动文件。同时，BenchmarkTool.exe和winrar-x64-720.exe样本还均会请求申请管理员权限运行。
+相关截图如下：
+winrar-x64-720.exe
+文件名称：\winrarlab-x64-52\winrar-x64-720.exe
+文件大小：3820168 字节
+文件版本：7.20.0
+修改时间：2026年4月24日 01:10:24
+MD5     ：273FD2329712084F98F4BA825B8F7CEC
+SHA1    ：EE8E5C7F1BE09201386F94E04E2DCB76CF0D07B4
+CRC32   ：11B9C24B
+SHA256  ：cfca124c2141b4171cebad48cc286751910b408aec69767db2bc3af38f277a06
+数字签名
+通过分析，发现此样本携带了正常的数字签名。
+相关截图如下：
+正常安装包
+尝试访问WinRAR官网
+https://www.win-rar.com/download.html
+，发现此样本与官网提供的WinRAR压缩软件Hash相同。
+相关截图如下：
+BenchmarkTool.exe
+文件名称：\winrarlab-x64-52\BenchmarkTool.exe
+文件大小：251904 字节
+文件版本：5.11.717.71
+MD5     ：FFB45FA14E5DD1C189E8D6F4BF6E170B
+SHA1    ：7021FF8CF42B596A28752F186EA6A9716B215740
+CRC32   ：F0BDAA9D
+SHA256  ：27e03b69d4b1763f6b2aa808d44bbc06a8ce2287e8bb2617fa361b45c649ad52
+检查是否管理员权限运行
+通过分析，发现此样本运行后，将检查当前程序是否是以管理员权限运行的，若非管理员权限运行，则将调用 ShellExecuteExA 函数以管理员权限再次运行当前程序。
+相关代码截图如下：
+检测火绒安全软件
+通过分析，发现此样本运行后，将遍历系统进程，判断是否存在火绒安全软件相关进程：HipsDaemon.exe、HipsTray.exe、HipsMain.exe。
+相关代码截图如下：
+解密函数
+通过分析，发现此样本使用了多个解密函数对关键字符串进行加密处理。
+相关解密函数代码截图如下：
+由于样本中携带了大量加密字符串，因此，笔者基于AI构建了一个字符串解密脚本，可实现加密字符串的自动化解密。
+解密脚本如下：
+import idaapi
+import idc
+import idautils
+
+XOR_KEY = 0x5A
+DECODE_FUNC_ADDR = 0x00007FF6E0875350  # 你的 FUN_decode2 地址
+
+def deco
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

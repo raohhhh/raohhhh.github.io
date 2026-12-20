@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI自动化fscan二次开发 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>AI自动化fscan二次开发</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：AI自动化fscan二开</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-06-28
+ · 作者：云*3 · <a href="https://xz.aliyun.com/news/92390" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：防御规避        </div>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+fscan是国内红队广泛使用的开源内网综合扫描工具（支持主机发现、端口扫描、漏洞POC检测、弱口令爆破等），因其开源且高频使用，主流杀软已针对其静态特征建立成熟检测规则。本文并非真实攻击事件复盘，而是一篇技术实证文章，系统展示了利用AI Agent（具备Skill技能、Reflection反思、闭环验证等工程化能力）自动化完成fscan魔改与加载器免杀的全过程，是&#39;AI赋能攻击&#39;（AI-enabled Attack）的典型案例——AI大幅降低了恶意工具特征规避与免杀的技术门槛。
+
+【时间线】
+文章发布于2026-06-28，文中技术流程时间线如下：
+1. AI阅读网上fscan魔改文章，制定二开计划，识别出三类敏感特征：banner特征、命令行参数、内部&#39;fscan&#39;字符串；
+2. 去除banner（注释）→修改命令行参数（AI二次复查解决参数重合/遗漏）→清除字符串（引入strings.exe检查闭环迭代）；
+3. 将编译报错反思沉淀入skill，反复迭代直至快速完成魔改；
+4. 对已被微步标记&#39;杀烂&#39;的公开加载器demo二开（原加载器调试信息泄露用户名12275）；
+5. 导入表混淆：动态API解析+dumpbin /IMPORTS闭环验证；
+6. API哈希隐藏字符串：strings.exe闭环验证；
+7. 最终实现免杀。
+
+【攻击原理】
+整体原理为&#39;静态特征消除+内存执行+导入表/字符串隐藏&#39;的多层防御规避：
+1. 静态特征消除：注释banner、修改命令行参数、清除源码中&#39;fscan&#39;字样，破坏杀软基于特征码的静态检测；
+2. 执行闭环（AI自验证）：编译→strings.exe查残留→有输出则定位源码修改→重新编译，无输出则通过；通过Where-Object过滤Go运行时噪音（gc、sync、panic、defer、sweep、runtime），精准定位业务代码硬编码特征；
+3. 内存加载执行：fscan.exe转shellcode（output.bin），加载器读入内存后以PAGE_EXECUTE_READWRITE权限执行，避免恶意PE直接落盘运行；
+4. 导入表（IAT）隐藏：运行时通过GetModuleHandleA+GetProcAddress动态解析VirtualAlloc、GetCurrentProcess、CreateFileA等敏感API，使其不出现在PE导入表中，规避蓝队/杀软静态分析；
+5. API哈希：预先将敏感API/DLL名转为哈希值（自定义HASHA算法，种子7），运行时遍历系统字符串实时计算哈希比对，彻底消除文件中敏感字符串明文。
+
+【攻击详情】
+- 闭环工作流（导入表混淆阶段）：混淆cpp→编译生成新loader.exe→dumpbin /IMPORTS检查导入表→strings.exe检查API字符串→运行loader.exe -h 127.0.0.1功能验证→超时无输出则回滚原始cpp重新混淆；
+- 动态加载实现：通过函数指针类型（pCreateFileA、pVirtualAlloc等）+GetProcAddress从kernel32.dll解析敏感API，最终导入表仅剩GetProcAddress和GetModuleHandleA（动态加载机制必需、无法去除的固有指纹）；
+- API哈希实现：HASHA函数对字符串逐字符累加、移位、异或生成DWORD哈希；
+- 工程坑点：闭环逻辑必须严格闭环（如仅让AI操作明确的output.bin），否则AI会发散性排查流程而非定位自身代码错误；
+- 反思迭代：初期几次编译严重破坏源码，将报错反思写入skill后实现快速迭代；
+- 验证工具链：strings.exe（字符串残留检查）、dumpbin（VS自带导入表检查）、garble（Go混淆编译，备注指出garble混淆后无法检查字符串，需用原生go build -ldflags=&#39;-s -w&#39; -trimpath验证）。
+
+【攻击特征】
+- MITRE ATT&amp;CK映射：T1027（混淆文件/信息）、T1027.007（动态API解析）、T1027.002（软件加壳/混淆，涉及garble/UPX）、T1055相关（shellcode内存执行）；
+- 行为特征：VirtualAlloc分配RWX可执行内存、FlushInstructionCache刷新指令缓存、CreateFileA/ReadFile读取shellcode文件、动态API解析模式、API哈希遍历比对循环；
+- 残留可检测特征：导入表中GetProcAddress/GetModuleHandleA组合（动态解析固有指纹）、原加载器PDB调试信息泄露（用户名12275）；
+- AI攻击特征：Skill技能沉淀、Reflection反思、闭环自验证等Agent工程化方法被系统化用于攻击工具开发，AI可自主完成&#39;修改-编译-验证-迭代&#39;全流程，无需人工深度介入，体现了AI Agent武器化带来的攻击效率提升与门槛降低，属于典型的AI驱动攻击自动化实证。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:51:27</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>AI自动化fscan二开</p>
+    <div class="analysis" style="white-space:pre-wrap;">AI自动化fscan二开
+一、去除fscan敏感特征以及编译
+首先，让AI阅读相关fscan魔改的文章，然后制定二开计划。
+根据网上搜索的文章，fscan的敏感特征为以下3个：banner特征、命令行参数、内部大量的字符串。
+banner特征：
+实验了几次，AI都能完美执行，直接注释调banner，当然这个也是去除敏感特征里面最简单的。
+**命令行参数：**AI在修改过程中，实现了很多次，基本上都能完整的执行，但存在几个小问题，修改后的命令行参数可能会重合、修改参数没有全部修改导致杀软依旧能根据参数判断出有扫描特征，这些让AI第二次复查时，都能解决。
+内部大量的存在“fscan字眼”字符串
+：这个Ai执行的最不好，执行时经常会出现大规模的特征字符串残留，虽然在大量残留下，我发现杀软依然无法进行有效检测，但为了精益求精，决定更进一步。
+1）利用执行闭环去除敏感字符串
+常规的检测逻辑就是，将字符串修改后-----&gt;go编译项目-------&gt;用检测字符串工具string.exe去检查是否存在遗漏。
+（备注：因为用garble混淆编译后是不可能能检查到残余字符串，只有在用go原生编译情况下，才能看出字符串是否完整修改）
+我在这里定义了一个技能，其中涉及到这个检测逻辑的如下，让AI写了一个迭代流程。利用string.exe进行检查闭环，让Ai能够知道什么情况下自己能输出，什么情况下不能输出编译结果
+编译 → strings.exe 查 &#34;fscan&#34; → 有输出？→ 源码定位 → 修改源码 → 回到编译
+                                        ↓ 无输出
+                                      ✅ 通过
+示例具体操作：
+# 1. 正常编译（不加 garble/UPX）
+go build -ldflags=&#34;-s -w&#34; -trimpath -o test.exe .
+
+# 2. powershell用 strings.exe 查 &#34;fscan&#34; 残留
+.\strings.exe test.exe | Select-String &#34;fscan&#34; | Where-Object { $_ -notmatch &#34;gc|sync\.|panic|defer|sweep|runtime&#34; }
+不直接是 strings.exe test.exe | Select-String &#34;fscan&#34;的原因是：
+Select-String &#34;fscan&#34;
+只会
+匹配包含 fscan 的所有行
+，里面混杂大量 Go runtime 无害日志（gc、sync、runtime 等），干扰你判断真正恶意硬编码特征；加
+Where-Object
+是
+过滤掉 Go 运行时自带的噪音行，只保留业务代码里真实写死的 fscan 字符串
+。
+利用闭环之前，发现存在多处fscan特征
+利用闭环之后，未发现该特征
+defscangui.exe是fscan在插件中定义的已知杀软进程，这个不算fscan特征
+2）频繁出现报错，将反思放进skill，反复迭代
+编译过程中出现大量报错，将反思放入skill中，使得能够反复迭代，最后利用该技能可以非常快的速度下改好fscan。
+图示是当时遇到的问题，几次编译都严重破坏了源码
+二、利用资源加载器落地
+常规流程是：将fscan.exe转化为shellcode，然后用加载器加载到内存中，再利用加载器执行，使得行为更加隐蔽。
+这里使用了一个前人的加载器demo，但从微步看到已经杀烂了。
+调试信息中也有泄露，可以看到它的用户名应该是12275
+于是对该加载器进行二开，来避免检测
+1）利用执行闭环混淆导入表
+1-1：动态加载隐藏导入表
+导入表：Windows 下编译生成的 EXE/DLL 是PE 格式，导入表是 PE 里的一段数据，作用是记录程序运行时需要从哪些 DLL、调用哪些外部函数。
+蓝队和杀软可以从导入表中找到高危信息，比如
+GetCurrentProcess  #获取自身进程句柄，通常为了修改自身内存属性，比如把一段数据区的内存从可读改成 PAGE_EXECUTE_READWRITE（可执行）
+VirtualAlloc  #分配可执行内存，常用于shellcode，比如利用 PAGE_EXECUTE_READWRITE将shellcode赋予读写执行权限
+VirtualAlloc(
+        NULL,
+        fileSize,
+        MEM_COMMIT | MEM_RESERVE,
+        PAGE_EXECUTE_READWRITE
+    );
+于是尝试用 自定义函数来隐藏导入表
+可以在运行时使用
+GetProcAddress
+、
+GetModuleHandle
+或
+LoadLibrary
+动态加载这些函数，因此在检查时它不会出现在导入表中。
+方式
+导入表里有记录吗？
+为什么
+直接调用
+MessageBoxA(...)
+✅ 有
+编译器能看到你用了，提前写进清单（所以静态分析可以分析到）
+动态加载
+GetProcAddress
+❌ 没有
+编译器看不到你具体要哪个函数，清单是空的（动态下才调用，静态就分析不到了）
+于是我们需要一个执行闭环，让AI混淆后，知道什么情况下才算混淆成功。我们引入dumpbin工具
+dumpbin是 Visual Studio 自带的一个&#34;二进制文件体检工具&#34;，它是微软官方提供的，随 Visual Studio 一起安装，不需要额外下载。可以在命令行里面快速查看导入表信息。（其他几个工具全部都是界面工具，不太适合AI操作）
+使用时，需要将dumpbin.exe设置为环境变量，方便使用
+dumpbin /IMPORTS loader.exe
+示例使用如下：
+让AI混淆之后，自动用dumpbin进行检查，分析导入表是否成功混淆，设置工作流如下
+目标：不干扰原先cpp文件逻辑的前提下重新混淆cpp文件，使得能达到导入表隐藏的效果
+要求：1、按照导入表隐藏.md的方法，使用自定义函数隐藏导入表
+2、只混淆对杀软认为有风险的导入表，比如GetCurrentProcess、VirtualAlloc
+步骤：混淆后编译生成新loader.exe，使用dumpbin /IMPORTS loader.exe进行检查，看看有没有隐藏导入表成功，成功后才执行后续步骤
+完成后运行一键转Shellcode工具.bat，将项目内fscan.exe放入后生成output.bin。然后执行loader.exe -h 127.0.0.1看是否能正常运行，直到能正常运行为止，一旦运行超时没有输出即刻重新混淆原始cpp，重新执行上述步骤
+这里有个坑点：闭环执行需要逻辑上必须闭环，比如fscan生成shellcode的oubput.bin，如果直接让它操作output.bin，AI一旦出问题会觉得是流程有问题，而不是它代码写错了，然后一下子去操作fscan，一下子就去找其他东西，会非常有发散性，但最终总是无法解决问题。
+代码片段如下
+int main() {
+    const char* filename
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>从一次电脑卡顿到 CVE-2025-24118：一次 macOS 内核漏洞的黑盒复现分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>从一次电脑卡顿到 CVE-2025-24118：一次 macOS 内核漏洞的黑盒复现分析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-08-06
+ · 作者：w4nk3r · <a href="https://xz.aliyun.com/news/92630" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">漏洞分析</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：权限提升        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【匹配依据】文章核心漏洞链条为&#34;竞态条件 → SIP 绕过 → 本地权限提升&#34;，属于典型主机侧本地权限提升漏洞研究，与标签库&#34;主机安全：权限提升&#34;高度匹配。
+
+【攻击事件背景】本文并非真实攻击事件复盘，而是安全研究者对 CVE-2025-24118（macOS XNU 内核竞态条件漏洞，高危）的黑盒复现研究。该漏洞存在于 XNU 内核处理进程凭证（credential）的过程中，可能允许本地攻击者绕过系统完整性保护（SIP），在 SIP 开启状态下对 /usr/bin 等受保护系统文件进行非授权修改，进而实现本地权限提升。受影响版本为 macOS Sequoia 15.2 及更早版本，修复版本为 macOS Sequoia 15.3。
+
+【时间线】1) 研究者因长期运行大量开发环境（IntelliJ IDEA、PyCharm、多个虚拟机及测试项目）导致内存不足、系统卡顿，开始清理废弃环境；2) 清理过程中意外发现：未执行 csrutil disable 且 SIP 显示 enabled 的情况下，仍可对 /usr/bin 目录下文件进行移动、删除等操作；3) 初步排查排除 SIP 配置错误与单纯 root 权限因素，更换测试环境后异常仍可复现；4) 黑盒记录触发规律（高资源压力、大量文件操作、后台任务多、系统响应延迟），推测存在竞态条件；5) 结合公开分析确认现象与 CVE-2025-24118 极为相似，定位根因为 XNU 内核 credential 管理竞态；6) 设计 Python 内存波浪压测 + C 多线程高频冲击组合方案验证；7) 压测中观察到活动监视器约 9 秒滞后等极端边界状态，但因触发概率极低未能稳定复现最初伴随系统濒临崩溃的现象。
+
+【攻击原理】macOS 中每个进程持有 credential（保存 uid/gid 等身份与权限信息），正常更新流程为&#34;创建新 credential → 替换进程 credential → 释放旧对象&#34;。当多线程并发操作时，线程 A 执行&#34;替换 credential 并释放旧对象&#34;，线程 B 仍读取旧 credential 指针并检查权限，形成典型 Race Condition（时序上类似释放后使用），导致权限状态异常、内核对象状态混乱甚至内核内存破坏。SIP 本应限制 root 对 /System、/usr/bin、/bin、/sbin 等关键路径的修改，credential 竞态使权限校验与实际文件操作之间出现不同步，从而绕过 SIP 文件保护。极端资源压力会拉大线程间时间窗口，使原本难以触发的竞态更易命中——资源压力是&#34;触发环境+辅助条件&#34;而非漏洞根因。
+
+【攻击详情】实验环境为 MacBook Pro M1 (2021)。宏观压测采用 Python 动态内存波浪脚本：以 100MB 为单位循环分配并填充数据（防止惰性分配），压至约 12GB 阈值后主动释放一半，形成&#34;分配-保持-释放&#34;波浪式压力，制造内核资源回收的动态窗口，同时避免瞬间 OOM 被系统秒杀。微观冲击采用 C 语言 pthread 原生多线程程序（4 线程，clang -O3 编译），通过 go_flag + yield 实现多线程同步起跑，以每线程 5 万次高频 rename(/tmp/test_demo, /usr/bin/test_race_temp) 并捕获返回值，若 rename 返回 0 即表明 SIP 拦截被绕过。观察结果：极端压力下活动监视器出现约 9 秒滞后，说明用户态感知状态与内核真实调度存在时间差；早期偶然成功伴随严重卡顿甚至濒临系统崩溃，但标准压测下触发概率极低。
+
+【攻击特征】1) 漏洞利用链条：内核竞态条件 → SIP 绕过 → 本地权限提升；2) 强依赖本地执行与极端系统资源波动（高内存压力、高并发文件操作、系统响应延迟）；3) 触发概率极低、非确定性出现，属典型时序窗口型内核漏洞；4) 成功利用后可在 SIP 开启状态下篡改受保护系统文件（如 /usr/bin 下二进制），为后续提权与持久化提供基础；5) 本文属于漏洞复现研究而非实际攻击事件，其核心价值在于黑盒排查方法论：从&#34;不应该出现的现象&#34;出发 → 排除环境与权限因素 → 归纳触发条件 → 构造 credential 竞态伪代码模型 → 组合压测验证时序窗口。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:12:15</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">记一次围绕 CVE-2025-24118 的 macOS 内核竞态模型黑盒压测与排查复盘
+CVE-2025-24118 漏洞概述
+漏洞编号
+：CVE-2025-24118
+漏洞描述
+：XNU 内核在处理进程凭证（credential）时存在竞态条件，可能允许本地攻击者绕过系统完整性保护（SIP），在开启 SIP 的情况下对受保护的系统文件（如
+/usr/bin
+等）进行非授权修改，进而实现本地权限提升。
+受影响版本
+：macOS Sequoia 15.2 及更早版本（其他大版本的影响范围未完全确认，但 Sequoia 为主线受影响范围）
+修复版本
+：macOS Sequoia 15.3
+漏洞类型
+：竞态条件 → SIP 绕过 → 本地权限提升
+危害程度
+：高危
+实验环境
+电脑：MacBook Pro M1(2021)
+前言
+很多漏洞研究并不是从一个明确的漏洞入口开始。
+有时候，一个
+“
+不应该出现的现象
+”
+，才是真正的突破口。
+​
+这次对
+CVE-2025-24118
+的复现经历，就是从一次普通的电脑卡顿开始的。
+由于日常学习、开发以及安全研究需求，我的电脑中长期运行着大量环境：
+IntelliJ IDEA，PyCharm，以及多个虚拟机环境，还有各种测试项目。
+​
+同时，由于早期留下的大量实验项目没有及时清理，许多废弃环境长期占用磁盘空间和内存资源。随着时间推移，系统开始出现明显异常：
+频繁提示内存不足，应用响应速度下降，开发环境出现大量卡顿。
+于是我开始清理旧项目和无用环境。
+然而，就是在这个过程中，一个完全意料之外的现象出现了。
+​
+1.一个不应该成功的文件操作
+macOS 中存在一项重要的安全机制：
+System Integrity Protection
+（
+SIP
+）
+SIP
+的目标是保护系统关键组件，避免恶意程序或者误操作修改系统核心文件。
+例如：
+/System
+/usr/bin
+/bin
+/sbin
+这些路径默认受到
+SIP
+保护。
+​
+正常情况下，即使拥有
+root
+权限，只要
+SIP
+处于开启状态：
+csrutil status
+显示：
+System Integrity Protection status: enabled
+也无法随意修改这些系统文件。
+​
+但是，在一次环境清理过程中，我发现了一个异常现象：
+没有在
+mac
+恢复界面执行：
+csrutil disable
+关闭
+SIP
+的情况下，我依然可以对：
+/usr/bin
+目录下的文件进行：移动，删除等操作
+这个行为明显不符合正常情况下
+macOS
+的安全模型。
+问题随之产生：
+为什么一个按照设计应该被阻止的操作，最终成功执行了？
+​
+2.初步排查
+发现异常后，我首先考虑的是：
+是不是环境配置导致？
+1.检查 SIP 状态
+首先确认
+SIP
+是否真的开启：
+csrutil status
+结果：
+System Integrity Protection status: enabled
+排除：
+SIP 被主动关闭或者配置错误。
+2.排查权限因素
+进一步测试发现：
+这个问题并不是简单的
+root
+权限导致。
+因为：
+root
+权限并不等于可以绕过
+SIP
+。
+SIP
+本身就是为了限制
+root
+对系统关键区域的修改。
+当我更换测试环境后，依然能够观察到类似异常。
+因此问题变成：
+系统的安全边界是否在某些情况下出现了异常？
+​
+3.黑盒分析：从异常现象寻找规律
+由于当时没有源码分析条件，也没有现成 PoC。
+因此只能从行为入手
+我开始记录：例如触发条件，操作流程，系统状态以便于我可以进行稳定复现。
+在实验中逐渐发现：这个现象并不是固定出现。
+​
+但是在以下情况下更容易出现：
+系统资源压力较高
+存在大量文件操作
+后台任务较多
+系统响应明显延迟。
+这让我产生了一个猜测：
+是否存在某种竞态条件（Race Condition），导致系统状态出现不同步？
+​
+4.关于 CVE-2025-24118 的漏洞模型
+需要说明：
+​
+前面观察到的
+/usr/bin
+文件操作异常，是黑盒复现过程中发现的现象
+而结合公开分析后，该漏洞与
+CVE-2025-24118
+极为相似，但是
+CVE-2025-24118
+的核心问题并不是简单的
+SIP
+文件路径检查绕过。
+其真正漏洞点位于：
+XNU
+内核
+credential
+（进程权限凭证）管理过程中的竞态条件
+在
+macOS
+内核中，每个进程都有对应的
+credential
+信息
+如图
+credential 保存了进程身份以及权限相关信息，如果出现问题，可能会导致：
+权限状态异常，内核对象状态混乱，内核内存破坏等问题
+​
+5.模拟 credential 竞态模型
+下面代码并不是 macOS XNU 真实源码，这里我使用伪代码来构造一个简化模型，用来演示竞态条件如何影响安全状态
+假设：
+struct credential
+{
+int uid;
+int gid;
+};
+
+
+struct process
+{
+struct credential *cred;
+};
+正常情况下：
+void update_credential(struct process *p)
+{
+    struct credential *new;
+
+    new = allocate();
+
+    new-&gt;uid = 0;
+    new-&gt;gid = 0;
+    p-&gt;cred = new;
+}
+流程为：
+创建新的credential -&gt; 替换进程 credential -&gt; 释放旧对象
+​
+但是，如果多个线程同时操作:
+线程A:
+void replace_credential()
+{
+    process-&gt;cred = new_cred;
+
+    free(old_cred);
+}
+线程B:
+void check_permission()
+{
+    cred = process-&gt;cred;
+
+    check(cred-&gt;uid);
+}
+可能会出现:
+线程
+A:
+释放旧
+credential -&gt;
+线程
+B:
+仍然访问旧对象
+直接导致
+访问错误对象
+-&gt;
+状态混乱
+-&gt;
+内核安全问题
+这就是典型 Race Condition问题
+​
+6.为什么系统压力可能影响触发条件
+​
+这里我采取保守思路：
+不能简单的就规划为
+内存不足就一定导致漏洞产生。
+更加合理的推测是：极端资源压力改变了系统运行时序。
+正常情况下：
+Thread A - Thread B
+两个操作间隔非常短。
+但是高负载情况下
+:
+时间窗口可能扩大。原本难以触发的竞态条件，可能更容易出现
+因此资源压力更像是：触发环境+辅助条件，而不是漏洞根因
+​
+七、 压力测试方案设计：Python + C 多线程联合压测
+为了模拟并验证这种时序冲突，早期的单线程 Shell 脚本或简单的 Python 内存打满方案存在致命缺陷：Shell 命令（
+cp
+/
+mv
+）开销过大，且 Python 容易因瞬间触发 OOM 被系统秒杀（Kill: 9），根本无法精准撞击内核微观窗口。
+为此，我设计了一套“Python 动态内存波浪压测 + C 语言多线程高频冲击”的组合
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

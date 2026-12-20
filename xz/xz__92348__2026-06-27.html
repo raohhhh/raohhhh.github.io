@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>手机远程协助控制APK的行为分析与风险探测 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>手机远程协助控制APK的行为分析与风险探测</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：对手机远程协助控制apk的行为分析与风险探测</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-06-27
+ · 作者：风瞬息 · <a href="https://xz.aliyun.com/news/92348" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、防御规避、权限提升、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：本文是对一款名为&#34;手机远程协助控制&#34;的Android APK样本（包名com.cjtec.remoteassis，MD5：3790EF1F451BEC45E4CF626635E8A9B9）开展的逆向行为分析与风险探测。该样本表面伪装为远程协助工具，经脱壳与代码审计确认其具备完整远程控制链路，属于高权限远控类风险程序，一旦用户完成授权即可对移动终端形成远程接管与持续控制，构成典型主机侧威胁，文章本身即属于针对主机威胁的样本分析与检测工作。
+
+攻击原理：
+1. 无障碍服务远控：控制端ControlService继承AccessibilityService，通过onAccessibilityEvent()持续监听界面变化，结合AccessibilityNodeInfo.performAction()、getRootInActiveWindow()、findAccessibilityNodeInfosByText()定位并操控界面控件，通过performGlobalAction()执行返回、主页、多任务等系统级控制，通过dispatchGesture()注入点击、滑动等手势，实现远程操控终端界面。
+2. 屏幕与音视频实时传输：被控端ControlledService基于MediaProjection链路，通过createVirtualDisplay()、ImageReader.newInstance()、acquireNextImage()实现屏幕采集，通过PeerConnectionFactory.initialize()、createPeerConnection()、createOffer()/createAnswer()、setRemoteDescription()、createDataChannel()等WebRTC接口建立实时音视频传输与控制指令信道。
+3. 全面设备控制：可远程控制摄像头开关与前后摄切换（如&#34;opencamera&#34;指令分发）、麦克风录音、音量调节、屏幕旋转、锁屏解锁唤醒、模拟触屏滑动点击，并可监控呼出电话（PROCESS_OUTGOING_CALLS）、监听通知内容（NotificationListenerServiceImpl）。
+
+攻击详情：
+1. 高危权限矩阵：样本申请34项权限，包括READ_PHONE_STATE（读取IMEI/IMSI/SIM状态）、READ_PRIVILEGED_PHONE_STATE（系统级电话信息）、WRITE_SECURE_SETTINGS（修改安全系统设置）、SYSTEM_ALERT_WINDOW（悬浮窗覆盖界面）、CAMERA、RECORD_AUDIO、MANAGE_EXTERNAL_STORAGE（全盘外部存储管理）、REQUEST_INSTALL_PACKAGES（安装APK）、ACCESS_COARSE_LOCATION（粗略定位）、QUERY_ALL_PACKAGES（枚举所有已安装应用）、GET_TASKS（获取当前任务/应用信息）等，构成典型远控权限集合。
+2. 持久化机制：通过RECEIVE_BOOT_COMPLETED与BootBroadcastReceiver实现开机自启；通过keepappalive包下DaemonService、PlayerMusicService及SinglePixelActivity（单像素Activity）实现进程保活；将ControlledService提升为前台服务，申请REQUEST_IGNORE_BATTERY_OPTIMIZATIONS进入电池优化白名单，配合WAKE_LOCK保持CPU唤醒，确保远控期间设备不休眠、控制链路不断开，形成长期驻留能力。
+3. 权限提升路径：通过AutoOpenPermissionActivity、PermissionManagerFragment等权限引导组件诱导用户授予无障碍、录屏、通知监听、悬浮窗等关键权限；结合无障碍服务实现自动授权与自动申请手机权限，并通过开发者选项/USB调试引导及激活工具逻辑降低WRITE_SECURE_SETTINGS等高权限的启用门槛，构成事实上的权限提升通道。
+
+攻击特征：
+1. 防御规避：样本采用360加固（assets/libjiagu.so、libjiagu_a64.so）加壳保护，需脱壳后才能提取5个dex文件进行代码分析，属于对抗静态检测与逆向分析的典型手段。
+2. 行为指纹：整体呈现&#34;实时屏幕共享（WebRTC）+无障碍远程执行（AccessibilityService）+长连接保活（前台服务/开机自启/单像素保活）&#34;的移动端远控框架特征，控制指令采用字符串命令分发模式（如&#34;opencamera&#34;）。
+3. 风险结论：该APK并非普通信息展示或单纯屏幕共享应用，一旦用户完成相关授权，控制端即可实时获取被控端画面、下发控制指令、采集音视频与敏感数据（IMEI/IMSI/定位/通知/通话），并对设备形成较强的远程接管与持续控制能力，可用于监控、信息窃取或作为进一步攻击的立足点。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:51:15</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>对手机远程协助控制apk的行为分析与风险探测</p>
+    <div class="analysis" style="white-space:pre-wrap;">一、样本信息
+样本名称：
+51e5b544b64ee146ec37e86f73f5ea84_052453.apk
+md5
+值：
+3790EF1F451BEC45E4CF626635E8A9B9
+二、模拟器分析
+名称：手机远程协助控制
+使用
+LibChecker
+查看信息
+包名：
+com.cjtec.remoteassis
+加固方式为
+360
+加固
+使用ApkCheckPack检测apk
+[
+加固特征
+]
+Sopath
+360
+加固
+-&gt; assets/libjiagu.so
+Soname
+360
+加固
+-&gt; assets/libjiagu.so
+Soname
+360
+加固
+-&gt; assets/libjiagu.so
+Soname
+360
+加固
+-&gt; assets/libjiagu_a64.so
+Soregex
+360
+加固
+-&gt; assets/libjiagu_a64.so
+脱壳得到
+5
+个
+dex
+文件
+三、
+jadx
+代码分析
+查看
+AndroidManifest.xml
+发现下列权限信息，其中大量包含远程控制相关权限
+序号
+权限
+功能说明
+1
+READ_PHONE_STATE
+读取设备信息（
+IMEI
+、
+IMSI
+、
+SIM
+状态）
+2
+DISABLE_KEYGUARD
+关闭锁屏
+3
+RECORD_AUDIO
+麦克风录音
+4
+WRITE_EXTERNAL_STORAGE
+写入外部存储
+5
+INTERNET
+网络访问
+6
+ACCESS_NETWORK_STATE
+网络状态监控
+7
+ACCESS_WIFI_STATE
+WiFi
+状态读取
+8
+REORDER_TASKS
+改变任务顺序
+9
+FOREGROUND_SERVICE
+前台服务运行
+10
+SYSTEM_ALERT_WINDOW
+悬浮窗口、覆盖界面
+11
+WAKE_LOCK
+屏幕
+/CPU
+常亮
+12
+MODIFY_AUDIO_SETTINGS
+修改音频设置
+13
+REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
+忽略电池优化，持续后台运行
+14
+GET_TASKS
+获取当前任务
+/
+应用信息
+15
+READ_EXTERNAL_STORAGE
+读取外部存储
+16
+RECEIVE_BOOT_COMPLETED
+开机自启
+17
+SET_WALLPAPER
+设置壁纸
+18
+WRITE_SETTINGS
+修改系统设置
+19
+WRITE_SECURE_SETTINGS
+修改安全系统设置
+20
+PROCESS_OUTGOING_CALLS
+监控呼出电话
+21
+READ_PRIVILEGED_PHONE_STATE
+高权限读取电话信息（仅系统应用可完全使用）
+22
+CAMERA
+拍照
+/
+摄像头访问
+23
+MANAGE_EXTERNAL_STORAGE
+管理全部外部存储文件（
+Android 11+
+）
+24
+REQUEST_INSTALL_PACKAGES
+安装
+APK
+25
+ACCESS_COARSE_LOCATION
+粗略定位
+26
+CHANGE_NETWORK_STATE
+修改网络状态
+27
+QUERY_ALL_PACKAGES
+查询所有已安装应用
+28
+ACCESS_WIFI_STATE
+WiFi
+状态
+29
+VIBRATE
+振动控制
+30
+CHANGE_WIFI_STATE
+修改
+WiFi
+状态
+31
+com.cjtec.remoteassis.openadsdk.permission.TT_PANGOLIN
+广告
+SDK
+权限
+32
+com.asus.msa.SupplementaryDID.ACCESS
+厂商服务权限
+33
+com.huawei.appmarket.service.commondata.permission.GET_COMMON_DATA
+华为应用市场数据权限
+34
+com.google.android.gms.permission.AD_ID
+Google
+广告
+ID
+在
+dex
+中可直接看到以下核心组件名：
+com.cjtec.remoteassis
+com.cjtec.remoteassis.service.ControlService
+com.cjtec.remoteassis.service.ControlledService
+com.cjtec.remoteassis.service.NotificationListenerServiceImpl
+com.cjtec.remoteassis.BootBroadcastReceiver
+com.cjtec.remoteassis.App
+com.cjtec.remoteassis.MainActivity
+com.cjtec.remoteassis.mvp.activity.ControlActivity
+com.cjtec.remoteassis.mvp.activity.ControlledActivity
+com.cjtec.remoteassis.mvp.activity.AutoOpenPermissionActivity
+com.cjtec.remoteassis.mvp.fragment.PermissionManagerFragment
+com.cjtec.remoteassis.mvp.fragment.PermissionManagerFragment2
+com.cjtec.remoteassis.mvp.fragment.LinkCodeFragment
+com.cjtec.remoteassis.keepappalive.service.DaemonService
+com.cjtec.remoteassis.keepappalive.service.PlayerMusicService
+com.cjtec.remoteassis.keepalive.SinglePixelActivity
+这说明应用不仅有前台页面，还有常驻后台、权限引导、远控双端页面和保活逻辑。
+无障碍远控
+在
+service
+类中存在大量与远控相关的方法
+ControlledService
+中相关方法：
+检测被控机是否在线
+控制返回、主页、菜单手机三大基础互动按键
+控制摄像头开关、前后摄切换
+else if (string.equals(&#34;opencamera&#34;)) {
+if (((AppConfig) new AppConfig().get()).isCameraOpen()) {
+if (Build.VERSION.SDK_INT &gt;= 23) {
+if (ControlledService.this.checkSelfPermission(&#34;android.permission.CAMERA&#34;) == 0) {
+ControlledService.this.J0();
+} else {
+PhoneInfo phoneInfo = new PhoneInfo();
+phoneInfo.setControlType(4);
+ControlledService.this.f11662r.s(phoneInfo);
+}
+} else {
+C
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

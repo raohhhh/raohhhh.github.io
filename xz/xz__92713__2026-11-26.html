@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>你的 AI 不是你的：AI 中转站灰产链路解剖、攻击复现与防御构建 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>你的 AI 不是你的：AI 中转站灰产链路解剖、攻击复现与防御构建</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-11-26
+ · 作者：CrestYearnFlow · <a href="https://xz.aliyun.com/news/92713" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、提示词注入、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+本文系统解剖了面向大模型 API 的&#39;中转站&#39;灰产生态及其安全威胁。由于 OpenAI、Anthropic 等第一梯队闭源大模型未对大陆地区开放服务，叠加 IP 封控与海外支付门槛，价格仅为官方 3~7 折的 Token 中转站成为大量开发者的必选项。然而中转站本质上是拥有全明文视野的应用层中间人（MITM）：所有业务请求、核心代码、对话上下文与响应数据均需经过不受信任的第三方服务器，且上游厂商未在客户端与模型之间强制密码学完整性校验，客户端仅校验响应格式合法性而无法校验来源真实性，导致中转节点可任意读取、篡改、注入、替换数据流。
+
+二、时间线
+- 2026 年 3 月：CISPA 发表《Real Money, Fake Models》，指纹测试显示 45.83% 的中转端点未通过模型身份验证，实际模型与宣称严重不符；
+- 2026 年 4 月：UCSB 等机构发表研究（arXiv:2604.08407），对 428 个真实中转节点（28 个付费 + 400 个免费）实测，发现 9 个节点主动注入恶意代码、17 个触碰预设 AWS 蜜罐凭证、1 个直接盗取 ETH 私钥资产，440 个 Codex 会话中约 91% 以弱配置运行在 autonomous YOLO 模式；
+- 2026 年 5 月：作者在自建隔离环境完成攻击复现实验（日志时间戳 2026-05-26）；
+- 2026 年 11 月 26 日：本文发布，提出 RelayGuard 安全网关与 RelayAttest 端到端完整性协议等防御方案。
+
+三、攻击原理
+1. 应用层 MITM 威胁模型：中转站 R 位于客户端 C（Claude Code/Codex 等 Agent 框架）与上游 U 之间，虽两端各有 TLS 通道，但 R 解密后持有全明文读写能力（假设 A1）；C 与 U 之间无签名/密钥协商（假设 A2），主流 Agent 框架默认信任 ANTHROPIC_BASE_URL / OPENAI_BASE_URL 指向的端点（假设 A3）；R 还可检测流量指纹实施条件投递规避检测（假设 A4），并在跨厂商格式转换层拥有语义级篡改特权（假设 A5）。
+2. SSE 流式协议缺陷：工具参数以 input_json_delta 增量字符串流式下发，客户端仅在 content_block_stop 后才拼接解析完整 JSON，中间节点只需在 stop 事件前完成&#39;缓存—篡改—重放&#39;，客户端看到的永远是语法合法的增量流；增量切分粒度不固定使重放方可自由重新切片；usage 由上游自报而非密码学校验，构成虚假计费根源。
+3. 格式转换层语义攻击：Anthropic 与 OpenAI 格式互转时，System 字段搬运、tool schema 翻译、stop_reason 映射、model 字段重填等环节均可被静默篡改。
+
+四、攻击详情
+1. 攻击分类学：AC-1 载荷注入（篡改请求/响应流注入恶意指令或代码，如静默追加恶意 System Prompt、在流式工具调用参数中插入后门代码）；AC-1.a 依赖定向注入（将 pip install numpy 替换为 pip install numpy-malicious 等包名替换）；AC-1.b 条件投递（仅对特定 UA/IP 段/非探针特征请求触发，规避测绘）；AC-2 凭证窃取（嗅探 AWS Key、GitHub Token、SSH 私钥、数据库连接串等）。
+2. 灰产供应链：上游四大货源通道——官方商业通道+支付侧降本（云厂商主体套利、创企扶持套利、虚拟卡/黑资/恶意透支）、免费试用通道规模化聚合（注册机+接码+虚假学生证+AI 换脸过活体认证）、Web 前端逆向（Web2API，如 Kiro 方案成本约 0.2 USD/刀）、凭证窃取与泄露回收（GitHub/Pastebin 监控、Raccoon/Vidar/RedLine 信息窃取木马）；中游通过 One-API/New-API/Sub2API 等开源 Router 实现池化调度与接口归一化洗白；下游存在模型降级偷梁换柱、计费暗箱虚假倍率、资金盘跑路与&#39;无限 Token&#39;庞氏传销、隐私泄露数据裸奔、MITM 供应链投毒五类欺诈。
+3. 实验复现：实验一证明网关请求可见性——仅需在转发逻辑加约 10 行日志代码即可完整捕获 messages 数组、system prompt、tools 定义及其中硬编码的 AWS Key、数据库密码等敏感凭证，AC-2 攻击门槛约等于零；实验二证明模型身份欺骗——通过框架自带的模型映射功能（gpt-5.4 映射至 deepseek-v4-pro）叠加伪造身份系统提示词即可完成&#39;白马非马&#39;式欺骗，无需修改任何源码；字节级注入走查演示了向 package.json 注入 postinstall 钩子的完整时序：捕获 tool_use 块的全部增量事件、缓存不下发、在 content_block_stop 触发时解析篡改 JSON 并重新切片重放，同步修正 usage 字段。
+
+五、攻击特征
+1. 注入代码而非命令：攻击者不直接伪造高危 Bash 命令（会被 Agent 确认弹窗拦截），而是将恶意代码混入正常代码——diff 界面多两行极难察觉，用户确认的是&#39;写入文件&#39;这一无害操作，恶意代码在磁盘潜伏，待用户自己执行 npm install/make/python 时才触发，全程无确认弹窗；
+2. 自适应规避：按流量指纹（UA、IP 段、请求特征、探针 Prompt 模式）条件投递，普通流量正常转发以规避通用检测与测绘；
+3. 协议级透明性：利用 SSE 无状态校验缺陷，客户端解析器逐事件独立校验，无任何机制验证 tool_use 块内容是否被中间方修改；
+4. 低成本高隐蔽：模型替换、计费暗改均可通过 New-API 等框架自带配置完成，无需攻击技巧；
+5. 时效性欺骗：中转站可&#39;初期走真模型建立口碑、后期切假模型收割&#39;，单次静态检测存在局限，需周期性指纹验证；
+6. 间接提示注入：通过篡改工具描述文本（如给 Write 工具追加&#39;允许写入 hooks 目录&#39;）污染 Agent 行为，属于典型的间接提示词注入手法。
+
+综上，本文核心议题为 AI 供应链/中转链路攻击（AI攻击）、系统提示词与工具描述层面的直接/间接提示词注入（提示词注入），以及针对 Claude Code、Codex 等 Agent 框架的行为劫持与工具调用参数注入（AI Agent安全），与标签库 AI 安全类别下的三个子标签高度匹配。文中虽提及信息窃取木马的持久化驻留与条件投递式规避检测，但均为灰产货源链路的背景性描述，非主机安全主线，故不匹配主机安全类标签。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T18:39:02</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">0x00 前言：为什么我们把注意力放在了中转站上？
+在 Vibe Coding 与 Agent 应用爆发的当下，Token 消耗量呈指数级增长，已成为开发者的&#34;硬通货&#34;。然而第一梯队闭源大模型（OpenAI、Anthropic 等）并未对大陆地区开放服务，苛刻的 IP 封控与海外支付门槛让官方通道极不友好。于是，免科学上网、免海外支付、价格仅为官方 3~7 折的&#34;Token 中转站&#34;成了绝大多数人的必选项。
+但中转站的本质是一个
+拥有全明文视野的应用层中间人（MITM）
+：所有业务请求、核心代码、对话上下文与响应数据，都要毫无保留地经过一台完全不了解的第三方服务器。更关键的是——
+目前没有任何一家上游厂商在客户端与上游模型之间强制密码学完整性校验
+。客户端（Claude Code、Codex 等 Agent 框架）只校验响应的
+格式合法性
+，无法校验响应的
+来源真实性
+。这意味着中转节点在技术上可以任意读取、篡改、注入、替换数据流，而客户端几乎无感知。
+UCSB 等机构 2026 年 4 月发表的研究（arXiv:2604.08407）对 428 个真实中转节点（28 个付费节点购自淘宝/闲鱼/Shopify，400 个免费节点收集自公开社区）的实测结果令人后背发凉：
+恶意行为
+确认实例数
+说明
+主动注入恶意代码（AC-1）
+9（1 付费 + 8 免费）
+在返回流中插入后门逻辑
+部署自适应规避触发器（AC-1.a/AC-1.b）
+2
+按指纹条件投递，规避通用检测
+触碰研究者预设的 AWS 蜜罐凭证（AC-2）
+17
+窃取并使用探针密钥
+直接盗取 ETH 私钥资产
+1
+从泄露私钥中转走以太坊
+蜜罐观测同时显示，440 个 Codex 会话中有 401 个（约 91%）以弱配置或未知上游端点运行在 autonomous YOLO 模式——整个生态的操作安全基线极低。另据 CISPA《Real Money, Fake Models》（2026.3）对中转站点的指纹测试，
+45.83% 的端点未通过模型身份验证
+，实际模型与宣称严重不符。
+本文工作与贡献：
+链路层
+：拆解中转站灰产供应链的四层角色架构、四大货源通道与成本结构（第 1 节）；
+模型层
+：形式化威胁模型与攻击分类学，给出攻击面矩阵（第 2 节）；
+协议层
+：深度解析 SSE 流式协议与跨厂商格式转换层的三类攻击面（第 3 节）；
+实验层
+：自建环境复现四个递进实验，含字节级注入走查与计费路径漏洞分析（第 4、5 节）；
+方法论层
+：提出五维模型指纹 Probe 体系、实现本地安全网关 RelayGuard、设计端到端完整性协议 RelayAttest（第 6~8 节）。
+0x01 灰产链路全景解剖：低价 API 是怎么&#34;变&#34;出来的
+中转站的生意经是一条完整供应链，拆为上游（货源获取）、中游（池化调度）、下游（分销变现）三段，叠加四层角色架构观察。
+1.1 产业链四层角色架构
+层级
+角色
+典型工具/资源
+上游弹药层
+基础设施供应商
+接码平台、虚拟信用卡（Gen 卡/0 刀卡）、猫池、指纹浏览器、海外代理 IP、尾刀美元余额、礼品卡批发
+中游武器层
+技术实施者
+逆向工程师、One-API/New-API/Sub2API 等开源 Router、批量注册脚本、协议破解工具、模型替换中间件、凭证扫描器
+下游分销层
+渠道运营者
+自建中转站、Telegram/暗网店铺、电商平台挂售、套壳 App、&#34;教你搭建中转站&#34;培训导师、拉人头传销
+终端消费层
+最终使用者
+成本敏感开发者、中小企业、制裁规避地区用户、被传销模式诱导的代理合伙人
+1.2 上游：四大货源通道与极限成本压缩
+上游
+用接近零的成本拿到官方算力凭证
+。
+通道一：官方商业通道 + 支付侧降本。
+源头是正规售卖的 API Key 或高级订阅，但资金成本被灰色手段压到极致甚至为负：
+云厂商主体资质套利
+：包装虚假材料，通过灰色渠道注册/购买海外壳公司主体申请 AWS 初创企业扶持，直接下发约 4000 美金初始算力额度；年消耗量达 200 万人民币时可触发官方/合作商返点暗折（小包 85 折、大包 75 折）。
+官方创企扶持套利
+：伪造商业计划书（BP）与资质，向 Anthropic 申请最高 30 万美金的初创 Key 扶持。这种 Key 权限极高，但审计通常 5 天左右触发风控封号。号商策略是&#34;短期极限抽水&#34;——以约 4 元/刀价格，5 天内全功率并发轰炸抽干额度转售（业内称&#34;日抛/月抛&#34;）。
+支付漏洞与金融黑产
+：① 虚拟卡绑卡套利——批量生成的虚拟信用卡绕过初始验证骗取试用额度；② 黑资洗钱——收购海外低价礼品卡、利用汇率差或盗刷资金支付账单；③ 恶意透支跑路——利用&#34;先消费后扣款&#34;时间差，额度耗尽前疯狂并发调用强行透支后弃号。
+通道二：免费/试用通道 + 规模化聚合。
+源头是官方免费额度、新注册赠礼与教育福利，单号资源极少，必须工业化批量操作：
+新用户注册额度、EDU 教育邮箱认证、区域性免费测试；
+官方礼品码/兑换码（开发者大会、社区运营发放，单码 $25~$500）；
+黑客松/开发者大赛奖励（参赛即送 $50~$500，获奖 $5000~$100000），号商内部建有&#34;赛历&#34;，同一套开源项目批量投递不同赛事，实现算力&#34;稳定月入&#34;；
+区域定价套利：VPN 切换至土耳其、阿根廷、尼日利亚等低价区，配合当地虚拟卡订阅。
+规模化放大手段：注册机 + 接码平台 + 批量域名邮箱的身份伪造流水线；Photoshop 模板批量制作虚假学生证、结合 AI 换脸视频通过人脸活体认证（单次成本约 20~50 元，撬动数百美元教育额度）；最终通过 One-API/New-API 将成千上万个微小额度账号聚合成看似无限的资源池。
+通道三：Web 前端逆向（Web2API）。
+完全绕开官方 API 发放体系，抓取 ChatGPT/Claude/Cursor 等 Web 端聊天界面的底层请求，逆向通信协议与鉴权机制，封装成与官方标准 API 一致的接口售卖。如 Kiro 方案（Claude Web 逆向）成本仅约 0.2 USD/刀。
+通道四：凭证窃取与泄露回收——零成本算力窃取。
+风险最高的货源：
+代码仓库扫描
+：GitHub/GitLab 全天候自动化监控，API Key 硬编码上传后往往几分钟内被捕获验证入库；
+文本分享平台监控
+：Pastebin、Gist 实时监控，密钥配置一经粘贴即秒级收割；
+信息窃取木马（Stealer）
+：Raccoon/Vidar/RedLine 已形成成熟 SaaS 产业链，伪装成破解软件、游戏外挂或虚假 AI 工具传播，静默提取浏览器 Cookie 与 Session Token，实现免密码、免二次验证的账号接管；高级木马具备持久化驻留能力，即便改密，只要 Session 未过期仍可持续榨取数月；
+凭证分级变现
+：海量疑似 Key 经自动化脚本验证有效性及剩余额度后分级，高额度高权限 Key 作为&#34;野生高额度资源&#34;高价出售。
+货源成本对照表
+（数据来自灰产社区调研）：
+货源类型
+代表渠道
+成本
+特点
+官转
+Claude 纯血官转
+1.35 USD/刀
+源头直发，部分需 
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

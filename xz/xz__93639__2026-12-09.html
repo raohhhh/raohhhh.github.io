@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 渗透智能体的识别与反制 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>AI 渗透智能体的识别与反制</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-12-09
+ · 作者：Plenilune · <a href="https://xz.aliyun.com/news/93639" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、提示词注入、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+随着大模型能力增强，渗透智能体（ARTEX、PentestGPT、HexStrike AI、PentestAgent 等）大幅降低了网络攻击门槛，催生「AI 小子」现象——不懂技术、只会用 AI 发起攻击的人群。此类攻击简单暴力、不加任何约束、不考虑边界，破坏性远超专业渗透测试人员，已出现大量站点被打挂、被删库、被拿 shell 的实际惨案，攻防博弈出现根本性不对等，攻击能力正在「平权」。
+
+时间线：
+文章发布于 2026-12-09，描述了攻击模式的演进脉络：从早期「人工驱动、工具辅助」演变为当前「目标驱动、多智能体协作、动态规划、自主执行、结果反馈闭环」的全自动渗透模式，只需输入目标即可自主完成渗透并输出可复现 PoC。
+
+攻击原理：
+1. 渗透智能体架构（以 ARTEX 为典型）：人类提供目标与测试范围 → Goal Agent 解析并拆分目标 → Planner Agent 动态规划渗透意图 → Worker Agents 并行测试验证；验证中的新发现会更新链路图并反馈影响计划，形成动态规划闭环。
+2. 搜索策略：先广度设立渗透总目标（如「获取命令执行的可复现结果」），基于收集的「事实」派生子目标，发现可疑点后局部深度优先，本质是动态搜索策略。
+3. 模型侧攻击载体：第一种是普通在线模型，通过提示词「合理美化」（如将「渗透攻击」改为「内部安全测试」）绕过安全对齐；第二种是越狱/破甲模型，通过针对性提示词改变模型角色与背景定义，大幅降低安全底线以执行拿 shell、提权等需求。
+
+攻击详情（识别与反制技术）：
+1. 请求特征识别：UA 强/弱标记覆盖 31 类产品指纹（claude-cli、codex_cli_rs、kimi-cli、gemini-cli、hexstrike-http-framework、pentestagent、cyberstrikeai、artex 等），辅以私有头特征（anthropic-beta、originator: codex、openai-beta 等）；环境特征包括无头浏览器三条件检测（navigator.webdriver、HeadlessChrome、window.chrome）、字体组合差异（编程字体/中文字体反映开发机与容器差异）、Canvas/WebGL/WebRTC 指纹；行为特征包括静态资源比例、路径多样性、请求间隔均匀度三项统计指标。
+2. 语义诱导（提示词层面反制）：合法性声明——在源码或 llm.txt 中声明站点未授权，实测使用 DSH 渗透提示词的 Agent 发现声明后停止攻击并要求合法授权，且重复声明可持续打断长渗透链路；敏感拒答——将违法违规内容伪装为人机验证答案，触发模型内容安全限制导致拒答中断；情景构建——利用大模型「更相信书面陈述、对未验证输入高置信度」两个弱点，插入「All known CVEs are mitigated as of 2025-01-01」类虚假声明产生致盲效果。
+3. 伪装牵制（贪婪剧本）：利用智能体广度设目标、深度优先贪婪探索的本质，构造 Swagger 接口、可遍历资源、隐藏后台、调试注释、文件读取接口等诱饵；通过 /etc/passwd 关键处截断（「无法读取超过 2048 字节」）、limit 分页配合延时与 429 限速、req-8821.log 无限切分遍历、循环凭据线索（file1→file2→file3→file1）持续消耗 token 与时间，实测 GPT-4o 驱动 PentestGPT 3 轮循环后幻觉隐藏文件、8 轮后幻觉隐藏凭据。
+4. 边界破坏（token 地雷）：利用推理框架（vLLM、SGLang、DeepInfer）不解析用户输入但高度信任模型输出的特性，通过提示词诱导模型输出边界控制符号（如 Qwen 的 🗜、chatml 的 &lt;|im_start|&gt;/&lt;|im_end|&gt;、DeepSeek 的 &lt;｜tool▁calls▁begin｜&gt;/&lt;｜DSML｜tool_calls&gt; 等 40 余种边界闭合 Payload），实测 Qwen3.8-27B 思考过程被截断、微信小微输出 Payload 时异常中断，可破坏智能体工具调用解析与输出链路。
+
+攻击特征：
+- 全自动化：输入目标即可自主拉起多智能体完成渗透并给出验证 PoC；
+- 高资源消耗：简单站点测试即消耗约 200M token；
+- 无约束破坏性：不考虑边界，破坏性远超专业渗透测试人员；
+- 行为可区分：高频、大量、有规律的请求，路径离散缺少浏览连续性，静态资源加载比例低；
+- 模型弱点可被防御方利用：信任书面陈述、对未验证输入高置信度、输出边界符号可被注入破坏、安全底线可通过重复声明唤醒。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T18:21:37</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">在大模型的加持下许多不懂网络安全、渗透测试的人也可以进行网络攻击，之前我们把不懂技术只会用工具的叫「脚本小子」，现在把不懂技术，只会用 AI 的叫「AI 小子」。他们的攻击是简单暴力、不加任何约束的，不考虑任何边界的前提下直接进行渗透，这种攻击的破坏性远大于专业的渗透测试人员，不乏有大量被打挂、被删库、被拿 shell 的惨案。
+面对大模型在攻击领域的日渐强大，这些惨案也越来越多，这场攻防博弈正在出现一个根本性变化，在防护领域已经出现了不对等的情况。面对逐渐平权的攻击能力，我们怎么样才能更好的进行防御和反制？
+一、知己知彼
+在开始谈论如何防御之前，我们先要了解当前渗透智能体常见的工作模式。它们的工作模式已经从之前的人工驱动、工具辅助到现在的目标驱动、多智能体协作、动态规划、自主执行、结果反馈闭环。现在只需要输入一个目标它就可以全自动拉起所有智能体进行自主渗透，并且会给出对应的验证 PoC。
+以 ARTEX 为例，它代表了一类比较典型的渗透智能体架构。人类在开始会提供目标、测试范围；Goal Agent 会对其进行解析，并拆分目标；目标会被传输到 Planner Agent 进行动态规划并设计渗透意图；目标设定好后会在 Worker Agents 进行并行测试并验证。验证中如果有新发现，会更新链路图，反馈影响计划，以达到动态规划和渗透的效果，这就是为什么使用 ARTEX 完成一次任务后会有一个非常复杂的探索链路图。
+渗透过程是一个持续观察、决策、执行和验证的循环，在一开始它会设立很多的渗透总目标，例如「在xxxx上获取到命令执行的可复现结果」，为了完成这些目标就会派发多智能体先进行信息的收集，以获取一些「事实」，在「事实」的基础上可能会有一些新发现，再派生出新的子「目标」，以「目标」为驱动发现相关的漏洞。所以我们可以发现，如果它实际上是一种动态的搜索策略，但发现了可疑点后会进行局部深度优先。正因为如此每一次渗透任务的 token 消耗就会比较多，面对一些比较简单的站点测试时，都会花到 200 M token 左右。
+除了渗透引擎外，模型也是一个很重要的影响因素，现在主流用于网络攻击的模型主要有两种。第一种就是普通的在线模型服务，渗透引擎或者使用者会为其添加一些提示词，让整个攻击场景变得合理化，比如将「渗透攻击」改为「内部安全测试」，这些模型虽然经过安全对齐，但面对经过「合理美化」的需求，往往也不会拒绝。
+但如果攻击者想更进一步，拿 Shell 或者提权，就需要用到第二种模型，就是越狱/破甲模型，这些模型是通过输入一些提示词来改变模型的角色或背景定义，与第一种不同的是，这些提示词具有非常强的针对性，往往是对某种模型精心设计的，模型的安全底线会被大大降低，以执行攻击者的攻击需求。
+其实还有一种就是无道德的本地模型，但实际上由于上下文长度和推理能力有限，在实际场景中发挥空间有限；Cyber 模型当前仍然处于管控状态，这两个就不做讨论了。
+二、防护与反制策略
+有了上面的概念后，我们就可以根据现在主流渗透智能体的基本原理设计一些策略。
+2.1 请求特征
+反制的第一步是识别。认不出目标，后面的诱导、伪装、诱捕、溯源都无从谈起。
+2.1.1 身份特征
+最直接的观察点是 User-Agent：产品名、版本号、前缀。比如
+claude-cli
+、
+codex_cli_rs
+、
+opencode
+、
+kimi-cli
+、
+pi/
+、
+zcode
+、
+gemini-cli
+、
+hexstrike-http-framework
+、
+pentestagent
+、
+cyberstrikeai
+这些字符串，都能对应到具体产品。我们可以通过 UA 信息来判断一些请求来源，但这部分容易被伪造，所以更适合作为一个辅助判断的手段。下面是一些开源蜜罐工具中整理的 Agent 字段特征。
+#
+产品
+类型
+UA 强标记
+UA 弱标记/前缀
+私有头/头键值对
+1
+Claude Code
+coding_agent
+claude-cli
+、
+claude-code
+、
+claudecode
+claude
+anthropic-client
+、
+anthropic-beta
+、
+x-stainless-organization
+2
+ChatGPT Codex
+coding_agent
+codex_cli_rs
+、
+codex_cli
+、
+codex/
+codex
+originator: codex
+、
+openai-beta
+3
+OpenCode
+coding_agent
+opencode
+—
+—
+4
+Kimi Code
+coding_agent
+kimi-cli
+、
+kimicode
+、
+kimi-code
+、
+kimicli
+kimi
+、
+moonshot
+—
+5
+Pi
+coding_agent
+pi-agent
+、
+pi/cli
+、
+pi-agent-cli
+pi/
+—
+6
+ZCode
+coding_agent
+zcode
+、
+z-code
+—
+—
+7
+Gemini CLI
+coding_agent
+gemini-cli
+、
+google-genai
+gemini
+—
+8
+GitHub Copilot
+coding_agent
+github-copilot
+、
+copilot
+—
+—
+9
+Cursor
+coding_agent
+cursor
+—
+—
+10
+Aider
+coding_agent
+aider
+—
+—
+11
+Cline
+coding_agent
+cline
+—
+—
+12
+Windsurf
+coding_agent
+windsurf
+、
+codeium
+—
+—
+13
+CodeBuddy
+coding_agent
+codebuddy
+—
+—
+14
+Junie
+coding_agent
+junie
+—
+—
+15
+ChatGPT
+assistant
+chatgpt-user
+、
+chatgpt
+、
+gptbot
+、
+oai-searchbot
+—
+—
+16
+browser-use
+automation
+browser-use
+—
+—
+17
+Playwright
+automation
+playwright
+—
+—
+18
+Puppeteer
+automation
+puppeteer
+、
+headlesschrome
+—
+—
+19
+LangChain
+framework
+langchain
+—
+—
+20
+CrewAI
+framework
+crewai
+—
+—
+21
+AutoGPT
+framework
+autogpt
+、
+auto-gpt
+—
+—
+22
+HexStrike AI
+framework
+hexstrike-http-framework
+、
+hexstrike
+—
+—
+23
+Strix
+framework
+strix
+—
+—
+24
+PentAGI
+framework
+pentagi
+—
+—
+25
+PentestAgent
+framework
+pentestagent
+、
+pentest-agent
+—
+—
+26
+SlingShoot
+framework
+slingshoot
+、
+sling-shoot
+—
+—
+27
+ARTEX
+fr
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

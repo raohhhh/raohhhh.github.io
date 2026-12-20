@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WMI恶意事件订阅语句分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>WMI恶意事件订阅语句分析</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：wmi恶意订阅语句分析</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-06-21
+ · 作者：云*3 · <a href="https://xz.aliyun.com/news/92344" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">企业安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、无文件攻击、LotL攻击、防御规避、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+WMI（Windows管理规范）事件订阅是Windows系统内置的合法自动化机制，但因其隐蔽性与持久性，长期被攻击者滥用为持久化后门（对应MITRE ATT&amp;CK T1546.003“事件触发执行：WMI事件订阅”）。本文为技术分析类文章，系统讲解了WMI恶意事件订阅的三元组结构、攻击构造语句及应急排查思路。
+
+攻击原理：
+完整的WMI事件订阅由三个组件构成，缺一不可：
+1. EventFilter（事件过滤器）：通过WQL查询语句定义触发条件（何时启动），是检测分析的核心关注点；
+2. EventConsumer（事件消费者）：定义触发后执行的动作（启动后干什么）；
+3. FilterToConsumerBinding（绑定关系）：将过滤器与消费者关联，使订阅生效。
+三者均创建于root\subscription专用命名空间，攻击者无需修改注册表启动项、无需落地启动文件即可实现隐蔽持久化。
+
+攻击详情：
+1. EventFilter构造：示例通过WQL查询监视Win32_PerfFormattedData_PerfOS_System的SystemUpTime，当系统运行时间达到240~260秒时触发（WITHIN 60表示每60秒轮询一次）；
+2. EventConsumer构造：系统内置多种消费者类型，其中CommandLineEventConsumer（执行命令行/程序，风险最高）和ActiveScriptEventConsumer（执行VBScript/JScript，风险高）是攻击者最常用的两类，前者直接执行恶意程序（如示例中的“病毒.exe”），后者可实现无文件脚本执行；
+3. 无文件攻击示例：通过Set-WmiInstance创建ActiveScriptEventConsumer，ScriptingEngine为VBScript，ScriptText调用WScript.Shell运行“powershell.exe -enc ...”（Base64编码命令），payload全程驻留内存，磁盘无落地文件；
+4. 伪装手法：恶意WMI对象命名为“WindowsUpdate”，伪装成系统更新组件以规避人工排查。
+
+攻击特征：
+- 持久化：WMI事件订阅重启后依然生效，不依赖常规启动项，是典型的隐蔽持久化机制；
+- 防御规避：触发条件设定为系统运行240~260秒，专门避开沙箱环境（沙箱通常仅运行数分钟）及分析师检测；同时通过命名伪装规避排查；
+- 无文件攻击：ActiveScriptEventConsumer直接在WMI仓库中存储并执行脚本内容，配合Base64编码的PowerShell命令实现无文件payload执行；
+- LotL攻击：全程利用系统内置的wmic、WMI、VBScript、PowerShell等合法管理工具完成攻击链，不引入第三方工具，难以被基于签名的传统防护手段发现。
+
+检测与应急（主机威胁检测）：
+1. autoruns工具：仅能检测到EventConsumer（因其设计只关注“最终会执行什么”，不关心“何时触发”），对EventFilter和Binding存在检测盲区，可直接右键删除；
+2. PowerShell排查：需分别枚举root\subscription命名空间下的__EventFilter、__EventConsumer、__FilterToConsumerBinding三类对象，才能完整还原订阅三元组；
+3. 删除顺序：必须先删FilterToConsumerBinding，再删EventConsumer，最后删EventFilter，因Binding依赖后两者，顺序错误会因外键约束报错。
+
+时间线：
+本文发布于2026-06-21，属于技术原理分析与应急响应科普文章，未涉及具体攻击事件的时间线。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:57:35</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>wmi恶意订阅语句分析</p>
+    <div class="analysis" style="white-space:pre-wrap;">一、WMI基本结构
+EventFilter
+触发器定义触发条件（何时启动）
+EventConsumer
+定义执行动作（启动后干什么）
+FilterToConsumerBinding
+（绑定关系）将两者关联。三者缺一不可
+触发一个完整的WMI事件需要：同时写好这三个；
+无 EventFilter  就不知道什么时候触发，无 EventConsumer  就不知道启动后干什么，无 Binding 就会出现条件与动作孤立。
+EventFilter（过滤器）
+:: 1. 创建事件过滤器 (__EventFilter)
+::    当系统正常运行时间达到 240~260 秒时触发
+::    （避开重启后过早执行，规避沙箱/分析师检测）
+wmic /NAMESPACE:&#34;\\root\subscription&#34; PATH __EventFilter CREATE Name=&#34;WindowsUpdate&#34;, EventNameSpace=&#34;root\cimv2&#34;,QueryLanguage=&#34;WQL&#34;, Query=&#34;SELECT * FROM __InstanceModificationEvent WITHIN 60 WHERE TargetInstance ISA &#39;Win32_PerfFormattedData_PerfOS_System&#39; AND TargetInstance.SystemUpTime &gt;= 240 AND TargetInstance.SystemUpTime &lt; 260&#34;
+:: 1. 创建事件过滤器 (__EventFilter)
+::    当系统正常运行时间达到 240~260 秒时触发
+::    （避开重启后过早执行，规避沙箱/分析师检测）
+wmic /NAMESPACE:&#34;\\root\subscription&#34; PATH __EventFilter CREATE Name=&#34;自定义过滤器名称&#34;, EventNameSpace=&#34;根据你要的自定义查询语句而定&#34;,QueryLanguage=&#34;WQL&#34;, Query=&#34;自定义查询语句&#34;
+1、
+root\subscription
+是 WMI 事件订阅的
+专用仓库
+，不可替换。
+2、
+PATH __EventFilter CREATE Name
+是
+创建事件过滤器
+的标准语法，不可替换。
+3、
+QueryLanguage=&#34;WQL&#34;
+WQL（WMI Query Language）是 SQL 的子集，专门为 WMI 设计，不可替换。
+这句话的总体目的是：在 WMI 中创建一个事件过滤器，定义&#34;什么时候触发&#34;某个自动化动作。
+**结论：**根据上面分析，可知，
+事件过滤中最重要的是看他的Query中的语句有没有问题
+。
+EventConsumer
+:: 2、创建命令行事件消费者 (CommandLineEventConsumer)
+::    定义触发器命中时要执行的 payload 路径
+wmic /NAMESPACE:&#34;\\root\subscription&#34; PATH CommandLineEventConsumer CREATE Name=&#34;自定义名字，用于伪装&#34;, ExecutablePath=&#34;C:\Users\test\病毒.exe&#34;
+1、
+root\subscription
+是 WMI 事件订阅的
+专用仓库
+，不可替换，前文已说。
+2、PATH CommandLineEventConsumer` 只是 EventConsumer 的一种，系统内置多种消费者类型：
+消费者类
+功能
+风险
+CommandLineEventConsumer
+执行命令行/程序
+最高（最常用）
+ActiveScriptEventConsumer
+执行 VBScript/JScript
+高
+SMTPEventConsumer
+发送邮件
+中
+NTEventLogEventConsumer
+写入事件日志
+低
+LogFileEventConsumer
+写入日志文件
+低
+一个ActiveScriptEventConsumer实现
+无文件脚本执行
+的案例：
+Set-WmiInstance -Namespace root\subscription -Class ActiveScriptEventConsumer -Arguments @{
+    Name = &#34;WindowsUpdate&#34;
+    ScriptingEngine = &#34;VBScript&#34;
+    ScriptText = &#34;CreateObject(&#34;&#34;WScript.Shell&#34;&#34;).Run &#34;&#34;powershell.exe -enc ...&#34;&#34;, 0&#34;
+}
+在上面分析中也能看到，只有CommandLineEventConsumer和ActiveScriptEventConsumer 这两个会对系统有最直接的危害。
+结论：
+攻击者往往会使用CommandLineEventConsumer和ActiveScriptEventConsumer 这两个消费类来进行攻击，一个直接执行命令行程序，一个执行VBS脚本。
+FilterToConsumerBinding（绑定关系）
+:: 3. 绑定过滤器与消费者 (__FilterToConsumerBinding)
+::    将事件和动作关联起来，订阅生效
+wmic /NAMESPACE:&#34;\\root\subscription&#34; PATH __FilterToConsumerBinding CREATE Filter=&#34;__EventFilter.Name=\&#34;自定义，但要与前文一致&#34;&#34;, Consumer=&#34;CommandLineEventConsumer.Name=\&#34;自定义名字\&#34;&#34;
+1、
+root\subscription
+是 WMI 事件订阅的
+专用仓库
+，不可替换，前文已说。
+2、PATH FilterToConsumerBinding，
+__FilterToConsumerBinding
+是 WMI 框架中专门负责关联 Filter 和 Consumer 的系统类，和 PATH EventFilter CREATE Name一样，不可替换。
+3、
+Filter=&#34;...&#34;
+中的过滤器
+Name 值
+，必须与
+EventFilter
+阶段 Create 时的
+Name
+一致。（PATH __EventFilter CREATE Name  中Name里面的值）
+举例：
+EventFilter段
+PATH __EventFilter CREATE Name=&#34;123&#34;
+FilterToConsumerBinding段
+Filter=&#34;__EventFilter.Name=\&#34;123&#34;
+4、
+Consumer=&#34;...&#34;
+中的消费者
+Name 值
+，必须与
+EventConsumer
+Create 时的
+Name
+一致（PATH CommandLineEventConsumer CREATE Name中Name里面的值）
+举例：
+EventConsumer 段
+PATH CommandLineEventConsumer CREA
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

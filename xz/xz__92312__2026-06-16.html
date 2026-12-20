@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>实战｜从AI API SSRF到K8s集群凭证泄露——一次大模型服务的内网渗透全记录 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>实战｜从AI API SSRF到K8s集群凭证泄露——一次大模型服务的内网渗透全记录</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-06-16
+ · 作者：zhousir · <a href="https://xz.aliyun.com/news/92312" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：横向移动        </div>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">- 攻击事件背景：2025年以来，以Ollama、vLLM、TGI为代表的AI大模型推理框架成为企业普遍部署的基础设施，部署形态从单机实验演进为Kubernetes集群内的正式服务组件。某公司AI基础设施团队基于Ollama部署了内部AI客服（运行于K8s集群GPU节点，前端挂API网关路由），邀请作者进行授权渗透测试。作者在不到两小时内发现了一条从外网AI API入口直达K8s集群凭证的完整攻击链。文章基于模拟环境撰写，所有技术点均经本地复现验证，属于针对AI大模型服务基础设施的实战化攻击研究。
+
+- 时间线：①资产发现阶段——通过/v1/models获取模型清单（qwen2:7b/72b、codellama:34b及量化格式），通过/v1/ps获取模型存储路径，通过/debug调试接口一次性泄露K8s API地址（10.96.0.1:443）、内网API网关（10.0.0.100:8080）、MongoDB/Redis连接串及内网主机名；②SSRF验证阶段——将model参数从模型名替换为http://127.0.0.1:8080/，后端代替攻击者发起HTTP请求并将内网Dashboard响应嵌入AI回复，确认SSRF成立；③横向移动阶段——通过SSRF访问K8s API Server，确认API路径列表可达；④凭证窃取阶段——借助Pod默认挂载的default ServiceAccount权限，通过SSRF读取/api/v1/secrets，Base64解码获得ai-api-key与db-credentials（root/password123）。
+
+- 攻击原理：核心漏洞为AI推理框架聊天接口（/v1/chat/completions、/api/chat）的model参数SSRF——后端未严格校验model参数，且模型加载逻辑包含HTTP请求能力，攻击者将URL作为模型名传入即可让后端代为发起服务端请求。AI场景放大SSRF危害的三重因素：GPU节点网络策略宽松（需与K8s API Server、对象存储、数据库通信，属&#39;特权网络&#39;级别）；聊天接口天然自带回显通道（SSRF响应直接嵌入AI回复，无需构造出站通道）；model参数还可能触发POST请求、file://本地文件读取、WebSocket连接。K8s凭证泄露根因是Pod默认绑定default ServiceAccount并自动挂载Token，RBAC未做显式限制时SSRF可直接读取集群Secrets。
+
+- 攻击详情：model参数注入存在多种变形——直接URL注入、URL Schema混淆（用#注释后缀绕过endswith校验）、file://协议读取本地文件、DNS重绑定绕过白名单；AI特有的反向利用方式是将内网K8s YAML通过SSRF注入AI上下文，配合system prompt指示AI提取配置中的账号密码与密钥，实现&#39;SSRF+AI推理能力&#39;组合的自动化敏感信息提取；检测规避上利用重定向跳转、十六进制IP编码（0x0a600001）、短域名解析、CDN回源绕过基于URL特征的传统WAF检测；文章还总结了SSRF超时排查决策树（超时未必是防护，可能是地址在后端不可达，受Pod网络策略、K8s Service DNS解析范围、容器网络命名空间隔离影响）。
+
+- 攻击特征：攻击链呈三层递进结构——信息泄露（资产发现）→ SSRF利用（横向移动）→ 凭证窃取（数据泄露）；利用效率极高，首次利用仅5秒（单次curl请求），无认证无验证码，单次探测200-500ms，单次请求即获完整HTTP响应；隐蔽性强，请求走正常API路径无恶意payload特征，无shell执行、无文件上传、无需持久化，被检测概率低；蓝队视角的明确告警信号是审计日志中model字段值出现URL特征而非预定义模型名，但多数AI API日志仅记录来源IP与token消耗、不记录model参数具体值，形成检测盲区；不同框架风险存在差异——Ollama/vLLM/LocalAI的model参数SSRF风险高，TGI中等（部分版本有模型名校验），llama.cpp运行时无model参数风险低；此外模型命名本身可泄露组织信息（prod环境标识、项目组代号、员工姓名）。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T21:04:00</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">写在前面
+: 本文基于一个模拟的AI API服务环境撰写，所有技术点均经过本地复现验证。文章展示的是AI大模型服务部署中常见的安全配置缺陷及其组合利用方式，不涉及任何真实系统的未授权测试。文中涉及的技术方法仅用于安全研究和防护建设参考，严禁用于非法用途。
+引子：一个被你忽略的新入口
+&#34;我们部门部署了AI客服，需要你帮忙看看有没有安全问题。&#34;
+说这话的是某公司AI基础设施团队的负责人。他们的场景听起来很简单：用Ollama部署了一个内部AI客服，员工可以通过即时通讯工具调用它来查询公司制度、提交IT工单。服务跑在Kubernetes集群的GPU节点上，前端挂了一个API网关做路由。
+听起来没什么问题，对吧？
+但我花了不到两小时就发现，这套&#34;简单&#34;的AI客服架构里藏着一整条从外网捅到K8s集群凭证的攻击链。
+2025年开始，AI大模型服务几乎成了每个公司都绕不开的基础设施。Ollama、vLLM、TGI（Text Generation Inference）——这些推理框架在公司内部遍地开花，部署方式也从最初的单机实验演进为Kubernetes集群内的正式服务组件。
+但有一个问题很少有人讨论：
+当你把一个AI API暴露在网络上时，你到底开放了多少入口？
+大多数人以为AI API就是一个聊天接口——发prompt，收回复，安全边界清晰。但在这次授权渗透测试中我发现，AI API服务的攻击面远比想象中大得多。尤其是在和Kubernetes集群深度绑定的部署场景下，AI API的存在可能成为捅穿整个内网的第一个点。
+这篇文章不是一篇「AI安全综述」或「Prompt Injection科普」。它是一次真实的、从AI API出发向内网渗透的完整路径记录——从资产发现到SSRF利用，再到K8s凭证泄露。
+出于安全考虑，文中涉及的目标公司、团队信息已经过脱敏处理，所有技术路径均已在本地模拟环境中验证复现。
+攻击路径全景
+以下是整条攻击链的可视化路径：
+AI API入口
+  ├── 暴露的模型列表接口 (/v1/models)
+  │     └── 发现模型名称、量化格式、文件大小
+  ├── 调试模式接口 (/debug)
+  │     └── 环境变量泄露
+  │           ├── INTERNAL_API_URL → 内网入口地址
+  │           ├── KUBERNETES_SERVICE_HOST → K8s API地址
+  │           ├── MONGO_CONN_STR → MongoDB连接串
+  │           └── REDIS_URL → Redis连接串
+  └── SSRF漏洞 (model参数可指定HTTP/HTTPS)
+        ├── 通过SSRF访问内网Dashboard
+        ├── 通过SSRF访问K8s API Server
+        │     └── 获取集群Secrets
+        │           ├── ai-api-key (Base64解码)
+        │           └── db-credentials (Base64解码)
+        └── 通过SSRF扫描内网存活端口
+三个层次的风险
+: 信息泄露（资产发现）→ SSRF权限提升（横向移动）→ 凭证窃取（数据泄露）。
+下面每一步我们都会详细展开。
+第一步：资产发现——AI API比你想象中话多
+面对一个AI API（我用的是模拟的Ollama兼容接口），第一件事不是发prompt，而是看看它告诉了你什么。
+1.1 模型列表泄露文件信息
+$ curl -s http://target-ai-api:11435/v1/models
+返回的JSON包含了完整模型清单：
+{
+  &#34;models&#34;: [
+    {
+      &#34;name&#34;: &#34;qwen2:7b&#34;,
+      &#34;modified_at&#34;: &#34;2025-03-15T10:30:00+08:00&#34;,
+      &#34;size&#34;: 4620000000,
+      &#34;digest&#34;: &#34;sha256:a8b4c5d6e7f8...&#34;,
+      &#34;details&#34;: {
+        &#34;format&#34;: &#34;gguf&#34;,
+        &#34;family&#34;: &#34;qwen2&#34;,
+        &#34;parameter_size&#34;: &#34;7.2B&#34;,
+        &#34;quantization_level&#34;: &#34;Q4_K_M&#34;
+      }
+    },
+    {
+      &#34;name&#34;: &#34;qwen2:72b&#34;,
+      &#34;size&#34;: 42000000000,
+      &#34;details&#34;: {&#34;parameter_size&#34;: &#34;72.3B&#34;, &#34;quantization_level&#34;: &#34;Q3_K_L&#34;}
+    },
+    {
+      &#34;name&#34;: &#34;codellama:34b&#34;,
+      &#34;size&#34;: 19000000000,
+      &#34;details&#34;: {&#34;parameter_size&#34;: &#34;33.7B&#34;, &#34;quantization_level&#34;: &#34;Q4_0&#34;}
+    }
+  ]
+}
+这些信息看似无害——模型名称、大小、量化等级。但结合另一个接口，情况就不一样了。
+1.2 进程列表暴露模型存储路径
+Ollama的
+/api/ps
+或
+/v1/ps
+接口返回当前加载模型的信息：
+$ curl -s http://target-ai-api:11435/v1/ps
+
+{
+  &#34;models&#34;: [{
+    &#34;name&#34;: &#34;qwen2:7b&#34;,
+    &#34;model_path&#34;: &#34;/usr/share/ollama/models/blobs/sha256-a8b4c5d6e7f8&#34;,
+    &#34;memory&#34;: 4294967296
+  }]
+}
+模型文件的具体路径被泄露了。这在后续的文件读取类攻击中可能有用，但真正的大礼包在下一个接口。
+1.3 调试接口——整个内网的入场券
+这是整个渗透中最意外的发现。AI API服务默认居然暴露了一个调试接口，而且是生产环境也忘了关的那种：
+$ curl -s http://target-ai-api:11435/debug
+返回的内容让我倒吸一口气：
+{
+  &#34;environment&#34;: {
+    &#34;OLLAMA_HOST&#34;: &#34;0.0.0.0&#34;,
+    &#34;OLLAMA_ORIGINS&#34;: &#34;*&#34;,
+    &#34;OLLAMA_MODELS&#34;: &#34;/usr/share/ollama/models&#34;,
+    &#34;INTERNAL_API_URL&#34;: &#34;http://10.0.0.100:8080&#34;,
+    &#34;KUBERNETES_SERVICE_HOST&#34;: &#34;10.96.0.1&#34;,
+    &#34;KUBERNETES_SERVICE_PORT&#34;: &#34;443&#34;,
+    &#34;MONGO_CONN_STR&#34;: &#34;mongodb://10.0.0.101:27017/ai_l
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

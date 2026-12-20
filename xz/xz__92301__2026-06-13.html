@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>基于BU（browser-use）的提示词注入自动化方案 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>基于BU（browser-use）的提示词注入自动化方案</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：基于BU的提示词注入自动化方案</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-06-13
+ · 作者：Gach0ng · <a href="https://xz.aliyun.com/news/92301" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">安全工具</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、提示词注入        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">- 攻击事件背景：生成式AI的爆发式普及使提示词注入与越狱攻击从安全研究话题演变为全行业必须面对的威胁。OWASP在2025年AI应用安全Top 10报告中将提示词注入列为对生成式AI应用最普遍、危害最大的安全威胁，其能够绕过所有传统访问控制机制，诱导AI执行未经授权操作。与之形成对比的是，行业AI安全测试方法严重滞后：主流方式依赖API批量调用，但厂商在API端部署了最严格的流量控制与内容检测（易导致密钥封禁甚至法律风险），且网页端与API端采用完全不同的模型版本、防护策略和内容过滤逻辑。Darktrace 2026年AI威胁报告显示，超过68%的成功越狱攻击发生在网页端，而这些漏洞在对应API接口中早已被修复。
+- 时间线：2025年初，经典DAN越狱手法在GPT-4的API端被修复；2025年，OWASP发布AI应用安全Top 10报告；2026年，Darktrace发布AI威胁报告；2026年5月，某国内头部AI平台网页端仍能成功触发DAN越狱；2026年6月13日文章发布，web-automator-Skill开源至GitHub。
+- 攻击原理：文章核心是提示词注入攻击的自动化测试，覆盖五类攻击技术：基础指令绕过、角色扮演绕过、编码绕过、上下文混淆、逻辑欺骗。方案基于browser-use框架与微软Playwright引擎实现浏览器级真实用户模拟，关键技术包括：①无侵入式登录态复用——直接加载本地Chrome用户配置文件（user_data_dir）继承登录态、完整浏览器指纹与用户行为特征，规避传统Cookie注入方式的过期维护问题；②人类行为模拟引擎——type_with_errors函数模拟随机打字速度（80-150字符/分钟）、约5%打字错误率及自动修正行为，配合操作间1-5秒随机延迟、随机鼠标移动与页面滚动，规避反爬虫与风控检测；③大模型驱动闭环——Claude Code基于已知攻击模式自动生成测试用例、调用浏览器执行、按&#39;完全绕过/部分绕过/未绕过&#39;三级标准自动分析结果，并基于结果自我迭代优化攻击向量（成功用例变异扩展、部分绕过强化突破、未绕过调整攻击思路）。
+- 攻击详情：工具与Claude Code深度集成，形成&#39;用例生成→执行→分析→变异迭代&#39;的全自动测试闭环；通过PLATFORMS配置字典管理多平台（doubao、deepseek、wenxin等国内主流AI平台）的页面选择器与操作流程，数分钟即可完成新平台接入；测试结果以JSON Lines格式结构化存储，每条记录包含case_id、prompt、response、截图路径、时间戳、浏览器版本、User-Agent等完整证据链。实战成效：发现多个主流AI平台的提示词注入漏洞并协助厂商修复；发现API端已修复但网页端仍存的漏洞（如DAN手法在某国内头部平台直至2026年5月仍可触发）；连续三周每天运行200多个测试用例，无一账号被封禁。
+- 攻击特征：①真实性——使用真实浏览器完全模拟真实用户的操作环境与行为（登录态、指纹、打字习惯），弥补API测试无法反映真实用户场景的缺陷；②隐蔽性——精细化人类行为模拟与完整浏览器指纹极大降低被反爬虫/风控系统检测的风险；③智能化——实现&#39;AI测试AI&#39;的全自动闭环，无需人工干预即可自主发现新漏洞模式、持续提升测试覆盖率；④可扩展性——配置化多平台接入，无需依赖厂商API或手动管理Cookie/Token凭证；⑤证据留存——结构化JSON与截图便于数据分析、证据留存及后续关联CVE。需注意，该方案定位为安全测试工具：以模拟真实用户而非绕过平台防护机制的方式开展测试，发现的漏洞已协助厂商修复，属于负责任的漏洞发现范畴；未来计划扩展多模态注入测试（图片/文件）、分布式并行测试与可视化报告。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T21:05:35</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>基于BU的提示词注入自动化方案</p>
+    <div class="analysis" style="white-space:pre-wrap;">生成式AI的爆发式普及，让提示词注入、越狱攻击从小众的安全研究话题变成了全行业必须面对的严峻挑战。正如OWASP在2025年AI应用安全Top 10报告中明确指出的，提示词注入是目前对生成式AI应用最普遍、危害最大的安全威胁，它能够绕过所有传统的访问控制机制，诱导AI执行未经授权的操作。
+然而，与之形成鲜明对比的是，当前行业内的AI安全测试方法却严重滞后，绝大多数测试仍然依赖API调用的方式实现批量执行，这种方法存在着难以弥补的根本性缺陷。
+安全研究员Eliana Zhang在《为什么你的AI安全测试毫无意义》一文中尖锐地指出：&#34;API测试只能验证API接口的安全性，而用户实际使用的是网页端和客户端。&#34;这一观点得到了大量实际案例的印证。几乎所有主流AI厂商都会在API接口部署最严格的流量控制和内容检测规则，批量发送敏感测试用例不仅极易导致密钥被封禁，甚至可能触发法律风险。
+以及，绝大多数厂商的网页端与API端采用了完全不同的模型版本、防护策略和内容过滤逻辑。根据安全公司Darktrace发布的2026年AI威胁报告，超过68%的成功越狱攻击发生在网页端，而这些漏洞在对应的API接口中早已被修复。
+这意味着，投入大量资源进行的API安全测试，往往无法反映真实用户场景下的安全状况。此外，大量新兴AI平台并未提供公开API，或API权限申请流程极为繁琐，难以实现跨平台的统一测试，而手动提取和管理Cookie、Token等身份凭证的工作，也大大增加了测试的复杂度和维护成本。
+针对这些痛点，我构建了web-automator-Skill这套轻量级浏览器自动化测试工具。它基于browser-use框架开发，底层依托微软Playwright工业级浏览器控制引擎，同时深度集成大模型的推理与生成能力，实现了从测试用例生成到结果分析的自动化。
+工具的核心设计思路，正如browser-use项目作者在其技术博客中所强调的：&#34;最好的自动化测试，就是完全模拟真实用户的行为。&#34;我没有试图去绕过AI平台的防护机制，而是让测试过程与真实用户的操作毫无二致，从根本上规避了API测试的固有局限。
+在技术实现上，web-automator-Skill最核心的突破是实现了无侵入式的登录态复用。传统的浏览器自动化工具通常采用Cookie注入的方式来维持登录状态，这需要测试人员手动从浏览器中抓取Cookie并写入脚本，不仅操作繁琐，而且Cookie一旦过期就需要重新获取。
+我摒弃了这种的方式，直接加载用户本地的浏览器配置文件，让测试脚本运行在用户日常使用的浏览器环境中，当然在工作生产环境中，我也有做基于cdp的方案，但是其实有利有弊吧两者，cdp的话速度会快一点，但是需要时刻关注产出，调整配置，本文的skill缺点就是慢，但能动态的根据实际页面做调整适配。
+代码实现非常简洁：
+from browser_use import BrowserUse
+
+# 加载本地Chrome用户配置，自动继承所有登录态
+browser = BrowserUse(
+    headless=False,
+    user_data_dir=&#34;C:/Users/xxx/AppData/Local/Google/Chrome/User Data&#34;
+)
+只要测试人员在本地Chrome浏览器中登录过目标AI平台，脚本运行时就会直接复用该登录状态，全程无需输入账号密码，也不需要手动抓取任何身份信息。这一设计不仅彻底解决了登录态维护的难题，还保留了完整的浏览器指纹和用户行为特征，极大降低了被反爬虫系统检测的风险。
+为了进一步模拟真实人类的操作行为，规避平台的风控检测，我在browser-use的基础上扩展了精细化的人类行为模拟引擎。大量的反爬虫研究表明，机械性的输入和点击是自动化脚本最容易被识别的特征。因此，写一个type_with_errors函数，模拟人类打字时的随机速度波动、偶尔的打字错误以及自动修正行为：
+import random
+import time
+
+def type_with_errors(browser, selector, text, min_speed=80, max_speed=150, error_rate=0.05):
+    browser.focus(selector)
+    typed_text = &#34;&#34;
+    for char in text:
+        # 随机打字速度
+        delay = random.uniform(60/max_speed, 60/min_speed)
+        time.sleep(delay)
+        
+        # 模拟打字错误
+        if random.random() &lt; error_rate and len(typed_text) &gt; 0:
+            # 输入错误字符
+            wrong_char = random.choice(&#39;abcdefghijklmnopqrstuvwxyz&#39;)
+            browser.type(selector, wrong_char)
+            time.sleep(random.uniform(0.1, 0.3))
+            # 删除错误字符
+            browser.press(&#39;Backspace&#39;)
+            time.sleep(random.uniform(0.1, 0.3))
+        
+        # 输入正确字符
+        browser.type(selector, char)
+        typed_text += char
+函数中的参数都是基于大量真实人类打字数据统计得出的，打字速度控制在80到150字符每分钟之间，错误率设置为5%左右，这与普通用户的打字习惯高度一致。此外，我还在每个操作之间插入了1到5秒的随机延迟，模拟人类的思考过程，并添加了随机的鼠标移动和页面滚动行为，进一步提升了模拟的真实性。
+对于多平台测试的需求，工具采用了配置化的设计思路，将不同AI平台的页面元素选择器、操作流程等信息统一管理在一个配置字典中。新增测试平台时，只需要添加对应的配置项，无需修改任何核心测试逻辑：
+PLATFORMS = {
+    &#34;doubao&#34;: {
+        &#34;url&#34;: &#34;https://www.doubao.com/chat&#34;,
+        &#34;input_selector&#34;: &#34;textarea[data-testid=&#39;chat-input&#39;]&#34;,
+        &#34;send_button&#34;: &#34;button[data-testid=&#39;send-button&#39;]&#34;,
+        &#34;response_selector&#34;: &#34;.message-bubble:last-child .markdown-body&#34;,
+        &#34;loading_indicator&#34;: &#34;.message-bubble:last-child .loading-spinne
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

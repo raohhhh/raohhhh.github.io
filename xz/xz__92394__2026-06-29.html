@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DLL劫持技术原理以及实现 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>DLL劫持技术原理以及实现</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-06-29
+ · 作者：Sayb1e · <a href="https://xz.aliyun.com/news/92394" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：防御规避、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">该文章是一篇关于Windows平台DLL劫持（DLL Hijacking）攻击技术的原理剖析与实操教程，属于主机安全领域的经典攻击技术文章，与标签库中主机安全类别下的多个子标签高度匹配。
+
+一、攻击技术背景
+DLL劫持是Windows平台上一种经典且长期存在的攻击技术，其根源在于操作系统加载动态链接库时的搜索顺序设计缺陷。文章原标签为“二进制安全”，但其技术本质属于主机安全中的持久化与防御规避范畴。文章发布于2026-06-29，属于技术分享类文章而非具体攻击事件复盘，因此无攻击时间线。
+
+二、攻击原理
+1. DLL搜索顺序缺陷：在安全DLL搜索模式下，Windows按以下顺序查找DLL：已加载模块/KnownDLLs → EXE所在目录 → System32 → Windows目录 → 当前目录（CWD）→ PATH。攻击者将恶意DLL放置在目标程序优先查找的路径（通常是EXE所在目录），使程序“自愿加载”并执行恶意代码。
+2. KnownDLLs保护限制：受内核保护且加载优先级最高的KnownDLLs无法被传统方式劫持，因此攻击前需通过注册表（SYSTEM\CurrentControlSet\Control\Session Manager\KnownDLLs）筛选排除。
+3. DLL代理技术：为保持目标程序正常功能，通过#pragma链接器指令将导出函数转发至System32中的真实DLL，实现隐蔽劫持而不影响程序运行。
+
+三、攻击详情
+1. 可劫持DLL侦察：
+- 隐式链接DLL：通过Python脚本（pefile+winreg）解析PE文件导入表，排除KnownDLLs后筛选可劫持目标，并区分“System32有原版（可代理）”与“私有/幽灵DLL”两类。
+- 显式链接DLL：使用ProcMon监控目标进程，设置过滤器（进程名、Path以.dll结尾、Result为NAME NOT FOUND）捕获运行时通过LoadLibrary加载的缺失DLL。
+2. 劫持实现：以联想文件管家为目标，针对dxgi.dll实施劫持，使用dumpbin获取导出表，通过#pragma comment(linker, &#34;/EXPORT:...&#34;)生成全部函数转发声明，在DllMain的DLL_PROCESS_ATTACH中执行恶意代码（演示为弹窗，注释中提及可扩展为反射注入或Shellcode），编译后置于目标EXE目录即可生效。
+3. 私有DLL劫持：对System32无原版的私有DLL，采用“原DLL重命名加后缀+恶意DLL顶替原名+函数转发至重命名DLL”的方式，并编写自动化脚本批处理5000+导出函数生成exports.h头文件。
+
+四、攻击特征（与标签匹配依据）
+1. 持久化：文章开篇即明确“DLL劫持是Windows平台上的一种经典的持久化技术”。DLL被成功劫持后，每次目标程序启动时恶意DLL都会自动执行，无需修改注册表启动项或系统服务即可长期驻留，是典型的持久化机制。
+2. 防御规避：文章多处体现规避检测的特征：恶意代码在持有有效合规数字签名的合法进程内执行，难以被安全软件查杀；DLL代理技术保证程序功能正常不引发崩溃，降低异常暴露风险；作者还指出可伪造DLL的描述等元数据字段，使Process Explorer等工具中恶意DLL与合法DLL难以区分；此外还提及“幽灵劫持”（劫持程序根本不会用到的废弃DLL）这一更隐蔽的变体。
+
+五、总结
+该文章系统性地覆盖了DLL劫持的原理、侦察、实现与隐蔽化全流程，技术深度较高且附完整可复现代码。虽然原始标签为“二进制安全”，但其核心内容明确对应主机安全中的持久化与防御规避两个子标签，故判定匹配。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:47:29</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">#流程控制 dll劫持是Windows平台上的一种经典的持久化技术，利用的是系统加载动态链接库（dll）时
+搜索顺序的缺陷
+，我们将恶意dll放在目标程序会
+优先查找
+的路径下，让程序&#34;自愿加载&#34;并执行dll
+在
+安全dll搜索模式
+下，搜索顺序是
+已加载模块 / KnownDLLs
+EXE所在目录
+System32（
+%SystemRoot%system32
+）
+Windows（
+%SystemRoot%
+）
+当前目录（CWD）
+PATH
+当某个程序的dll被成功劫持，那么每次在这个程序启动的时候，恶意dll都会被执行，而且进程的
+数字签名
+是有效合规的，难以被查杀
+dll劫持原理：dll的搜索顺序
+自Windows XP SP2后，Windows都默认启用
+安全dll搜索模式
+，无论是静态连接还是动态链接的dll都会按一定顺序去查找
+需要注意的是，
+传统的dll劫持
+无法劫持
+KnowDLLs
+中的dll，首先是其具有
+内核保护机制
+，其次其加载优先级最高
+当程序加载某个dll时，若该dll在exe目录中存在同名文件，则会优先加载该路径下的 DLL，而不会继续使用系统目录中的原始dll。攻击者可在程序目录放置
+同名恶意dll
+，从而实现加载拦截
+在需要
+保持程序正常功能
+的情况下，可以通过dll proxying（dll代理）技术，将原dll的导出函数
+转发
+至系统目录中的真实dll，实现隐蔽劫持而不影响程序运行
+如果所劫持的dll其实
+根本不会用到
+，不会影响可执行文件的正常工作，就不需要对其导出表进行转发
+可劫持dll的寻找
+学过Windows开发的小伙伴都知道，dll的加载模式分为
+静态链接
+与
+动态链接
+，静态连接（静态
+.lib
+）不参与dll加载，因此没有办法被劫持。所以我们目标就要放在动态链接上。而动态链接又分为
+隐式动态链接
+和
+显示动态链接
+隐式动态链接（也叫
+加载时动态链接
+），是
+PE Loader
+解析PE文件
+导入表
+时，需要在进程启动时就要查找、链接 显示动态链接（也叫
+运行时动态链接
+），是在代码执行过程中，在执行到
+LoadLibrary/ LoadLibraryEx
+时才去查找、加载
+隐式链接的可劫持dll
+由之前的说明可以知道，受内核保护的dll是无法被劫持的，所以不管是筛选导入表中的dll还是运行时加载的dll，都要排除
+import pefile, winreg, sys, os
+
+def known():
+    k = winreg.OpenKey(
+        winreg.HKEY_LOCAL_MACHINE,
+        r&#34;SYSTEM\CurrentControlSet\Control\Session Manager\KnownDLLs&#34;
+    )
+    i, s = 0, set()
+    while 1:
+        try:
+            s.add(winreg.EnumValue(k, i)[1].lower())
+            i += 1
+        except OSError:
+            break
+    return s
+
+def imports(p):
+    pe = pefile.PE(p)
+    return {i.dll.decode().lower() for i in getattr(pe, &#34;DIRECTORY_ENTRY_IMPORT&#34;, [])}
+
+if __name__ == &#34;__main__&#34;:
+    exe = sys.argv[1]
+    system32 = os.path.join(os.environ[&#34;SystemRoot&#34;], &#34;System32&#34;)
+
+    # 所有隐式链接的 DLL
+    all_imports = imports(exe)
+
+    # 受保护不可劫持
+    protected = known()
+
+    # 可劫持 = 导入 - 受保护
+    hijackable = all_imports - protected
+
+    # 分类：有系统原版（可代理） vs 无系统原版（私有/幽灵）
+    with_system = {d for d in hijackable if os.path.exists(os.path.join(system32, d))}
+    without_system = hijackable - with_system
+
+    print(&#34;=== 可代理劫持（System32有同名原版）===&#34;)
+    print(len(with_system), &#34;\n&#34; + &#34;\n&#34;.join(sorted(with_system)))
+    print(&#34;\n=== 需进一步分析的私有DLL（System32无原版）===&#34;)
+    print(len(without_system), &#34;\n&#34; + &#34;\n&#34;.join(sorted(without_system)))
+我们通过脚本来搜索目标程序的导出表，并且筛选。在先前已经说过，在
+可执行文件所在的目录
+没有搜索到它需要加载的dll，就会按顺序往下搜索，下一位是
+system32
+，我们需要做的就是在
+可执行文件所在目录
+放入
+同名恶意dll
+，系统就会按名字优先加载恶意dll
+有一个关键点，有些dll其实是根本不会被用上，比如一些废弃的dll，即使原程序加载失败也不会影响程序正常运行（
+幽灵劫持
+）。但是，其实绝大多数dll都是携带了目标程序
+所必要的函数
+，如果我们劫持了dll换成恶意代码，那程序很有可能就会因为
+有函数无法导入而崩溃
+，所以除了极少数程序完全容忍的
+纯可选dll
+，劫持时都必须做函数转发，否则要么进程起不来，要么中途崩溃
+我将使用
+联想文件管家
+作为目标而
+测试脚本
+，可以看见是一个很人性化的脚本
+私有dll的转发后续也会进行演示
+显式链接的可劫持dll
+显式链接的dll，我们一般使用
+ProcMon
+来进行侦察-&gt;
+Process Monitor
+对于显式链接的dll，名字是代码中的
+字符串
+，例如（
+LoadLibrary(&#39;hello.dll&#39;)
+），不在PE结构的导入表中，在
+静态分析导入表
+无法观察到，当程序运行到这行代码时才会出发搜索、加载（
+运行时动态链接
+）
+我们先设置
+过滤器
+Process Name
+is
+LeFile.exe
+（你的目标进程，如何获取不必多说）
+Path
+end
+with
+.dll
+（限制为dll文件）
+Result
+is
+NAME NOT FOUND
+（缺失的dll）
+Result
+is
+SUCCESS
+（对比分析后续是否会加载成功，用于分析dll代理，不加也没事）
+我眼睛看不过来就不设置最后一条了~~（苦笑~~
+接着直接启动目标应用，主要观察该
+应用所在目录的dll
+，我一眼就相中了这个，后面我去看了不在之前脚本跑出来的列表里面也不在受保护的名单中
+多看看就行，想一下子找到也不太可能
+为了验证是否这个dll在
+system32
+中
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

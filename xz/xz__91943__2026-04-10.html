@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>从协议缺陷到空中劫持——伪基站攻击 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>从协议缺陷到空中劫持——伪基站攻击</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-04-10
+ · 作者：野指针 · <a href="https://xz.aliyun.com/news/91943" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">移动安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">信令安全</span>：信令攻击        </div>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">通信安全</span>：5G安全、4G安全、2G安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">该文章系统性地剖析了伪基站（Fake Base Station / IMSI Catcher / Rogue eNodeB）攻击的技术原理、实现链路与防御体系，核心议题覆盖空口信令层攻击与2G/4G/5G多代移动通信安全，与标签库高度匹配。
+
+【攻击事件背景】
+2023年末，国内多个省市公安机关集中通报了一批利用伪基站实施电信诈骗的案件：犯罪团伙将SDR设备装入背包或私家车后备箱，在商圈、写字楼周边低速行驶，数小时内即可向方圆数百米内数万部手机推送伪冒银行（如伪造95588号码）、运营商的钓鱼短信。文章指出伪基站概念可追溯至上世纪九十年代末，但直至4G乃至5G NSA大规模部署的今天，该攻击路径仍未被彻底封死，根本原因在于空口安全模型自GSM时代即存在结构性缺陷，且受向后兼容约束始终无法完全消除。
+
+【时间线】
+- 1990年代末：伪基站/IMSI Catcher概念出现；
+- GSM时代：单向认证设计埋下结构性隐患；
+- 2018年：NDSS的LTEInspector研究系统性证明LTE预认证窗口期存在至少10种可利用攻击原语；
+- 2019年：IEEE S&amp;P &#34;Breaking LTE on Layer Two&#34;（aLTEr攻击）、ACM CCS 5GReasoner相继发表；
+- 2020年：NDSS IMP4GT揭示4G网络身份冒充攻击；
+- 2022年：USENIX Security发表针对5G NR蜂窝基础设施的实际攻击研究；
+- 2023年末：国内集中通报伪基站电信诈骗案件；
+- 文章发布时（2026年）：5G NSA组网下攻击面依然存在。
+
+【攻击原理】
+1. GSM（2G）单向认证缺陷：网络认证终端（A3/A8算法+预共享密钥Ki+鉴权三元组RAND/SRES/Kc），但终端不认证网络。终端对基站的信任仅建立在&#34;正确频点+合理系统信息广播&#34;之上，且无法拒绝不鉴权（GSM标准允许）或不加密（A5/0）的网络，主动权完全在网络侧。
+2. LTE（4G）双向认证的局限：EPS-AKA虽实现双向认证，但发生在NAS层Attach流程中；此前的RRC连接建立阶段信令完全不加密、不完整性保护，形成预认证明文信令窗口，可被用于IMSI/IMEI嗅探、消息注入篡改、降级与重定向攻击。
+3. 小区重选机制利用：按TS 36.304的R准则（Rs=Qmeas,s+Qhyst，Rn=Qmeas,n-Qoffset），伪基站凭借近距离路径损耗优势（10dBm@10m约-58dBm vs 宏站46dBm@300m约-74dBm，差值+16dB远超Qhyst典型值2-4dB），使终端在2秒内自然重选驻留，无需任何入侵行为。
+4. LTE用户面有加密无完整性保护：aLTEr攻击利用AES-CTR模式可塑性对DNS查询执行比特翻转，将用户导向恶意DNS服务器。
+5. 5G NSA控制面锚定LTE，全部缺陷继承；SUCI仅保护身份隐私，不阻止终端接入伪基站，且降级到2G后即失效。
+
+【攻击详情】
+- 硬件平台：USRP B210、bladeRF 2.0 xA9、LimeSDR、HackRF One等SDR板卡，裸板不加功放10米内即可完成终端吸附；
+- 协议栈：GSM采用Osmocom的OsmoNITB单机集成方案；LTE采用srsRAN（srsENB+srsEPC），需PREEMPT_RT内核补丁、CPU核隔离等实时性优化；
+- 攻击流程五阶段：环境侦察（cell_search/kalibrate-rtl扫描频点、PCI、PLMN、TAC）→配置启动（PLMN伪装目标运营商、5MHz带宽、TAC与合法区域一致、降低q_rx_lev_min门限）→终端吸附（广播MIB/SIB触发小区重选）→攻击执行（IMSI采集/短信注入/降级/DoS）→释放循环（单终端交互仅数百毫秒到数秒）；
+- GSM降级劫持：广播相同PLMN但不同LAC触发位置更新，跳过鉴权直接下发SMS-DELIVER伪造短信；
+- LTE重定向攻击：在RRCConnectionRelease中携带redirectedCarrierInfo指向GSM频点（ARFCN 100等），该消息本身为运营商负载均衡日常使用的合法消息，仅需修改srsRAN源码即可实现；
+- TAU Reject攻击：发送EMM cause #7/#8使USIM被标记无效，拒绝接入任何网络。
+
+【攻击特征】
+- 信令特征：无Authentication Request/Response交互、无Ciphering Mode Command（A5/0明文）、LAC/TAC与合法网络存在微妙差异、全程仅2-3秒；
+- 射频特征：信号强度阶跃式突变（RSSI跳变&gt;15dB且终端低速）、MR数据中出现网规库外陌生PCI、网络制式异常回落（4G突降2G且非弱覆盖区）；
+- 网络侧特征：区域性批量脱网+重接入的尖峰脉冲（S1_RELEASE/UE_CTX_RELEASE事件超历史均值3倍）；
+- 对抗性进化：跳频、功控、移动中短暂开启以规避检测。
+
+【检测与防御】
+终端侧基于信令行为异常评分（制式降级、鉴权缺失、A5/0、PCI突变、RSSI阶跃等多维度加权）；网络侧通过MR陌生PCI关联、脱网尖峰检测、TDOA/AOA百米级定位；防御措施包括加速2G退网、限制异频重定向目标、5G SUCI身份保护、用户面完整性保护（UPIP）及终端锁定LTE/5G模式。文章最后指出&#34;先连接、后验证&#34;的根本悖论在5G中仅被缩小而未被消除，彻底解决需物理层安全机制。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T22:16:21</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">一个被低估的空口威胁面
+2023 年末，国内多个省市公安机关集中通报了一批利用伪基站实施电信诈骗的案件。犯罪团伙将设备装进背包或私家车后备箱，在商圈、写字楼周边低速行驶，短短几小时即可向方圆数百米内的数万部手机推送伪冒银行、运营商的钓鱼短信。这并不是什么新技术——伪基站（Fake Base Station / IMSI Catcher / Rogue eNodeB）的概念至少可以追溯到上世纪九十年代末，但令人警醒的是，直到 4G 乃至 5G NSA 组网大规模部署的今天，这条攻击路径仍然没有被彻底封死。
+根本原因在于，移动通信系统的空口（Air Interface）安全模型自 GSM 时代就存在结构性缺陷，而这些缺陷在后续标准演进中由于向后兼容的约束，始终未能被完全消除。
+GSM / LTE 空口协议中的信任模型缺陷
+2.1 GSM 的单向认证：历史包袱与设计妥协
+GSM（2G）在设计之初面临的工程现实是：1980 年代末的终端算力极其有限，空口带宽寸土寸金，而安全威胁模型主要考虑的是防窃听，而非防伪造网络。因此 GSM 的鉴权流程是
+单向
+的——网络认证终端，终端不认证网络。
+具体而言，GSM 鉴权依赖 A3/A8 算法和一组预共享密钥 Ki。网络侧向 HLR 请求鉴权三元组（RAND, SRES, Kc），基站将 RAND 发给终端，终端 SIM 卡用 Ki 和 RAND 计算 SRES 并回送，网络侧比对通过后用 Kc 加密空口。
+问题出在终端收到 Authentication Request 时，没有任何机制去验证发送方是否是合法基站。只要攻击者能在空口上广播一个看起来合规的 BCCH（广播控制信道），终端就会按 3GPP 定义的小区选择流程驻留——这里不存在「信任建立」的过程。终端对基站的信任，完全建立在「它出现在正确的频点上、广播了看起来合理的系统信息」这一事实之上。
+终端无法拒绝一个不要求鉴权的网络，也无法拒绝一个不启用加密的连接——这两件事的主动权完全在网络侧。攻击者可以选择不鉴权（GSM 标准允许），也可以选择不加密（A5/0），终端只能接受。
+2.2 LTE 的双向认证并非万能
+LTE（4G）引入了 EPS-AKA 协议实现双向认证——终端验证网络，网络也验证终端。表面上解决了 GSM 的核心问题。但双向认证发生在 NAS 层的 Attach 流程中，而在 Attach 之前，终端需要先完成 RRC 连接建立，这个阶段的信令
+完全不加密、不完整性保护
+。
+攻击者可以利用这个预认证窗口期，通过伪造 RRC 层信令来操纵终端行为：
+RRC Redirect
+：在 RRC Connection Reject/Release 中携带
+redirectedCarrierInfo
+，将终端驱赶到攻击者控制的 2G 小区。RRC 消息未经完整性保护，终端无法辨别真伪。
+TAU Reject：发送携带特定 EMM cause 值（如 #7 或 #8）的 Reject 消息，导致终端将 USIM 标记为无效，拒绝接入任何网络。
+2.3 信令面的安全真空地带
+从终端发起 RRC 连接到 AS 安全模式激活完成，存在一个完整的明文信令窗口。在这个窗口内，攻击者可以嗅探 IMSI/IMEI，可以注入或篡改 RRC/NAS 消息，可以执行降级或重定向攻击。2018 年 NDSS 上的 LTEInspector 研究系统性地证明了这个窗口期内至少存在 10 种可利用的攻击原语。
+NAS SMC 消息本身经完整性保护，但之前的 NAS 消息不受保护。
+信令阶段
+加密
+完整性
+可利用攻击
+MIB/SIB 广播
+✗
+✗
+小区参数伪造
+RRC Conn. Request/Setup
+✗
+✗
+身份嗅探
+RRC Conn. Reject/Release
+✗
+✗
+重定向攻击
+NAS Attach Request
+✗
+✗
+IMSI 捕获
+NAS Authentication
+✗
+✗
+中间人 (受AKA限制)
+NAS Security Mode Cmd
+✗
+✓
+降级到弱算法
+AS Security Mode Cmd
+✗
+✓
+—
+安全上下文激活后
+✓
+✓
+用户面无完整性保护
+​
+即使在安全上下文建立之后，某些 NAS 消息（如 Identity Request、Detach Request）在标准中被定义为可以在无安全上下文下发送，这为攻击者提供了额外操作空间。
+伪基站攻击技术链路
+3.1 硬件平台与射频前端
+搭建一个可工作的伪基站，硬件门槛在过去十年里大幅降低。核心组件是一块支持全双工收发的软件无线电（SDR）板卡：
+平台
+频率范围
+带宽
+USRP B210
+70 MHz–6 GHz
+56 MHz
+bladeRF 2.0 xA9
+47 MHz–6 GHz
+56 MHz
+LimeSDR
+100 kHz–3.8 GHz
+61 MHz
+HackRF One
+1 MHz–6 GHz
+20 MHz
+运营商宏基站的 EIRP 通常在 40–60 dBm，SDR 裸板只有 0–10 dBm。攻击者依赖的不是绝对功率优势，而是 近距离的路径损耗差异。
+合法宏站（46 dBm EIRP, 300m）到终端的接收功率约 -74 dBm（COST-231 Hata 模型, 城市环境, 1.8 GHz）。伪基站（10 dBm, 10m）到终端约 -58 dBm。差值 +16 dB，远超小区重选滞后参数 Qhyst 的典型值 2–4 dB。一块裸 SDR 板卡，不加 PA，10 米内就能完成终端吸附。
+3.2 协议栈实现
+GSM
+：Osmocom 项目的 OsmoNITB（Network In The Box）将 BTS、BSC、MSC、HLR 集成在一个进程中，配置简单，单机即可运行完整 GSM 网络。
+LTE
+：srsRAN（原 srsLTE）包含 srsENB 和 srsEPC 两个核心组件，可在 USRP B210 上实现完整 LTE 小区。
+LTE 伪基站比 GSM 复杂得多。OFDM 调制、HARQ 反馈、严格的 Timing Advance 控制对实时性要求很高。srsRAN 在通用 PC 上如果 CPU 调度出现毫秒级抖动就会导致空口断链，需要
+PREEMPT_RT
+内核补丁、CPU 核隔离、关闭节能调频等优化。
+[enb]
+mcc = 460 # 目标运营商 MCC
+mnc = 00 # 目标运营商 MNC（中国移动）
+mme_addr = 127.0.0.1 # 指向本机 srsEPC
+n_prb = 25 # 25 PRB = 5 MHz 带宽
+[sib1]
+tac = 0x0001 # 与目标区域合法 TAC 一致
+cell_barred = false
+intra_freq_reselection = allowed
+[sib2]
+q_rx_lev_min = -70 # S准则最低接收电平门限
+# 设置较低的门限使终端更容易满足驻留条件
+enb.conf — srsRAN 关键配置
+3.3 小区重选机制的利用
+伪基站能成功的核心前提是：终端会主动选择并驻留到伪基站上——这不需要任何黑客技术，是 3GPP 标准定
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

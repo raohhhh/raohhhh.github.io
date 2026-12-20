@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 手机隐私数据出端风险分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>AI 手机隐私数据出端风险分析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-20
+ · 作者：BeforeRain · <a href="https://xz.aliyun.com/news/91313" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+随着端侧大模型在手机终端成功落地，端云协同成为AI手机长期的主流架构范式，隐私数据不可避免地需要上传云端处理。苹果于2024年推出隐私云计算（Private Cloud Compute，PCC），宣称将设备级安全与隐私保护扩展至云端，确保发送到PCC的个人数据除用户本人外任何人都无法访问（甚至苹果自己也无法访问）。然而BH USA 2025/Defcon 33议题&#34;AppleStorm - Unmasking the Privacy Risks of Apple Intelligence&#34;通过实际抓包测试揭示了真实风险：Siri的大量隐私数据在未经PCC保护的情况下被上传至云端，攻击者拦截数据后可轻易查看其中内容。
+
+时间线：
+- 2024年：苹果发布Apple Intelligence个人智能系统及PCC隐私云计算架构
+- 2025年：安全研究人员在BH USA 2025/Defcon 33披露AppleStorm研究，通过魔改mitmproxy抓包揭示Siri隐私数据出端泄露风险
+- 2026年1月：本文对该议题进行深度解读分析
+
+攻击原理：
+研究者针对苹果AI相关服务器（guzzoni.apple.com听写服务器、api-glb-ause1c.smoot.apple.com搜索服务器等）开展流量分析。苹果对发往guzzoni.apple.com的数据包实施了多层防护，包括证书锁定以及自定义的ACE通信协议。研究者花费大量精力逆向解析ACE协议，并通过魔改mitmproxy实现中间人抓包，从而分析不同使用场景下Siri上传至云端的数据内容及其加密保护状况。
+
+攻击详情：
+1. 上云功能场景（以天气查询为例）：询问Siri天气时，手机所在经纬度位置、手机内天气相关APP名称（甚至虚拟机内的天气APP也会被找出）、播放列表正在播放的内容信息均被发送至搜索服务主机smoot.apple.com；当前打开的APP列表被发送至听写服务器guzzoni.apple.com。一个简单的天气询问，上传信息量远超解决该问题所需。计算、在线搜索、文章搜索等场景同样存在类似数据上传。
+2. 端侧功能场景（发消息、邮件、日历）：当前打开的APP列表和播放内容仍被发送至guzzoni.apple.com；更严重的是，使用Siri发送iMessage或WhatsApp消息时，消息内容及目标联系人也会被上传至guzzoni.apple.com。
+3. 关键风险点：这些请求均未经过PCC处理，攻击者拦截到数据后可轻易查看其中内容；用户仅能控制位置信息是否提供，其余隐私数据均被静默上传。
+
+攻击特征：
+- 数据过度收集：上传的隐私数据（位置、APP列表、播放内容、消息内容、联系人）远超功能所需的最小必要集合
+- 传输保护缺失：Siri上云请求绕过PCC隐私保护架构，未获得应有的加密保护
+- 双链路不一致：同一APP存在两条上云链路（Siri链路与Apple Intelligence链路）、两套隐私保护政策，架构设计不合理
+- 隐蔽性强：用户对大部分隐私数据上传无感知、无控制权
+- 根因明确：SiriKit开发者接口设计缺陷导致消息内容与目标联系人信息被上传云端
+
+风险消解措施：
+- guzzoni听写服务对正常功能无影响，可屏蔽相关请求以消解风险
+- 苹果官方回应称smoot和guzzoni服务面向Siri而非Apple Intelligence（后者由PCC保护），并考虑修复SiriKit导致的问题
+
+该风险并非苹果独有，而是智能手机AI化进程中的共性问题，手机厂商需做好AI隐私数据使用的透明化与安全保护。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T00:17:02</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">引子
+云端大模型正日益提升人类生产力，与此同时，端侧智能领域也在不断突破技术瓶颈。现在，端侧大模型已成功落地手机终端，可在本地处理隐私数据，提供总结、命名等实用功能。但端侧智能的能力仍有提升空间，手机暂时无法完全摆脱对云端大模型的依赖，端云协同的范式仍然是未来很长一段时间内端侧智能的主旋律。
+在这种背景下，当隐私数据需要上传至云端处理时，手机厂商该如何保障用户的数据安全呢？
+让我们看看隐私保护领域的标杆——苹果的解决方案。2024年，苹果就已经推出了隐私云计算（
+Private Cloud Compute
+，简称
+PCC
+）的概念：
+Apple Intelligence 是为 iPhone、iPad 和 Mac 带来强大生成模型的个人智能系统。对于需要使用大模型处理复杂数据的高级功能，我们创建了私有云计算 (
+PCC
+)，这是一个专为私有 AI 处理而设计的突破性云智能系统。私有云计算首次将 Apple 设备业界领先的安全性和隐私保护扩展到云端，
+确保发送到 PCC 的个人数据除了用户本人之外，任何人都无法访问——甚至 Apple 也无法访问
+。PCC 采用定制的 Apple 芯片和专为隐私保护而设计的强化操作系统构建，我们相信它是迄今为止部署用于大规模云 AI 计算的最先进的安全架构。
+看起来这确实是化解隐私数据出端被泄露风险的好办法。但关键在于，这项技术是否已经真正落地到苹果手机里？我们在使用云端的
+AI
+时，发送出去的内容真的只有我们自己能看到吗？
+本文带大家分析
+BH USA 2025/Defcon33
+的议题：
+AppleStorm - Unmasking the Privacy Risks of Apple Intelligence
+，分析
+Siri
+隐私数据出端可能导致的隐私泄露风险。
+抓包
+想要知道哪些数据被传输到云端了，我们必须能够抓到数据包。
+从
+这里
+可以看到，苹果
+AI
+相关服务器的一些主机地址：
+大家可能发出疑问：为什么私有云计算和
+Siri
+是不同的主机地址？隐私云计算不就是为了保护
+Siri
+的上云请求吗？这个问题的答案我们放在后面揭晓。
+作者研究发现发送给
+guzzoni.apple.com
+的数据包被做了多层防护，除了证书锁定，苹果还使用了自定义的名为
+ACE
+的通信协议，作者花了很大功夫进行协议解析，并且魔改了
+mitmproxy
+才成功抓到数据包。工具已
+开源
+。
+在数据包都能抓到以后，我们来看看不同的场景下，都有哪些数据被
+Siri
+上传到云端了，以及传输是否做好了加密。
+隐私数据出端泄露风险
+在开始测试之前，作者预先关闭了系统中的&#34;学习应用习惯以提供智能建议&#34;等个性化功能，避免非必要请求干扰测试，确保在使用
+Siri
+时捕获的数据包为最小必要集合。
+场景一：上云功能
+以天气查询为例，询问
+Siri
+What is the weather in Las Vegas?
+，手机所在的经纬度位置、手机里的天气相关的
+APP
+名称（甚至如果手机里安装了虚拟机，里面天气相关的
+APP
+都会被找出来）、手机播放列表正在播放的内容信息都会被发送给搜索服务的主机：
+api-glb-ause1c.smoot.apple.com
+。此外，手机里当前打开的
+APP
+列表会被发送到听写请求服务器：
+guzzoni.apple.com
+。
+一个简单的天气询问，提供给云端的信息量已经远远超出于解决该问题所需的内容。
+上述这些隐私数据，用户只能控制位置信息是否提供给
+Siri
+，其他的隐私数据都是被悄悄发送到云端了。除了天气搜索外，在使用
+Siri
+进行计算、在线搜索、文章搜索时，也都会上传类似的数据。
+并且，这些请求并没有经过隐私云计算处理，攻击者拦截到数据后可以轻易查看其中的内容。
+场景二：端侧功能
+对于发送消息、邮件、日历这些端侧功能，
+Siri
+总没有必要再把数据传到云端了吧？
+抓包发现，手机里当前打开的
+APP
+列表和当前播放内容的信息仍然会被发送到
+guzzoni.apple.com
+这个听写服务器。更要命的是，在使用
+Siri
+发送消息的功能时，像发送
+iMessage
+、发送消息到
+WhatsApp
+，发送的信息的内容以及目标联系人，都会发送给
+guzzoni.apple.com
+一份。
+风险总结如下：
+风险来源与消解措施
+隐私数据为什么上云？为什么
+PCC
+没落地？
+苹果官方的回应是：上述
+smoot
+和
+guzzoni
+服务是给
+Siri
+用的，而不是
+Apple Intelligence
+，
+PCC
+是用来保护
+Apple Intelligence
+的，像
+Writing Tools
+、
+Extensions-ChatGPT
+这些功能。
+PS：可是
+Siri
+也能调用
+Apple Intelligence
+的功能，这样同一个
+APP
+有两条上云链路、两套隐私保护政策，本身就很不合理。
+使用
+Siri
+发消息，为什么会传给云端？
+实验证明是苹果给开发者提供的
+SiriKit
+导致的问题，苹果后续将考虑修复该问题。
+如何消解风险？
+guzzoni
+听写服务对正常功能没有影响，可以屏蔽掉相关的请求（如果可能的话）。
+启发
+像苹果
+Siri
+这种不安全的传输用户隐私数据的风险，应该是智能手机当前面临的共同问题。不管是为了提高用户的智能体验，亦或仅仅是上传了日志，都有可能在使用
+AI
+时不安全的上传了用户的隐私数据。
+不管是苹果手机还是安卓手机，对系统级别
+APP
+抓包的管控越来越严格，安全研究人员和普通用户在使用 AI 时，对隐私数据使用透明化的需求越来越高。希望手机厂商在未来做好
+AI
+隐私数据使用的透明化和安全保护。
+声明
+本文所有内容仅供
+安全研究、教育和防御性安全测试
+使用。使用者需：
+遵守当地法律法规
+仅在授权环境中进行测试
+不得用于非法入侵或恶意攻击
+对使用后果自行承担责任
+参考资料
+PCC 官方资料
+Apple 主机列表
+AppleStorm-Unmasking the Privacy Risks of Apple Intelligence</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

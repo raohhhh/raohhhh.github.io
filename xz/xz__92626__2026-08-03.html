@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WG-Win-Check 轻量级应急响应辅助工具 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>WG-Win-Check 轻量级应急响应辅助工具</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：WG-Win-Check 轻量应急辅助工具</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-08-03
+ · 作者：secwg · <a href="https://xz.aliyun.com/news/92626" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">安全工具</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、恶意进程检测        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">本文并非针对具体攻击事件的技术分析，而是一款 Windows 主机侧应急响应工具（WG-Win-Check）的功能介绍与版本迭代记录，其核心内容围绕主机威胁检测与恶意进程识别展开，与标签库中&#34;主机威胁检测&#34;&#34;恶意进程检测&#34;高度契合。
+
+【工具定位】基于原生 Win32 API 实现的轻量级 Windows 应急响应辅助工具，64 位版本仅 800+ Kb，面向安全人员在入侵后主机排查（应急响应）场景使用。
+
+【主机威胁检测能力覆盖】
+1. 恶意进程检测：全量进程枚举与监控，提供进程树、DLL 模块分析、执行文件 hash 计算、数字签名自动校验（含证书发布者信息）、在线威胁查询、可疑进程标注与进程结束操作，支持按进程类型/签名/关键字过滤；
+2. 账户排查：枚举全部用户账户（含隐藏用户），识别克隆账户与异常权限，并细分登录界面隐藏、$结尾隐藏用户、SAM/API 数据不一致等隐藏来源；
+3. 网络连接排查：全量 TCP/UDP 连接监控并关联进程，一键提取外联 IP 并展示 IP 归属，覆盖 C2 外联发现场景；
+4. 持久化驻留面排查：注册表启动项、启动文件夹、Winlogon 劫持、IFEO 映像劫持、WMI 事件订阅（CommandLineEventConsumer/ActiveScriptEventConsumer）、系统服务、计划任务（含从命令包装器参数和 COM Handler 提取真实关联文件）；
+5. 文件排查：默认覆盖下载/临时目录/inetpub 等恶意文件常见落地路径，支持自定义微信、飞书等 IM 下载目录扫描；
+6. 事件日志分析：登录（成功/失败）、进程创建、日志清除、5156 网络连接、RDP、PowerShell 等关键事件排查；
+7. 威胁检索：基于 IOC 的进程内存特征扫描，支持自定义单区域内存扫描上限，用于定位内存驻留的可疑进程；
+8. 活动痕迹：聚合 UserAssist、Prefetch、最近访问、登录记录，还原程序执行与访问时间线，支撑攻击溯源。
+
+【检测效果示例】文章以微步云沙箱样本（hash 00713fafbc0db3a9fad98870e655d85e084201990e57d0e342dbf311a42bf534）为例，演示工具对运行后木马的检测效果：可快速识别文件隐藏、白加黑（合法程序侧加载恶意 DLL）等典型后门特征，并追溯其网络连接与程序运行情况。
+
+【版本演进时间线】2025-01-18 v1.0.0 首次发布，即具备用户/进程/网络/启动项/服务/计划任务/文件/事件日志/威胁检索九大基础模块；2026 年 1 月至 7 月密集迭代（v1.1~v1.8），陆续新增活动痕迹模块、风险概览首页、WMI 订阅采集、IP 归属展示、威胁检索内存限制等功能，并持续收敛误报规则（未签名风险按第三方和场景分级、白加黑判定规则收敛），整体从单点排查向&#34;风险概览聚合+多模块联动&#34;的检测闭环演进。
+
+【特征总结】该工具体现了主机威胁检测的典型工程化实现路径：以 Win32 API 采集为基础，覆盖进程、账户、网络、持久化、文件、日志、内存、痕迹八大检测面，结合签名校验、hash 比对、IOC 内存特征匹配与在线沙箱联动完成恶意进程与后门识别，属于防御侧（蓝队）应急响应工具类内容。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:16:32</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>WG-Win-Check 轻量应急辅助工具</p>
+    <div class="analysis" style="white-space:pre-wrap;">简介
+WG-Win-Check 是一款基于原生 Win32 API 实现的轻量级的 Windows 应急响应辅助工具，目前 64 位版本大小仅 800+ Kb，旨在以轻量便捷的特性，通过多维度的系统常规排查，能够有效帮助安全人员快速识别恶意进程、可疑启动项、异常网络连接等安全风险。
+核心功能
+风险概览
+汇总核心模块产生的风险信息，用于快速查看当前主机最值得优先核查的对象。
+用户排查
+枚举系统所有用户账户（包括隐藏用户）基础信息、识别克隆账户和异常权限。
+进程排查
+监控列举系统所有进程，展示基础进程信息字段，支持按进程类型、签名、关键字过滤。提供进程树、DLL 模块、执行文件 hash、在线验证、签名校验以及进程结束操作。
+网络连接
+监控所有 TCP/UDP 连接 ，展示基础连接信息及关联进程，支持按协议、状态、外联、关键字进行快速过滤筛选，提供一键提取所有外联 IP。
+自启动项
+扫描系统常见启动项，包括：注册表启动项（Run、RunOnce、RunServices）、启动文件夹、Winlogon 劫持、IFEO（映像劫持）等其他驻留手段。
+服务排查
+枚举所有系统服务，可基于服务类型、签名、启动类型、服务状态进行过滤，包含签名校验及其他基础风险高亮规则，同时可快捷管理服务。
+计划任务
+列举所有计划任务，展示基础信息包括执行程序、文件路径、运行实际等，支持类型(系统/用户)、运行状态、关键字快速过滤。提供基础计划任务暂停、运行、删除等快捷操作。
+文件排查
+扫描常见的恶意文件落地目录包括下载、临时目录，过滤常见的恶意文件落地类型，支持自定义扫描路径如微信、飞书文件下载路径的扫描。
+事件日志
+提供常见事件类型包括登录、进程创建、日志清除的排查，以及快速关联打开操作。
+威胁检索
+基于 IOC 进程内存特征的威胁检索，检索上下文，便于快速定位快速定位可疑进程。
+活动痕迹
+聚合用户常见活动，解析UserAssist、Prefetch、最近访问、登录等多种活动来源，梳理程序执行、最近访问等活动时间线。
+场景示例
+样本来源：
+微步云沙箱
+样本hash：
+00713fafbc0db3a9fad98870e655d85e084201990e57d0e342dbf311a42bf534
+木马运行后，运行程序进行检测，可快速看到典型的后门特征：文件隐藏，白加黑利用。
+其他的网络连接，程序运行情况追溯：
+获取方式
+官方网站：
+https://secwg.com/archives/019bb7f1-85d2-7799-acfe-70bc2b7064ed
+Github 下载：
+https://github.com/SECWG/WG-Win-Check/releases
+更新日志
+v1.8.0 (2026-07-21)
+【新增】普通权限启动时增加权限提示
+【新增】网络排查和威胁检索列表增加关联进程图标
+【优化】统一各模块右键复制、文件目录和文件属性操作，服务管理与任务计划程序调整为工具栏入口
+【优化】网络排查筛选项调整为协议、状态和连接类型下拉框
+【优化】整体界面字号、控件高度、列宽和初始窗口尺寸，改善不同系统及 DPI 缩放下的显示效果
+v1.7.0 (2026-07-05)
+【新增】自启动项新增 WMI 订阅采集，支持识别 CommandLineEventConsumer 与 ActiveScriptEventConsumer
+【新增】进程、服务、自启动项、计划任务列表新增文件图标展示，便于快速区分程序来源
+【优化】收敛白加黑利用判定规则，进一步降低噪声
+v1.6.0 (2026-06-31)
+【新增】新增风险概览首页，集中汇总用户、进程、自启动项、服务、计划任务核心模块风险结果
+【新增】网络排查新增 IP 归属列，支持外联 IP 归属信息展示
+【新增】计划任务新增关联文件字段，支持从命令包装器参数和 COM Handler 中提取真实关联文件
+【新增】事件日志新增 5156 网络连接事件，登录成功事件默认排除服务类型登录
+【优化】进程、服务、自启动项、计划任务签名校验改为自动完成，并展示证书发布者信息
+【优化】收敛未签名风险规则，进程模块不再单独将未签名作为风险，持久化模块按第三方和场景分级
+【优化】自启动项特殊配置类启动点独立处理，避免误套文件签名、公司信息和文件不存在规则
+【优化】用户排查细化隐藏用户来源，区分登录界面隐藏、$隐藏用户、SAM/API不一致
+【优化】活动痕迹 Prefetch 路径解析支持设备路径和 Volume GUID 还原为盘符路径
+【其他】风险判定、筛选默认项、状态反馈和界面字段等细节优化
+v1.5.0 (2026-05-31)
+【移除】移除授权相关校验措施
+【新增】文件排查新增&#34;扫描配置&#34;按钮统一管理扫描范围和文件类型,文件排查新增排除过滤输入框
+【新增】服务排查新增关联运行进程PID字段
+【新增】网络排查右键新增&#34;在线查询&#34;跳转
+【优化】打开文件位置修复含引号路径无法解析的问题
+【其他】其他细节优化/修复
+v1.4.0 (2026-04-06)
+【新增】事件日志优化提取逻辑，新增 PS-400查询，rdp-1024-出站服务器IP字段提取修复
+【新增】网络排查新增&#34;内网&#34;复选框，外连模式下可选择是否显示内网 IP
+【新增】关于页面新增&#34;检查更新&#34;功能，便于手动检测最新版本
+【新增】威胁检索新增&#34;内存限制(MB)&#34;输入框，支持自定义单区域扫描上限
+【新增】文件排查默认扫描目录新增 C:\inetpub
+【优化】进程、服务、计划任务模块刷新按钮保留当前过滤状态，不再重置筛选条件
+【优化】授权机制更新，适配最新授权机制
+【优化】软件安装记录改为通过关联目录获取安装时间，提升准确性，排除噪声项目
+【其他】其他细节优化/修复
+v1.3.0 (2026-03-01)
+【修复】修复低版本prefech解析问题
+【优化】优化部分签名高亮规则，减少非必要噪声
+【优化】授权窗口新增“授权中心”，移除非必要“浏览文件”功能
+【优化】其他细节优化
+v1.2.0 (2026-02-08)
+【新增】活动痕迹模块：聚合用户常见活动痕迹，包括UserAssist、Prefetch、最近访问、登录等活动，梳理活动时间线
+【新增】事件日志新增 杀软检出 查询
+【优化】其他细节优化
+【修复】修复右键异常刷新，过滤状态重置BUG
+v1.1.0 (2026-01-31)
+【新增】文件排查模块新增时间排序逻辑，新增自定义后缀扫描
+【优化】取消部分非必要风险判定规则，优化风险描述字段
+【优化】优化部分默认过滤规则，新增其他关键字段过滤
+【优化】网络排查模块移除“UDP”与“其他”复选框的误关联
+【修复】修复自启动模块右键菜单点击误刷新，事件日志模块修复右键失效问题
+v1.0.0 (2025-01-18)
+✨ 首次发布:
+用户排查 - 枚举系统用户账户，识别隐藏用户和克隆账户
+进程排查 - 监控系统进程，进程树查看、DLL分析、签名验证和在线威胁查询，标注可疑进程
+网络连接排查 - 监控TCP/UDP连接，快速过滤方式
+启动项排查 - 全面扫描注册表启动项、启动文件夹、IFEO劫持等多种启动方式
+服务排查 - 枚举系统服务，标注可
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

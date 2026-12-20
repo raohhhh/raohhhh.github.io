@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>利用大模型应急响应时最危险的一条命令：pkill -u 隐藏账号 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>利用大模型应急响应时最危险的一条命令：pkill -u 隐藏账号</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-12-05
+ · 作者：Godjian · <a href="https://xz.aliyun.com/news/93587" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、防御规避、横向移动、持久化        </div>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】本文是一次授权范围内的内部应急响应复盘，核心事件并非入侵成功本身，而是处置收尾阶段把清理工作交给大模型（通过 SSH-MCP 运维会话）后，AI 生成的一条 pkill -u 命令切断整台主机 SSH 管理通道的操作事故。入侵背景：运维发现公司首页被挂马，排查确认内网已被横向穿透，攻击者使用一款开源自主渗透智能体完成大部分探测与利用，共 6 台主机失陷。处置进入收尾阶段（持久化已清理、木马样本已备份、authorized_keys 已清空），仅剩删除隐藏账号一步时发生事故。
+
+【时间线】11-16 01:18 FE-01 以 root 弱口令登录 DB-01，攻击起点；11-16 01:27 DB-01 以同一口令横向至 WEB-01，9 分钟控制三台主机；11-16 21:56 起 DB-01 生成内网存活清单、端口与 ARP 扫描结果；11-17 00:53:51 PORTAL-01 上传 JSP 木马成功，13 秒后被编译；11-17 21:11 WEB-01/DB-01 写入两个公钥后门并自测登录；11-19 21:54 PORTAL-01 开始修改 nginx 配置部署挂马规则；11-20 06:47:13 VIDEO-01 root 弱口令登录成功（用时 9 秒）；11-21 09:09 PORTAL-01 挂马配置定稿。处置阶段：AI 打包执行 pkill -u svc-systemd-resolvd，SSH 管理通道中断约 40 分钟，业务未受影响。
+
+【攻击原理】1) 入口为凭证复用而非漏洞利用：PermitRootLogin yes、PasswordAuthentication yes 且无 AllowUsers 来源限制，root 弱口令多机复用使横向几乎零成本。2) 横向移动：口令复用使一台主机成为整片内网的钥匙（FE-01→DB-01→WEB-01）；另有公网直接入侵路径（MEET-01 后台弱口令+验证码绕过+任意上传，21 秒拿到 shell）。3) 持久化：用 useradd -o -u 0 创建与 root 共享 UID 0 的隐藏账号 svc-systemd-resolvd；systemd timer 加 symlink 周期性从外部拉取指令；公钥后门；VIDEO-01 上的 kickstart 供应链后门（从虚拟化存储下载 9.2GB 系统镜像，注入公钥、改 root 口令哈希、开启 PermitRootLogin 后重打包放回，重装即植入）。4) 防御规避：账号名模仿 systemd-resolved，ps 显示别名而非 root；userdel 因进程占用拒绝删除（UID 相同使 root 名下所有进程均属于该账号），反清理设计的目标是让清理动作本身失败并产生副作用。5) 挂马牟利：nginx 按 UA 三路分流——移动端返回注入脚本、搜索引擎 UA 返回 418 蜘蛛池外链、其余返回 404，三个路径共 9278 次访问。6) 事故原理：pkill -u 按 effective UID 匹配而非账号名，隐藏账号 UID 0 使该命令在内核层面等价于 pkill -u 0 / pkill -u root / kill -9 -1，杀掉全部 root 进程；sshd 单元 Restart=no 不自愈，容器业务由 containerd-shim 托管不受影响，形成业务活着、SSH 死了的现象。
+
+【攻击详情】失陷主机：FE-01（前置机，疑似初始入口，失陷方式未查清）、DB-01（数据库，兼作 C2 服务端，/tmp 留存作战文件）、WEB-01（34 个容器，205 次 root 登录、2 个 JSP、公钥后门）、MEET-01（20 个 PHP 木马）、PORTAL-01（24 个编译木马、nginx 挂马）、VIDEO-01（chisel 隧道、fscan、kickstart 后门）。物证：攻击者删除了上传的 JSP 源文件，证据存于 Tomcat work 目录 50 个含命令执行特征的编译文件；上传绕过用分号路径参数，upload_dir 留 100 个扩展名测试文件。AI 会话事故：模型将 userdel 报错误读为进程占用，把诊断、清障（pkill）、改文件、复核四个动作压进同一次提交，执行后回显仅剩 Connection closed by remote host 一行；三个断点为任务导向（优化删掉账号而非最小代价删除）、错误语义读错、无 dry-run，打包执行取消了人工命令间的心理停顿，日志仅留一条 CMD，四次判断无痕迹。
+
+【攻击特征】1) 凭证复用（root 弱口令多机复用）为主要入口，非漏洞利用；2) 攻击者使用开源自主渗透智能体，攻击自动化程度高；3) 隐藏账号四层设计：权限（UID 0 等价 root）、隐蔽（ps 显示别名）、伪装（模仿 systemd-resolved 命名）、反清理（userdel 拒绝删除）；4) kickstart ISO 供应链后门；5) 黑产挂马特征（蜘蛛池、移动端流量劫持、搜索引擎引流）；6) 处置侧自锁：AI 打包执行不可逆动作，在 UID 与进程这一层账号名只是标签，pkill -u 只认数字。防御建议：工具层用 MCP policy 禁止对 UID 0 发批量信号并做 resolve_uid 检查、提供 safe-pkill dry-run；会话层保留带外管理通道（虚拟化管理台 console、跳板机独立账号、串口/带外管理卡）与会话预算；主机层为 sshd 配置 Restart=on-failure 并部署 auditctl 审计规则；日常巡检可用重复 UID 检查脚本低成本发现隐藏账号。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T18:25:05</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">环境
+：Linux 虚拟机（systemd 主机，容器承载业务，SSH 为唯一管理通道），procps 与 systemd 版本见文中命令回显
+素材
+：一次内部应急响应的处置记录、AI 会话记录与正式报告，已对 IP、口令、域名、路径与业务标识做脱敏
+工具链
+：SSH-MCP（AI 运维会话）、procps、systemd、containerd、虚拟化管理台
+编号
+：无 CVE，属运维操作事故
+结论
+：隐藏账号与 root 共享 UID 0，
+pkill -u &lt;账号名&gt;
+等价于杀掉全部 root 进程，SSH 管理通道随之断开
+声明
+：全篇为授权范围内的内部复盘，命令在隔离环境重放，未对生产系统再次执行
+相信大家都用过ssh-mcp去管理自己的服务器吧，我这次应急就遇到了一个这样的误操作，希望可以给大家来一个警醒。我的ai就给我弄了这一行
+pkill -u svc-systemd-resolvd
+目标
+：回答两个问题。一条看起来只针对单个账号的
+pkill
+，为什么会打断整台机器的管理通道；一次完整的应急响应，为什么会在最后一步输给自己。
+核心发现
+：
+pkill -u
+按 effective UID 匹配，不按账号名匹配。攻击者用
+useradd -o -u 0
+造出的隐藏账号与 root 同 UID，因此这条命令在内核层面等价于
+pkill -u 0
+。给它创造条件的，是
+userdel
+的拒绝删除行为与 AI 的打包执行。
+路线
+：先还原从挂马发现到持久化清理的完整过程，再看隐藏账号的设计，然后拆解 AI 会话里那条命令的生成逻辑与匹配语义，最后解释“业务活着、SSH 死了”的现象，给出工具层、会话层、主机层三段护栏。
+一、事件与结论：一次处置把管理通道切断
+判断
+：这不是一次入侵成功的案例，是一次处置阶段把管理通道自己切断的操作事故。入侵部分只复盘到能解释动机为止，重点在处置动作的可逆性。
+证据
+：事件起点是运维发现公司首页被挂马，请求协助处理。现场排查确认内网已被横向穿透，攻击者使用了一款开源的自主渗透智能体完成大部分探测与利用。处置进入收尾阶段时，持久化已清理、木马样本已备份、
+authorized_keys
+已清空，只剩删除隐藏账号一个动作。
+处置顺序按实际执行记录整理，后文会反复回到第 4 步：
+# 处置顺序
+1) 停止对外服务与挂马页，保留原始文件副本
+2) 备份后门样本与持久化项，记录路径与哈希
+3) 清空 authorized_keys，回收可登录凭据
+4) 删除隐藏账号（本次在这步出现事故）
+5) 重启并核对账号、密钥、持久化、权限、业务
+事故当天的会话记录，事后被整理成一张复盘图：
+边界
+：这份记录不覆盖攻击者的完整技战术，也不评价取证完整性。本文讨论的是处置动作本身，以及 AI 在这个动作里扮演的角色。
+二、入口：一条 root 登录与长期未换的口令
+判断
+：入口不是漏洞利用，是凭证复用。root 远程登录加上多机复用的弱口令，让横向几乎没有成本。
+证据
+：数据库服务器（记为 DB-01）的认证日志里出现一条来自前置机（FE-01）的 root 登录，时间精确到秒，来源与规范不符。
+继续核对账号表与口令文件的修改时间，以及 sshd 的登录策略：
+# 账号与口令文件的最后修改时间
+stat -c &#39;%n %y&#39; /etc/passwd /etc/shadow
+
+# 列出 UID 为 0 的账号
+awk -F: &#39;$3==0 {print $1, $3, $7}&#39; /etc/passwd
+
+# 是否允许 root 直接登录、是否限制来源
+grep -E &#39;^(PermitRootLogin|PasswordAuthentication|AllowUsers)&#39; \
+     /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf 2&gt;/dev/null
+
+# 实际监听与来源
+ss -lntp | grep &#39;:22&#39;
+回显显示两个文件的修改时间停在一年多以前；
+PermitRootLogin yes
+与
+PasswordAuthentication yes
+同时打开，也没有
+AllowUsers
+限制来源。三项叠加，等于把最高权限账号放在公网入口上，只靠一个口令做门禁。
+失败登录可以补一条旁证：
+lastb -ai 2&gt;/dev/null | awk &#39;{print $NF}&#39; | sort | uniq -c | sort -rn | head
+边界
+：弱口令只是入口条件之一。是否可被远程利用，还取决于 sshd 配置、来源限制与双因子。记录里这三项都没有。
+三、挂马现场：三路分流与蜘蛛池
+判断
+：首页被挂马只是表象，真正的入口是公网暴露的老旧系统与缺失的上传拦截。
+证据
+：排查 nginx 配置时发现同一路径对三类 User-Agent 返回三种响应。配置本身按 UA 分流：
+location ~* ^/(papa|details|finance)/ {
+    if ($http_user_agent ~* &#34;(Baiduspider|bingbot)&#34;) { return 418; }
+    if ($http_user_agent ~* &#34;(Android|iPhone|iPad|Mobile)&#34;) {
+        return 200 &#39;&lt;script src=&#34;hxxp://cdn[.]example/la.js&#34;&gt;&lt;/script&gt;&#39;;
+    }
+    # 其他访问返回 404
+}
+分流之后，命中的流量被反代到外部站点：
+实测对照如下：
+UA
+状态码
+响应体
+字节数
+移动端
+200
+注入脚本标签
+78
+桌面 Chrome
+404
+标准 404 页
+146
+Baiduspider
+418
+8 条外链
+不适用
+蜘蛛池代理
+用搜索引擎 UA 访问指定路径，返回一组指向其他被黑站点的链接。日志里仅这三个路径就有 9,278 次访问，来源是移动终端，Referer 全部指向搜索引擎，说明流量是真实用户带进来的。
+# 三种 UA 分别取响应体与状态码
+for ua in &#34;Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile&#34; \
+          &#34;Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0&#34; \
+          &#34;Baiduspider&#34;; do
+  echo &#34;=== $ua&#34;
+  curl -s -o /tmp/body -w &#39;%{http_code} %{size_download}\n&#39; -A &#34;$ua&#34; https://www.example.com/
+  head -c 200 /tmp/body; echo
+done
+挂马的域名与基础设施也留下了情报痕迹：
+物证不在上传目录
+。攻击者把自己上传的
+.jsp
+源文件删干净了，
+upload_dir
+下现存 0 个。真正的证据在 Tomcat 的编译缓存里：
+work 目录里共 50 个含命令执行
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

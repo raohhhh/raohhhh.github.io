@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>从一次头像审核绕过，看内容风控是怎么工作的 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>从一次头像审核绕过，看内容风控是怎么工作的</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-09-17
+ · 作者：w4nk3r · <a href="https://xz.aliyun.com/news/92849" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+文章记录了测试人0x34于2026年1月对某APP内容风控/审核机制进行的黑盒测试。测试从头像上传绕过入手，逐步深入分析平台基于AI模型的内容审核体系，并结合某短视频平台近期遭遇的&#34;业务层饱和式内容洪泛攻击&#34;事件，系统性揭示了AI内容审核系统在模型识别、阈值判定、人工复核和处置执行等环节存在的攻击面。文章核心关注点并非&#34;敏感内容能否上传&#34;，而是&#34;上传后多久才会被发现&#34;，即审核链路中的时间窗口问题。
+
+二、时间线
+1. 2026年1月：测试人开始头像上传黑盒测试；
+2. 第一次测试：在人物图片衣服位置添加敏感英文&#34;porn&#34;，上传显示保存成功，但点开查看时很快被换回，好友账号不可见，证明平台存在图片文字检测能力；
+3. 第二次测试：上传不含任何文字的不雅猎奇图片，成功上传并跨账号正常显示；
+4. 第三次测试：上传两面具有明显政治敏感属性的旗帜图片，第一面被拦截，第二面成功上传且换账号查看也正常显示；
+5. 后续：审核人员主动联系测试人，解答漏洞定级问题并披露实际审核流程（机器初审+人工复核分层机制）；
+6. 最终结果：测试人未获得漏洞赏金，反而因上传图片在后台可见而收到运营人员警告。
+
+三、攻击原理
+1. AI风险评分机制：内容审核模型对图片的多风险类别（色情、政治、暴力等）分别输出分数，再结合图片分数、文字分数、账号风险、行为风险计算综合风险值，与拦截阈值（如0.95）和人工复核阈值（如0.70）比较后决定BLOCK/REVIEW/PASS动作，不同敏感内容可能走完全不同的风险判断路径，导致同类敏感内容出现不同审核结果；
+2. 审核链路分层：用户上传→机器初审→低风险放行/高风险人工复核→删除或必要时上报有关部门，&#34;上传成功&#34;不等于&#34;审核通过&#34;，后续仍存在异步检测、用户举报、二次审核、风险标签等处置环节；
+3. GOP编码欺骗（对抗样本攻击）：攻击者利用视频编码特性，I帧（关键帧）保持合规内容、P帧（预测帧）隐藏违规内容，欺骗基于抽帧检测的AI视频审核模型，直接降低模型检出率，属于典型的针对AI模型的对抗性规避技术；
+4. 审核队列积压：当内容产生速度超过人工处理速度时（如1000条/分钟产生 vs 600条/分钟处理），队列持续增长（400→800→1200），产生内容已暴露但未被处置的时间窗口。
+
+四、攻击详情
+1. 头像绕过测试：通过差异化样本黑盒测试发现，明显裸露色情图片被拦截、某类政治敏感旗帜被拦截、另一类政治敏感旗帜正常上传并跨账号显示，推断平台按图片视觉内容、图片文字、风险类别等特征分别判定而非整体判定，且各路径阈值不同；
+2. 直播洪泛攻击：黑灰产滥用平台正常开播接口，批量操控上万僵尸账号同步开播推送违规直播流，攻击分两层对抗——第一层批量养号控制僵尸账号获取合法开播权限，第二层使用插帧/GOP编码欺骗降低AI模型检出率，增加送入人工队列的样本量，放大人工审核压力；
+3. 处置链路瓶颈：即使模型识别出违规，封禁/断流接口在海量请求下也可能拥堵，出现&#34;检测到风险但处置执行不下去&#34;的情况，瓶颈不仅是人工处理能力，还包括审核系统与业务处置系统之间的链路时延和并发扩容能力。
+
+五、攻击特征
+1. 黑盒测试方法论：仅观察输入输出，不猜测内部模型实现，通过差异化样本推断审核体系结构，明确测试边界（未大规模压测、未批量生成违规内容）；
+2. 时间窗口利用：核心攻击面是内容产生、机器识别、风险判断、进入审核、人工复核、最终处置各时间点之间不天然重合形成的时间差；
+3. 对抗性分层：攻击者同时对抗机器审核（GOP编码欺骗降低模型检出率）和人工审核（洪泛攻击压垮审核队列），并利用处置系统与审核系统之间的链路时延；
+4. 阈值边界利用：阈值过高增加漏放、过低增加误杀的固有取舍，使攻击者可利用阈值边界让内容进入&#34;暂未拦截&#34;状态；
+5. 结论边界清晰：测试仅确认不同敏感内容审核结果存在差异、机器+人工审核流程存在、发现/审核/处置时间点不重合，无法确认具体模型、阈值、漏检率及整体队列规模，作者将其定义为&#34;针对内容风控模型、人工审核和审核延迟的黑盒观察&#34;而非稳定绕过漏洞。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T19:31:38</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">测试时间：2026 年 1 月
+测试对象：[某APP]
+测试类型：内容风控 / 审核机制
+测试人：0x34
+0x01 先从一个头像开始
+最开始其实并没有没想太多。由于当时想表现自己的与众不同，先拿了一张普通的人物图片，在衣服的位置加了一段比较明显的敏感英文：
+porn
+果断上传，结果发现头像显示保存成功，在我点开查看的时候，很快被换回去了，而且朋友那里也看不到。
+这激发了我很大的好奇，因为头像这里不是完全没有审核，而且图片里的文字也是能被检测的到的。
+于是我换了一张，这一次稳妥起见，没有在图片里添加任何敏感文字，但是也是使用了一张比较不雅，甚至有点猎奇的图片。结果发现并没有被拦截，结果跟前面一点也不通，头像成功上传了。
+重新进入个人主页，头像已经换成了刚才上传的图片，我又让朋友从他的账号查看，头像也能够正常显示。
+到这里，其实没有什么特别值得说的，因为至少从黑盒表现来看，平台能够识别出这两类内容，并在头像上传这个环节进行处理。于是我开启了第三次测试，使用两个具有明显政治敏感属性的旗帜图片。结果第一个旗帜被拦截，第二个旗帜成功上传。更离奇的是，不仅自己的头像显示正常，换一个账号查看时，也能正常看到这张图片。
+也就是说，单纯从最终结果来看：
+测试样本
+结果
+明显裸露色情图片
+拦截
+某类具有明显政治敏感属性的旗帜图片
+拦截
+另一类具有明显政治敏感属性的旗帜图片
+正常上传并显示
+这时候问题就不再是简单的“这个 APP 有没有审核”,答案很明显:它显然是有审核的。
+真正让我开始往下想的是：
+为什么同样属于敏感内容的图片，在黑盒测试中会得到完全不同的结果？
+​
+0x02 同样是敏感内容，为什么结果不一样？
+这里我没有继续无限扩大测试样本:因为意义不大了，仅仅通过几次上传结果，确实无法直接判断平台内部究竟使用了什么模型，更不能仅凭一次成功上传就断言某个类别“完全没有审核”。
+但是从黑盒测试的角度，可以提出一个比较合理的问题：
+平台到底是在判断整张图片，还是在分别判断图片中的不同风险特征？
+例如一张图片可能同时涉及：
+图片本身的视觉内容；
+图片中的文字；
+人物、场景等视觉特征；
+图片所属的风险类别；
+用户账号本身的风险；
+历史行为；
+当前业务场景。
+实际的内容审核系统通常也不会只有一个简单的“违规 / 正常”分类器。
+例如公开的内容治理资料中，就可以看到文字风险识别、图片风险识别以及综合风险识别等不同环节，之后还会结合人工审核进行处理。
+所以从黑盒角度，我更倾向于把它理解成类似下面这种结构：
+当然，这只是根据测试现象建立的模型。
+并不能证明APP内部真的就是这么实现的。
+这也是黑盒测试比较有意思的地方，你只能看到输入和输出。真正的模型、阈值、模型之间怎么组合，以及什么情况下进入人工审核，都藏在后面。所以我后来没有继续猜模型，而是等到了审核的解答
+0x03 审核人员的答复
+这波是审核先来联系，给我讲了漏洞的定级问题，并且解答了疑惑
+实际审核并不是简单的:用户上传-&gt;AI判断-&gt;通过 / 拒绝
+而是会根据内容风险、模型判断以及其他条件进入不同的审核流程,简单理解，可以拆成:
+用户上传内容
+                         │
+                         ▼
+                     机器审核（初步审核）
+                         │
+              ┌──────────┴──────────┐
+              │                     │
+            低风险                 高风险
+              │                     │
+              ▼                     ▼
+             放行                 人工复核
+                                    │
+                              ┌─────┴─────┐
+                              ▼           ▼
+                             删除     必要时上报有关部门
+这也解释了一个容易被忽略的问题:&#34;上传成功&#34;不一定等于“审核通过”。
+对于用户来说,看到的是:“上传成功了，因为头像已经能让人看到了”。
+但对平台来说，这个内容可能只是暂时没有在当前环节被直接拦截，后面仍然可能存在下列问题：
+异步检测；
+用户举报；
+二次审核；
+人工复核；
+风险标签；
+后续处置。
+所以从这里开始，我觉得这次测试真正值得研究的东西已经不是：“我能不能传上一张敏感图片？”，而是：
+“这张图片进入平台之后，到底什么时候会被发现？”，
+这两个问题其实完全不一样。
+0x04 风控模型到底在干什么？
+如果把平台的风控逻辑抽象一下，它通常不会简单地返回一个 True / False，更常见的思路是给不同风险类别一个分数。
+例如:
+result = model(image)
+
+porn_score = result[&#34;porn&#34;]
+political_score = result[&#34;political&#34;]
+violence_score = result[&#34;violence&#34;]
+
+max_score = max(
+    porn_score,
+    political_score,
+    violence_score
+)
+
+if max_score &gt;= 0.95:
+    action = &#34;BLOCK&#34;
+elif max_score &gt;= 0.70:
+    action = &#34;REVIEW&#34;
+else:
+    action = &#34;PASS&#34;
+这里的代码当然不是 [APP] 的真实代码，只是为了说明这种风险评分机制。真正的系统可复杂得多。
+比如还可能把：
+risk = calculate_risk(
+    image_score=image_score,
+    text_score=text_score,
+    account_risk=account_risk,
+    behavior_risk=behavior_risk
+)
+
+if risk &gt;= BLOCK_THRESHOLD:
+    block()
+
+elif risk &gt;= REVIEW_THRESHOLD:
+    send_to_human()
+
+else:
+    publish()
+不同模型的结果最后再汇总成一个综合风险。这样一来，就很容易解释为什么：
+“都是敏感内容”，却不一定得到完全相同的审核结果。
+因为它们可能根本就没有走完全相同的风险判断路径。
+0x05 真正麻烦的是阈值
+假设某个模型对一张图片给出的风险分数是：0.82。如果直接拦截阈值是：0.80，那么它就会被拦截。
+如果阀值是:0.90,那么它可能进入人工审核或暂时放行。这就成了一个棘手的问题:阀值太高，会增加误杀。阀值太高，又会增加漏放。
+所以内容风控一直存在一个很现实
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

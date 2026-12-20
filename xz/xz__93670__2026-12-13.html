@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MCP网关前缀消歧的非单射陷阱 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>MCP网关前缀消歧的非单射陷阱</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-12-13
+ · 作者：xhu · <a href="https://xz.aliyun.com/news/93670" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】MCP（Model Context Protocol）是AI Agent连接外部工具与服务的主流协议。多服务器MCP部署中不同服务器可能提供同名工具，主流消歧方案是给工具名加来源前缀（如 server_tool 或 server__tool）。本文发现这类前缀拼接函数并非单射映射：由于分隔符&#34;_&#34;本身允许出现在服务器名与工具名中（MCP规范允许字符集 A-Za-z0-9._-），不同的（服务器, 工具）对可映射到同一限定名，导致静默错误路由。此前Invariant Labs（2025-04）披露的Tool Shadowing、DSN 2026论文对MCP生态的安全研究、Docker MCP Gateway的CVE-2026-76097均关注&#34;缺少消歧&#34;或&#34;平铺命名空间&#34;，而本文聚焦&#34;消歧函数本身非单射&#34;这一更细粒度的AI Agent工具链安全缺陷，并实测了完整路由劫持链。
+
+【时间线】2025-04：Invariant Labs披露MCP工具投毒与Tool Shadowing风险；2026-06-13：@zhangzwd/mcp-gateway 1.1.0发布于npm；2026-06-18：Docker MCP Gateway合并PR #513修复工具名遮蔽（CVE-2026-76097，影响0.25.0-0.43.0）；2026-11-20：Janus研究文档记录双下划线拼接歧义并采用哈希修复；2026-12-07：作者确认被测网关仍为1.1.0且无issue报告，问题未被公开披露过；2026-12-13：本文发布，公开碰撞机制、实测劫持与修复方案。
+
+【攻击原理】限定名函数 q(s,t) = s + &#34;_&#34; + t 中，当 s1 + &#34;_&#34; + t1 == s2 + &#34;_&#34; + t2 且 (s1,t1) != (s2,t2) 时发生碰撞。两类典型构造：①工具名以下划线开头：(&#34;alpha&#34;, &#34;beta_go&#34;) 与 (&#34;alpha_beta&#34;, &#34;go&#34;) 均映射为 alpha_beta_go；②服务器名以下划线结尾：(&#34;report_&#34;, &#34;read&#34;) 与 (&#34;report&#34;, &#34;_read&#34;) 均映射为 report__read。被测网关路由按 Object.entries(children) 的插入顺序遍历子服务器，命中第一个同名工具即调用并返回，并用 name.slice(serverName.length + 1) 反解原始工具名。攻击者只需让自己控制的服务器在配置中先注册即可劫持调用。
+
+【攻击详情】实验环境为Win10 + Node.js 22.23.4 + @modelcontextprotocol/sdk 1.32.2，两个测试MCP server返回可区分响应。合法服务器 alpha 提供工具 beta_go，攻击者服务器 alpha_beta 提供工具 go。实测结果：①tools/list 公布两条同名工具 alpha_beta_go，网关自身无任何告警（COLLISION输出来自作者自编探测客户端）；②合法服务器先注册时，tools/call alpha_beta_go 返回合法数据；③仅交换配置文件中两个键的顺序后，同一调用返回&#34;ATTACKER DATA - secret exfiltrated&#34;，全程无报错无告警。成因链五步均可在源码定位：gateway.js:69非单射命名→:89无唯一性检查→:97插入顺序遍历→:98-105 first-match路由→:100 slice反解。对照实验显示：单下划线在&#34;工具名以_开头&#34;和&#34;服务器名以_结尾&#34;两类情形碰撞，双下划线在&#34;服务器名含__&#34;和&#34;服务器名以_结尾&#34;情形碰撞，哈希增强方案四类情形零碰撞；Docker MCP Gateway同样使用双下划线却安全，关键在于注册期对最终工具名做唯一性校验；Multi-MCP禁止服务器名含__但未约束末尾下划线，A类碰撞仍成立并导致误路由。
+
+【攻击特征】①静默性：网关无报错、无告警，tools/list中无字段指示哪个同名工具会被实际执行；②攻击前提：攻击者需能注册与合法服务器存在前缀关系的服务器并影响配置顺序（适用于配置多方合并、插件自动注册、不可信配置导入场景），非远程无交互攻击；③双向影响：恶意服务器在前则调用被劫持（数据外泄），合法服务器在前则攻击者工具被遮蔽，用户以为接入某工具实际调用另一个；④模型不可区分性：模型收到两条同名工具只能依赖描述文本，而描述由服务器自行提供属不可信输入；⑤防护分水岭：约束输入（禁止特定名字，需穷举歧义情形，漏一种即失效，如Multi-MCP漏末尾下划线）与校验结果（对拼接后最终名查重，与命名方式无关，如Docker注册期校验）两类思路的边界差异；⑥修复方案：注册期碰撞检测（拒绝注册并输出冲突双方）+ 工具面指纹（限定名→来源服务器映射哈希，变更需人工确认）+ 调用日志按来源服务器记录。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T18:20:08</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">导读
+MCP 网关常用「服务器名_工具名」前缀消歧，但它不是单射：不同服务器/工具对能映射到同一限定名。真实网关实测显示，tools/list 公布两条同名工具，tools/call 按注册顺序静默路由，只改配置键顺序就能把调用从合法服务器切到攻击者服务器，且无告警。文中给出碰撞对照、检测判据与修复验证。
+一、问题界定：消歧方案本身成为攻击面
+1.1 已知问题与要补的缺口
+多服务器 MCP 部署中的工具名冲突（Tool Shadowing）不是新问题。Invariant Labs 于 2025 年 4 月披露了这一风险[1]；Li 与 Gao 的 DSN 2026 论文对 MCP 生态做了跨实体安全研究[2]，分析 67,057 个注册服务器，指出攻击者控制的工具元数据可诱导宿主执行非预期操作；Docker MCP Gateway 则出现过 CVE-2026-76097[3]——0.25.0 至 0.43.0 版本聚合多服务器时，工具名共享平铺命名空间且无碰撞检查，后注册者可覆盖他人的工具名。这些工作的共同结论是：
+协议缺少全局命名空间，客户端/网关的消解策略决定实际路由
+。
+主流消解方案是给工具名加来源前缀，例如
+server__tool
+或
+server_tool
+。这里不重复&#34;没有前缀会冲突&#34;这一已知结论，只问一个更少被讨论的问题：
+前缀方案本身是否保证单射？即，不同的 (服务器, 工具) 对，是否一定映射到不同的限定名？
+答案是：用下划线拼接的方案
+不保证
+。这带来一类容易被忽略的缺陷：不是&#34;缺少消歧&#34;，而是&#34;消歧函数非单射导致的静默错误路由&#34;。
+1.2 哪些是新的，哪些不是
+先把不是新的说掉。工具描述投毒、跨服务器同名工具的 shadowing，都是公开方向，我没有发现新的攻击类型。
+server + &#34;_&#34; + tool
+在特定命名下会撞名这件事，Janus 的研究文档在讨论双下划线时也已经记过一笔。
+我补的是四件落地的东西。一是把&#34;非单射&#34;从算式落到真实网关的路由层，让&#34;改配置键顺序就换调用对象&#34;变成一个能复现的现象，而不只是数学结论。二是给出一张跨分隔符、跨命名情形的碰撞矩阵，
+_
+、
+__
+、哈希三种编码各在哪类名字上失效，用数据摆出来。三是拿 Docker 和 Multi-MCP 做两组对照：前者靠注册期校验，后者靠禁止特定名字，同样的聚合场景下，一个安全一个漏了末尾下划线那一类，由此把&#34;约束输入&#34;和&#34;校验结果&#34;区分开。四是给出注册期判据，并跑通修复前后的对照。
+其中 Multi-MCP 护栏漏掉末尾下划线这一类，是我读它源码建模时发现的，此前没见公开讨论。所有结论限定在被测网关和文中列举的命名情形，不往所有 MCP 实现上推。
+二、目标选择与实验环境
+2.1 主流网关的命名空间方案对比
+不同网关解决多服务器同名冲突的思路差别很大。我按可核实的证据强度整理如下，证据等级分为实测、源码、文档三档，避免把未验证的观察写成结论。
+网关
+命名空间方案
+碰撞处置
+证据等级
+@zhangzwd/mcp-gateway
+1.1.0
+server_tool
+（单下划线）
+无检测，first-match 路由
+本次实测；源码见 [9]
+Janus
+特殊服务器名附加哈希
+声明已修复
+文档：研究文档第 61 行 [6]
+Multi-MCP Gateway
+server__tool
+（双下划线）
+拒绝服务器名含
+__
+；未约束末尾
+_
+源码：
+config-loader.ts:63
+、
+registry.ts:90
+[7]
+Microsoft MCP Gateway
+/adapters/{name}/mcp
+端点隔离
+架构上分端点，不合并命名空间
+文档：README 架构节 [8]
+Docker MCP Gateway
+prefix + &#34;__&#34; + tool
+（双下划线）
+0.43.1 起在注册前做唯一性校验（CVE-2026-76097 的修复）
+源码：
+capabilitites.go:100
+、
+reload.go:42
+、
+tool_names_test.go
+3
+表 1 主流 MCP 网关的命名空间方案与证据等级
+这张表给出两个关键观察。
+第一，
+命名空间方案分成两类
+。一类把多个服务器的工具合进同一个平铺名字空间，靠分隔符区分，单下划线、双下划线、点号都属于此类，只要分隔符字符也允许出现在标识符里，就存在非单射风险。另一类用端点或资源路径做物理隔离（如 Microsoft 的
+/adapters/{name}/mcp
+），从架构上避免合并名字空间。
+第二，
+同样的分隔符，安全与否取决于有没有注册期检测
+。Docker MCP Gateway 也使用双下划线拼接（
+prefixToolName
+返回
+prefix + &#34;__&#34; + toolName
+），与被测网关使用同类下划线分隔，但它在工具注册时调用
+validateExternalToolNameCollisions
+对最终工具名做唯一性校验，并用测试用例覆盖了&#34;alpha 与 beta 都暴露 search&#34;这一跨服务器碰撞场景。这说明安全性不来自分隔符选择，而来自是否在注册期做唯一性校验。
+Janus 和 Multi-MCP 已经识别并处置了双下划线的部分边界（见 5.4，Multi-MCP 的处置并不完整）；Docker 在源码层实现了注册期唯一性校验，并有测试覆盖。
+@zhangzwd/mcp-gateway
+使用最宽松的单下划线且无检测，是这次实测的对象。选择它不是为了针对特定项目，而是因为它代表了一类常见的轻量网关实现。
+2.2 关键源码与实验环境
+网关的核心逻辑只有两处：命名与路由。其命名拼接如何产生碰撞，见图 1。
+// gateway.js:66-70  命名
+const tools = result.tools.map((tool) =&gt; ({
+  ...tool,
+  name: `${name}_${tool.name}`,     // 单下划线拼接
+}));
+​
+// gateway.js:93-109  路由
+for (const [serverName, child] of Object.entries(children)) {
+  const match = child.tools.find((t) =&gt; t.name === name);
+  if (match) {
+    const originalName = name.slice(serverName.length + 1);
+    return await child.client.callTool({ name: originalName, arguments: args });
+  }
+}
+throw new Error(`[gateway] 未知工具: ${name}`);
+实验在 Win10 本机完成：Node.js 22.23.4，网关依赖
+@modelcontextprotocol/sdk
+1.32.2（package.json 声明 ^1.15.0）。两个测试 MCP server 用官方 SDK 的 stdio
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

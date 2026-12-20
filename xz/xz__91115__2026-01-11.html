@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>银狐木马样本分析：基于TLS回调与动态加载的恶意行为解析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>银狐木马样本分析：基于TLS回调与动态加载的恶意行为解析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-11
+ · 作者：昨夜西风凋碧树 · <a href="https://xz.aliyun.com/news/91115" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、防御规避、恶意进程检测、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+本文是对银狐木马家族样本的深度逆向分析报告。银狐木马是长期针对国内用户与企业的远控类恶意软件，典型投递方式为钓鱼邮件（压缩包附件内伪装为exe程序）。文章给出3组样本哈希（SHA256/MD5/SHA1），样本名为ongihwe.cn_926_X8_NULL.exe，分析时间约为2026年1月上旬，属于典型的主机侧恶意样本分析场景。
+
+二、攻击时间线（攻击链）
+1. 投递阶段：受害者解压钓鱼邮件压缩包，获得exe程序，沙箱识别为银狐木马特征；
+2. 初始执行：样本读取C:\Windows\win.ini系统配置文件，检测是否处于虚拟机环境，随后通过cmd.exe执行&#34;timeout 2 &amp; del /f /q&#34;实现延时自我删除，消除落地痕迹；
+3. 载荷释放：在C:\Program Files\Internet Explorer目录下释放nvgpu_x64.exe（伪造腾讯数字签名）、nvml.dll（伪造光明食品数字签名）、nvml.bin及temp.key；
+4. 持久化：通过svchost.exe在C:\Windows\System32\Tasks\Microsoft\Windows\WS\下创建计划任务&#34;Microsoft Compatibility Internet Explorer&#34;，该任务调用nvgpu_x64.exe实现持续自启动；
+5. C2通信：连接C2服务器18.166.2.135:5676，先后发送887字节与735字节TCP数据，DNS缓存中存在congihwe.cn域名解析记录；
+6. 上线控制：nvgpu_x64.exe加载同目录nvml.dll并读取nvml.bin，再次连接C2上线被控，实现对主机的远程控制。删除计划任务或nvml.dll后无法上线。
+
+三、攻击原理（静态逆向核心）
+1. TLS回调前置执行：恶意逻辑位于TlsCallback_0中，在主程序入口点（OEP）之前运行，规避基于入口点的常规静态分析与动态脱壳；
+2. 反调试检测：通过读取进程PEB结构（偏移421处标志位）判断是否被调试器附加，仅在&#34;无调试的纯净环境&#34;下执行释放逻辑，躲避逆向分析；
+3. 内存批量解密：通过PEB-&gt;Ldr定位自身模块基址，对18个加密内存子块执行XOR解密（sub_140001164），还原内嵌的nvml.dll/nvgpu_x64.exe等PE镜像；
+4. 动态API解析：手写GetProcAddress（sub_1400010B4），通过InLoadOrderModuleList链表三级Flink偏移定位kernel32.dll，再解析其PE导出表三要素（地址表/名字表/序号表），动态获取VirtualProtect、CreateFileW、WriteFile、CreateProcessW等API真实地址，全程无硬编码导入表特征；
+5. 内存属性操纵：调用VirtualProtect将加密段临时改为PAGE_EXECUTE_READWRITE以完成解密，随后恢复原始属性，防止内存特征被查杀；
+6. 载荷落盘与执行：sub_140001298内部通过CreateFileW→WriteFile→CloseHandle→CreateProcessW完成文件释放与进程启动，形成&#34;释放器→傀儡进程nvgpu_x64.exe→加载nvml.dll→读取nvml.bin→上线&#34;的完整链路。
+
+四、攻击特征（IOC与TTPs）
+- 反虚拟机/反沙箱检测；
+- 延时自我删除（cmd timeout+del）；
+- 伪造数字签名（腾讯、光明食品）以提升可信度并绕过签名校验类检测；
+- 伪装系统组件命名（nvgpu_x64.exe/nvml.dll伪装NVIDIA组件）并释放于Internet Explorer系统目录；
+- 计划任务持久化，任务名伪装为&#34;Microsoft Compatibility Internet Explorer&#34;；
+- TLS回调、PEB反调试、动态API解析、内存属性恢复等多重防御规避手段叠加；
+- C2硬编码IP：18.166.2.135:5676，关联域名：congihwe.cn。
+
+五、主机威胁检测与恶意进程检测视角
+- 文件侧：监控对C:\Program Files\Internet Explorer等系统目录的可疑写入、签名验证异常（伪造签名）的PE文件；
+- 进程侧：监控svchost.exe的异常文件写入/计划任务创建/外连行为（正常svchost不应有此类文件操作），以及nvgpu_x64.exe加载nvml.dll的异常模块加载行为；
+- 网络侧：对18.166.2.135:5676及congihwe.cn的连接告警；
+- 处置建议：删除对应计划任务与nvml.dll可阻断其上线，同时排查同网段其他主机是否存在相同IOC。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T00:49:28</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">前言
+SHA256:ea409b82af0f276a7099ee9d0f688e16afbef8d6189401daf7c7689a06e5706a
+MD5:741b7ffbf4a9a3810e8605f3a169aa4a
+SHA1:b703f4b7f397e56066098d86c5bdd6effb04a1e2
+SHA256:c5d9fba03c64f0174a2cbd9956f969b34c59d56727c3e05e9edabbb1592d3a12
+MD5:6bbf9fbf9a9439f8ae2fc10983b80d69
+SHA1:f9f48202892733fc98d9dea2d623271cfafa1737
+SHA256:a2c4dd0e5eec6a00e757472278050db6761fc30f1047107113410c61ddecdb30
+MD5:8bbaabe92a1463cf911964e89157e115
+SHA1:e172776d1a047dab479303e5c000eb3ee3891d8d
+动态行为监控
+将钓鱼邮件压缩包解压，得到一个exe程序
+沙箱分析为属于银狐木马特征
+将样本运行起来，监控其行为特征。
+发现其
+读取 C:\Windows\win.ini 系统配置文件
+检测是否为虚拟机环境
+然后进行自我删除
+cmdline:C:\Windows\System32\cmd.exe /c timeout 2 &amp; del /f /q &#34;C:\Users\Administrator\Desktop
+接收
+C2服务器
+18.166.2.135:5676
+的数据
+在C:\Program Files\Internet Explorer路径下释放nvgpu_x64.exe文件
+svchost.exe	4412	FILE_open	C:\Program Files\Internet Explorer\nvgpu_x64.exe	
+svchost.exe	4412	FILE_write	C:\Program Files\Internet Explorer\nvgpu_x64.exe	
+svchost.exe	4412	FILE_modified	C:\Program Files\Internet Explorer\nvgpu_x64.exe
+nvgpu_x64.exe伪造使用的腾讯的数字签名
+在C:\Program Files\Internet Explorer路径下释放nvml.dll文件
+nvml.dll伪造了光明食品的数字签名
+在C:\Program Files\Internet Explorer路径下释放nvml.bin文件
+在C:\Program Files\Internet Explorer路径下释放
+temp.key
+文件
+根据监控到的行为在C:\Program Files\Internet Explorer目录下找到对应的文件
+然后查看dns缓存记录，存在congihwe.cn域名的记录
+​
+发现连接c2地址
+18.166.2.135
+在本地也是存在对应的网络连接
+通过svchost.exe创建Microsoft Compatibility Internet Explorer
+FILE_touch	C:\Windows\System32\Tasks\Microsoft\Windows\WS\Microsoft Compatibility Internet Explorer	access:0x00120196 alloc_size:0 attrib:0x00000080 share_access:0x00000001 disposition:0x00000003 options:0x00000064 	0x00000000 [操作成功完成。  ]	
+svchost.exe	4412	FILE_truncate	C:\Windows\System32\Tasks\Microsoft\Windows\WS\Microsoft Compatibility Internet Explorer	eof:0x00000000 	0x00000000 [操作成功完成。  ]	
+svchost.exe	4412	FILE_truncate	C:\Windows\System32\Tasks\Microsoft\Windows\WS\Microsoft Compatibility Internet Explorer	eof:0x00000000 	0x00000000 [操作成功完成。  ]	
+svchost.exe	4412	FILE_write	C:\Windows\System32\Tasks\Microsoft\Windows\WS\Microsoft Compatibility Internet Explorer	offset:0x00000000 datalen:0x00000002 	0x00000000 [操作成功完成。  ]	
+svchost.exe	4412	FILE_modified	C:\Windows\System32\Tasks\Microsoft\Windows\WS\Microsoft Compatibility Internet Explorer
+在机器上也是找到了对应的计划任务。将其删除掉
+Microsoft Compatibility Internet Explorer文件调用C:\Program Files\Internet Explorer\nvgpu_x64.exe
+向
+18.166.2.135
+：
+5676 端口发送了 887 字节的 TCP 数据（
+0x377
+十进制为 887）
+向
+18.166.2.135:5676
+发送
+735 字节
+TCP 数据
+nvgpu_x64.exe加载C\Program Files\Internet Explorer\nvml.dll
+nvgpu_x64.exe	2580	FILE_open	C:\Program Files\Internet Explorer\nvml.dll	
+nvgpu_x64.exe	2580	EXEC_module_load	C:\Program Files\Internet Explorer\nvml.dll
+读取加载nvml.bin
+再次连接c2地址：18.166.2.135上线被控
+svchost.exe	2464	NET_connect	18.166.2.135:5676
+svchost.exe	2464	NET_send	18.166.2.135:5676
+svchost.exe	2464	NET_recv	18.166.2.135:5676
+经过上述动态行为分析，2026.01.06.....人 员 名 单ongihwe.cn_926_X8_NULL.exe主要用于远程下载18.166.2.135上的文件，并形成计划任务。并通过
+nvgpu_x64.exe加载nvml.dll、nvml.bin上线，从而控制主机。删除计划任务后或删除nvml.dll，无法上线
+曲
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

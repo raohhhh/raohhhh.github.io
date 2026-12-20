@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>从 SFlow 到 RiftX：40 天、160 亿 Tokens 的 AI for Security 探索 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>从 SFlow 到 RiftX：40 天、160 亿 Tokens 的 AI for Security 探索</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-09-01
+ · 作者：Ch1nfo · <a href="https://xz.aliyun.com/news/92758" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【文章背景】本文是 AI for Security 领域的深度工程实践记录。作者先在防守侧开发并落地 AI 原生安全运营中心 SFlow（企业内部场景将告警平均响应与处置时间 MTTR 从 48 分钟压缩至 6 分钟），随后转向攻击侧渗透测试 Agent 开发，40 天内迭代五代技术方案形成 RiftX，主力模型 GPT-5.6-sol 消耗约 160.63 亿 Token。文章核心议题是安全场景下 AI Agent 的架构编排与安全边界设计，与 AI Agent安全 标签高度相关。
+
+【时间线】五段技术路线依次为：①手写最小 Agent 循环原型并扩展为 RX_Legacy（OpenAI Agents SDK + Temporal + FastAPI + WebUI），验证模型原生安全推理能力，认识到 Runtime 远不止一个循环；②评估 Codex CLI，确认成熟 Coding Agent 能力可信，但因 OpenAI 生态绑定过深、不符合长期二开边界而放弃；③RX_Python（PydanticAI + Temporal）将企业级治理（持久化、审批、审计、恢复）做到极限，同时发现过度工程化会侵入模型思考路径；④评估刚发布的 DeepSeek Harness，因处于不稳定 Developer Preview 阶段放弃；⑤基于 pi 构建 RiftX 应用层，确立最终架构。
+
+【核心原理】文章提出攻防两端任务熵差异决定 Agent 编排方式：防守端输入为持续告警、任务以重复为主、可审计，适合外层显式状态图加局部开放推理；渗透测试从第一步即面对未知、发散是工作主体，适合上层开放式 Agent 加底层硬边界。同时区分了 Durable Execution（解决任务不丢）与 Agent Runtime（解决模型不被系统妨碍）两个长期混淆的问题，最终将复杂度从替模型规划每一步迁移到保证模型每一步可靠发生。
+
+【系统详情】RiftX 为本机单进程 Web 应用（Next.js + SSE 流式事件），基于 pi 作为核心 Agent Runtime：主 Agent 通过 spawn_subagent 派发侦察、代码分析、验证等子任务（并发上限 1-8、禁止递归派生、子 Agent 拥有独立会话、审批门与 BrowserContext），结果以语义摘要实时回流主 Agent 上下文；Browser Tool 提供文本优先页面快照（e1/e2 稳定元素引用）、页面上下文 evaluate、Network Recorder 全请求记录、Cookie/Storage 跨工具衔接、按 identity 创建独立 BrowserContext 支持多身份越权对比、同主机广度优先攻击面爬取（含 JS bundle API 路由提取与认证边界标记）、虚拟主机映射与截图取证；另含 Bash、web_search/web_fetch、Skills、MCP 工具环境及接近窗口限制时的上下文压缩机制。
+
+【AI Agent 安全设计特征】①三级审批模式（请求审批、AI 辅助审批、完全访问），Bash、文件写入、浏览器状态变更及 MCP 工具进入统一权限判断，只读操作直接执行；②失败默认拒绝——请求超时、客户端断开或评估器异常时默认拒绝而非自动放行，防止为任务连续性突破边界；③Browser Scope 网络级强制，覆盖主机、端口、协议、泛域名、CIDR 及导航、重定向、子资源、Popup 与 WebSocket，Host Mapping 逻辑目标与物理目标分别校验；④防边界击穿——文章明确指出模型知道不能做可能被错误配置、提示词漂移或异常工具调用轻易击穿，故 Runtime 必须在模型判断之外保留真实执行边界；⑤Mutation Lock 协调并发状态变更，避免主 Agent 与子 Agent 互相污染登录态与文件状态；⑥副作用语义区分明确失败与结果不确定，防止盲目重试对目标重复执行危险操作；⑦出网查询前凭据筛查，防止目标环境 Secret 泄露给第三方服务；⑧审批作为可恢复的运行状态而非弹窗，服务重启后仍能恢复等待上下文。
+
+【匹配说明】本文非具体攻击事件或漏洞利用分析，而是一篇围绕 AI Agent 在攻防两端安全场景中的架构选型、权限模型、执行边界与审批机制的深度技术文章，其中对 Agent 越权风险、提示词漂移击穿边界、工具副作用控制、多 Agent 并发状态保护等议题的系统讨论，构成与 AI Agent安全 标签的核心匹配点。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T19:49:22</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">安全工作有两种完全不同的时间。
+防守者面对的是钟表。告警已经发生，影响可能仍在扩大，每一分钟都意味着更多等待确认的事实、更多尚未隔离的风险。进攻者面对的更像一片没有路标的荒野：入口藏在哪里，眼前的异常是裂缝还是噪声，下一步该向外铺开还是向内深挖，没有人能提前画好地图。
+我先走的是前一种时间。
+我开发并落地了防守侧的 AI 原生安全运营中心
+SFlow
+。在我参与的企业内部落地场景中，它把告警平均响应与处置时间（MTTR）从
+48 分钟压到 6 分钟
+。这不是模型把一段分析文字写快了 42 分钟，而是告警接入、字段整理、上下文补全、专项研判、处置决策与执行记录之间的大量人工等待被压缩了——原本散落在人、平台和脚本之间的接力，被组织进一条能够持续运行的链路。它让我看到，AI for Security 真正进入生产，不在于回答得更像专家，而在于让流程少等待、少丢失、少重复，并在必须由人决定的地方准确停下来。
+也正因为在防守端落地过，我才越来越清楚：攻击端不能照搬同一种架构。防守追赶时间，渗透追逐未知；前者需要把秩序建立起来，后者要在秩序没有覆盖的地方继续前进。
+最近 40 天，我几乎把全部精力转向了这片理念相反的区域。我从手写最小 Agent 循环、做出第一代
+RX_Legacy
+开始，依次试过
+Codex CLI
+、
+RX_Python
+的 PydanticAI + Temporal、刚发布不久的
+DeepSeek Harness
+，最后落在
+pi
+上，形成今天的
+RiftX
+。仅主力模型 GPT-5.6-sol，这 40 天就消耗了
+16,063,087,918
+个 Token，约
+160.63 亿
+。
+烧掉 160 亿 Token，不等于换来 160 亿 Token 的进步。它更像这段路留下的脚印：密集的设计、实现、测试、推翻和重来；让 Agent 真正跑长任务，观察它在哪里失忆；让它并行派出子 Agent，观察结果什么时候回不来；让浏览器、Shell、Skills 和 MCP 同时工作，观察状态在哪里互相污染；把一套看起来严谨的架构做得越来越完整，再承认它可能正在限制模型。
+对我来说，这不是一次从零学习 Agent 的过程，而是一次有意为之的&#34;换边思考&#34;。我带着防守端被实战验证过的经验进入攻击端，又必须不断提醒自己：不要因为熟悉状态图、固定 Workflow 和运营闭环，就把同样的答案强加给渗透测试。人最难放下的，往往不是错误的方法，而是曾经奏效的方法。
+两点说明：SFlow 已转入企业内部落地，开源版本不再更新，本文对 SFlow 的讨论只基于当前公开版本的架构与设计；文末 RiftX 的两次 Benchmark 均为本地运行，得分仅供参考。
+走到今天，我得到的答案不是&#34;哪个 Agent 框架最好&#34;，而是一个更接近安全工作本身的判断：
+安全任务本身的不确定性，决定了 Agent 应该被怎样编排。
+防守端的大部分工作稳定、重复、可审计，只有复杂调查与溯源需要明显发散；渗透测试从第一步就在面对未知，发散不是例外，而是工作的主体。两者可以共享模型、工具协议、权限、审计和上下文基础设施，却不该被迫使用同一种思维结构。
+所以写下这篇文章。它首先是一份技术历程记录——我怎样相信一种架构，又怎样亲手否定它。下文先完整记录五段技术路线，再分别展开 RiftX 与 SFlow 的实现，最后是 Benchmark 结果与这段路沉淀下来的判断。
+一、五段技术路线：从手写循环到 RiftX
+如果只看最后留下来的公开仓库，攻击侧可以概括成 RX_Legacy、RX_Python 与 RiftX 三代实现；如果看完整试错过程，中间还有 Codex CLI 和 DeepSeek Harness 两次关键实验。真正变化的不是依赖包名称，而是我对 Runtime 职责边界的理解。
+阶段
+方案
+当时最想解决的问题
+最终得到的认识
+1
+手写循环原型 → RX_Legacy（OpenAI Agents SDK + Temporal）
+找不到适合渗透任务的现成基座，只能先验证核心循环
+Agent 能力高度依赖运行环境，Runtime 远不止一个循环
+2
+Codex CLI
+验证成熟 Coding Agent 能否直接承担渗透任务
+原生 Agent 能力值得信任，但它与 OpenAI 生态绑定太深，不符合我的长期二开边界
+3
+RX_Python（PydanticAI + Temporal）
+持久化、恢复、审批、审计与企业级治理
+运行可靠性和推理有效性是两件不同的事
+4
+DeepSeek Harness
+评估新一代开放 Harness 能否减少自研成本
+方向有吸引力，但当时刚发布且不稳定，不适合作为产品基座
+5
+pi + RiftX 应用层
+把探索权还给模型，同时保留渗透所需环境与边界
+不要重复造轮子，也不要把框架能力误当成产品能力
+阶段一：先手写循环，再做出 RX_Legacy
+最早动手时，我并不是单纯想&#34;造框架&#34;。当时看过的 Agent Runtime 都不太像渗透测试的基座：有的围绕代码仓库设计，有的强调固定 Workflow，有的工具模型太弱，有的把大量能力锁在自己平台里。而渗透测试要同时处理浏览器状态、终端工具、网络请求、凭据与身份、长上下文、失败路线和临时线索，我找不到一个能直接验证这些想法的现成基座。
+于是我从最简单的循环写起：模型读取任务，决定是否调用工具，Runtime 执行工具，把结果交回模型，模型继续判断，直到形成结论。这个原型没有开源，它只验证一件很直接的事：当前模型是否已经具备完成安全测试的原生推理能力？
+答案是肯定的。只要给出适当的工具描述和目标信息，模型能自己列出假设、选择验证手段、根据失败结果换路线，也能把多个零散现象组合成新的攻击面判断。多数时候，它并不需要一张预定义的攻击流程图告诉它&#34;下一步应该扫描什么&#34;。
+但把 Agent 从一次 Demo 变成真正能工作的系统，中间隔着一整个 Runtime。三件事给我的印象最深。
+工具不是接上函数就结束了。
+安全工具的返回往往又长又脏：命令持续输出，网页带着大量 DOM，HTTP 响应夹杂二进制，一个失败结果可能包含比成功结果更重要的线索。Runtime 要决定哪些信息原样交给模型、哪些需要裁剪、错误怎样表达、工具调用能否取消，以及模型能不能区分&#34;没有发现&#34;和&#34;执行失败&#34;。这些语义不清楚，模型就会在错误的事实上继续推理——它看起来仍在自主工作，实际上已经被失真的反馈带偏。
+长任务会暴露短对话里看不到的问题。
+几分钟的演示遇不到上下文上限、服务重启、浏览器状态丢失、工具僵死或审批超时；渗透任务真正跑起来以后，这些都会发生。Agent 可能已经掌握了关键前提，却在上下文压缩后忘记；也可能知道下一步怎么做，但承载它的进程先退出了。
+安全 Agent 的工具天然带副作用。
+读一个页面和提交一个表单不是同一种操作，查看文件和执行 Shell 也不是同一种操作。Agent 必须理解授权范围，Runtime 还必须在模型判断之外保留真正的执行边界——否则&#34;模型知道不能做&#34;会被错误配置、提示词漂移或一次异常工具调用轻易击穿。
+原型确认方向之后，我把它扩展成第一代完整系统
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

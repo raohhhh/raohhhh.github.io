@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CVE-2026-22688 - 腾讯WeKnora MCP Stdio 命令注入漏洞分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>CVE-2026-22688 - 腾讯WeKnora MCP Stdio 命令注入漏洞分析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-13
+ · 作者：真爱和自由 · <a href="https://xz.aliyun.com/news/91166" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+本文分析了CVE-2026-22688，腾讯开源的WeKnora框架中MCP（Model Context Protocol）Stdio传输类型的命令注入漏洞。WeKnora是一个基于LLM的RAG（检索增强生成）框架，用于深度文档理解和语义检索，其集成了MCP服务管理功能。该漏洞与此前Cherry Studio的RCE漏洞属于同一类威胁模式：通过构造恶意MCP服务器配置并传入恶意参数实现远程代码执行。MCP是AI Agent连接外部工具与数据源的核心协议，此类漏洞是AI Agent生态安全（尤其是MCP安全）的典型案例。
+
+二、时间线
+- WeKnora 0.2.3为漏洞受影响版本（作者复现所用版本）；
+- WeKnora 0.2.5之前的所有版本均受影响；
+- 官方在0.2.5版本中修复该漏洞；
+- 文章于2026-01-13发布漏洞分析。
+
+三、攻击原理
+漏洞根因在于：当用户创建或更新MCP服务且传输类型选择stdio时，系统将用户提交的command和args参数直接传递给exec.Command()执行，全程未做任何安全验证（无白名单、无命令过滤、无参数校验）。完整攻击链路为：
+1. 攻击者请求POST /api/v1/mcp-services创建MCP服务，CreateMCPService Handler直接将JSON绑定到MCPService结构体并存入数据库；
+2. 请求POST /api/v1/mcp-services/{id}/test测试连接，TestMCPService调用mcp.NewMCPClient()；
+3. 在internal/mcp/client.go的stdio分支中，NewStdioMCPClientWithOptions()直接使用用户完全可控的command和args；
+4. client.Connect()内部调用Start()，真正执行用户注入的系统命令。
+
+四、攻击详情
+前置条件仅需一个已认证的普通用户账号（可自行注册），攻击门槛低。复现步骤：
+1. 注册攻击者账号并登录获取JWT Token；
+2. 创建恶意MCP服务，transport_type设为stdio，command设为bash，args设为[&#34;-lc&#34;, &#34;id &gt; /tmp/RCE_ok.txt &amp;&amp; uname -a &gt;&gt; /tmp/RCE_ok.txt&#34;]；
+3. 调用测试连接接口触发命令执行（响应超时属正常现象）；
+4. 验证/tmp/RCE_ok.txt文件生成确认RCE成功。
+作者还提供了Python一键利用脚本（exploit_weknora_rce.py），封装了注册、登录、创建恶意MCP服务、触发执行的完整流程。由于WeKnora通常以Docker容器化部署，攻击者获得容器内shell权限后，还可能进一步逃逸至宿主机。
+
+五、攻击特征
+1. 利用MCP stdio传输机制中命令与参数完全用户可控的特点，属于典型的MCP配置注入类漏洞；
+2. 攻击路径隐蔽：恶意配置先持久化存储，再通过正常的测试连接功能触发执行；
+3. 无需特权账户，普通注册用户即可利用；
+4. 与Cherry Studio RCE漏洞同源，反映出AI Agent生态中MCP客户端对第三方MCP服务器配置缺乏统一安全校验的系统性风险；
+5. 漏洞本质为服务端任意命令执行，可导致容器内RCE并存在容器逃逸风险。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T00:41:44</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">CVE-2026-22688 - 腾讯WeKnora MCP Stdio 命令注入漏洞
+前言
+分析了这个漏洞，和 Cherry Studio 的 RCE 漏洞有些许类似，都是通过构造 MCP 服务器，然后传入恶意的参数导致的 RCE 漏洞，之后官方也是进行了修复
+一、漏洞描述
+WeKnora 是一个基于大型语言模型（LLM）的框架，专为深度文档理解和语义检索而设计，尤其适用于处理复杂、异构文档。
+它采用模块化架构，结合了多模态预处理、语义向量索引、智能检索和大型语言模型推理。WeKnora 的核心遵循 RAG（检索增强生成） 范式，通过将相关文档块与模型推理相结合，实现高质量、上下文感知性的答案。
+WeKnora 在 0.2.5 版本之前，当用户创建或更新 MCP 服务时，如果传输类型选择
+stdio
+，系统直接将用户提交的
+command
+和
+args
+参数传递给
+exec.Command()
+执行，未进行任何安全验证。
+攻击者可以通过指定任意命令（如
+bash
+、
+sh
+）及其参数，在服务器端执行恶意系统命令。由于服务通常以容器化方式部署，攻击者可获得容器内的 shell 访问权限，进一步可能逃逸到宿主机。
+二、环境搭建
+我的环境
+软件版本
+: WeKnora 0.2.3 (漏洞版本)
+部署方式
+: Docker Compose
+测试环境
+: macOS / Linux
+Go 版本
+: 1.24
+部署步骤
+# 1. 下载漏洞版本源码
+cd /Users/liaojialin.6/Downloads/WeKnora-0.2.3
+
+# 2.******* 这里我需要使用代理，不然我这里一直会报错，使用代理就好了
+docker compose build --build-arg GOPROXY_ARG=https://goproxy.cn,direct --build-arg APK_MIRROR_ARG= app
+
+# 3. 然后启动所有的服务
+docker compose up -d postgres redis docreader app
+验证
+三、漏洞分析/代码分析
+漏洞触发链路
+老规矩，先看链路，先懂整体流程后，然后再去分析代码，就会方便很多了
+用户请求 (POST /api/v1/mcp-services)
+    ↓
+CreateMCPService Handler (mcp_service.go:28)
+    ↓
+验证 TenantID，绑定 JSON 到 MCPService 结构体
+    ↓
+调用 mcpServiceService.CreateMCPService() 存入数据库
+    ↓
+用户请求测试连接 (POST /api/v1/mcp-services/{id}/test)
+    ↓
+TestMCPService Handler (mcp_service.go:258)
+    ↓
+调用 mcpServiceService.TestMCPService()
+    ↓
+调用 mcp.NewMCPClient() 创建客户端
+    ↓
+【漏洞点】client.NewStdioMCPClientWithOptions() 直接执行用户命令
+代码分析
+我们直接定位到和 MCP 相关的代码部分，一个是客户端代码，一个服务端代码
+客户端代码
+其实核心就是参数传递的过程中，解析问题，如果没有对我们传入的参数做任何过滤，在客户端调用的过程中直接执行
+NewMCPClient 函数
+：
+// NewMCPClient creates a new MCP client based on the transport type
+func NewMCPClient(config *ClientConfig) (MCPClient, error) {
+    // ... 省略 HTTP client 和 headers 构建代码 ...
+
+    // Create client based on transport type
+    var mcpClient *client.Client
+    var err error
+    switch config.Service.TransportType {
+    case types.MCPTransportSSE:
+        // SSE 传输类型处理...
+        mcpClient, err = client.NewSSEMCPClient(*config.Service.URL,
+            client.WithHTTPClient(httpClient),
+            client.WithHeaders(headers),
+        )
+        if err != nil {
+            return nil, fmt.Errorf(&#34;failed to create SSE client: %w&#34;, err)
+        }
+    case types.MCPTransportHTTPStreamable:
+        // HTTP Streamable 传输类型处理...
+        mcpClient, err = client.NewStreamableHttpClient(*config.Service.URL,
+            transport.WithHTTPBasicClient(httpClient),
+            transport.WithHTTPHeaders(headers),
+        )
+        if err != nil {
+            return nil, fmt.Errorf(&#34;failed to create HTTP streamable client: %w&#34;, err)
+        }
+    case types.MCPTransportStdio:
+        if config.Service.StdioConfig == nil {
+            return nil, fmt.Errorf(&#34;stdio_config is required for stdio transport&#34;)
+        }
+
+        // Convert env vars map to []string format (KEY=value)
+        envVars := make([]string, 0, len(config.Service.EnvVars))
+        for key, value := range config.Service.EnvVars {
+            envVars = append(envVars, fmt.Sprintf(&#34;%s=%s&#34;, key, value))
+        }
+
+        // Create stdio client with o
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

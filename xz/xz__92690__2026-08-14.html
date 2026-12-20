@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>我搭了一条 AI 渗透流水线：从域名到报告全自动 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>我搭了一条 AI 渗透流水线：从域名到报告全自动</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-08-14
+ · 作者：Wzzzz · <a href="https://xz.aliyun.com/news/92690" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【文章定位】本文是作者“AI Agent 系列”的工程实践总结，属于 AI Agent 安全范畴：将 SRC 挖洞的重复性流程（信息收集、漏洞情报、漏洞验证、报告撰写）构建为 AI Agent 自动化流水线，核心命题是 AI Agent 的能力边界与风险控制——“AI 干活、人做判断”。
+
+【背景】SRC 渗透测试中每个新目标都需重复执行：子域名/端口/指纹收集（约 1 小时）、在 NVD/GitHub 查询 CVE 与 PoC（五六个网页来回切换）、按套路验证漏洞（Actuator、JS 凭据、云密钥、流媒体）、撰写报告。除验证环节外均为重复劳动，正是 AI Agent 适合承担的工作。
+
+【架构与原理】流水线：域名 → ①资产收集（fofa-mcp 资产测绘 + tscan 子域枚举/端口扫描 + argus Google Dork 找后台）→ ②漏洞情报（cve-mcp 41 个工具直连 NVD/EPSS/KEV/GitHub Advisory/OSV，按 EPSS 评分排序攻击优先级）→ ③漏洞验证（pen/http_request 作 Repeater，验证顺序由 Skill 按价值排序：Actuator → JS 凭据 → 云密钥 → 流媒体）→ ④初筛报告（pentest-assets 台账 + SRC 报告模板）→ 人工复核。Agent 框架为开源 Hermes，前 7 篇文章的踩坑经验沉淀为 Skill 笔记（recon/hunting/workflow 三类目录），Agent 翻笔记照做而非从头发明流程。
+
+【AI Agent 安全核心议题】
+1. 幻觉风险（“自信地错”）：真实案例中 Agent 报告“某接口存在未授权访问”并附请求包，人工复核发现响应包状态码与端口对不上——请求包是模型编造的。缓解措施：Agent 结论永远只当“候选”不当事实，复核清单强制状态码/端口/响应体三对照。
+2. 自主性边界（过度代理防护）：规则写死“Agent 不得自行判定漏洞成立，必须回传原始请求/响应包，由工程师确认”；边界清单明确最终漏洞判断、构造利用请求、越权链设计不交给自动化。
+3. 证据驱动原则：Agent 输出 = 候选 + 请求包 + 响应包，人只做“成立/不成立”的判断题。
+4. 上下文隔离：每个目标独立 session，防止跨目标串话（上一目标的子域混入下一目标报告，此类错误难以发现）。
+5. 工具误报治理：tscan 指纹误报（Apache-Struts2 十有八九是 nginx 误报），规则要求指纹必须手动验证 .do/.action 后缀。
+6. 风控铁律：扫描走 Kali VM、限速、Agent 永不碰未授权目标、禁爆破禁破坏性操作。
+7. 脱敏红线：报告数据量克制（数十万级）、手机号打码、真实目标名不出现。
+
+【实战效果与时间线】效率对比：资产收集 60min→5min（12x）、漏洞情报 20min→2min（10x）、漏洞验证 40min→15min（2.7x）、初筛报告 30min→3min（10x），总计 150min→35min（25min 流水线 + 10min 人工复核）。真实目标测试产出 2 个候选漏洞，人工复核 10 分钟确认 1 个成立、1 个不成立（Agent 把状态码看错）。
+
+【AI Agent 风险特征】①大模型会“自信地错”，可编造表面自洽的请求/响应证据，必须人工交叉验证原始报文；②越需要判断力的环节自动化收益越低（验证环节仅 2.7x），印证人机边界存在的必要性；③人工复核是整条流水线的价值锚点——最后 10 分钟人工判断决定漏洞成立与否；④自动化是双刃剑，“跑得快也封得快”，风控规则与效率规则同等重要。文章不涉及信令、移动通信、主机攻防或后量子密码内容，唯一匹配方向为 AI Agent 安全。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:01:52</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">我搭了一条 AI 渗透流水线：从域名到报告全自动
+每个新目标都是同一套重复劳动：信息收集一小时、查情报开五六个网页、挨个验证、再写报告。我把这套流程全自动化了。
+这不是&#34;AI 全自动渗透&#34;的标题党——是&#34;AI 干活、人做判断&#34;的工程实录。
+前 7 篇的踩坑全沉淀成了 Skill（01/03 子域枚举 → 02 Actuator → 04 JS 凭据 → 05 OSS → 07 流媒体），这条流水线跑的就是这七篇的沉淀。
+一、为什么搭这条流水线
+做 SRC 挖洞的都知道，每个新目标都是同一套流程：
+信息收集
+：查子域名、查端口、查指纹——一小时起步
+漏洞情报
+：查到指纹后，去 NVD 查 CVE、去 GitHub 翻 PoC、看有没有现成利用——五六个网页来回切
+漏洞验证
+：按套路挨个试——Actuator、JS 凭据、云密钥、流媒体
+写报告
+：把过程整理成 SRC 报告格式——又是一小时
+这四个环节，除了&#34;验证&#34;需要一点判断力，其余全是
+重复劳动
+。而重复劳动，正是 AI Agent 最该干的活。
+所以我搭了这条流水线：
+域名丢进去，初筛报告出来，中间全自动，人只做判断题
+。
+先划个边界，定全文基调：不是&#34;AI 全自动渗透&#34;，是&#34;
+AI 干活、人做判断
+&#34;。后面你会看到为什么这个边界必须存在。
+二、整体架构（先看总账）
+域名 → ①资产收集 → ②漏洞情报 → ③漏洞验证 → ④初筛报告 → 人审
+        fofa/tscan/argus   cve-mcp     pen+skill   pentest-assets+模板
+先放总耗时对比（这是全文第一张命门表，数字是真实实测）：
+环节
+人工
+流水线
+提升
+资产收集
+60 分钟
+5 分钟
+12x
+漏洞情报
+20 分钟
+2 分钟
+10x
+漏洞验证
+40 分钟
+15 分钟
+2.7x
+初筛报告
+30 分钟
+3 分钟
+10x
+合计：25 分钟流水线 + 10 分钟人工复核 = 35 分钟，相对纯人工的 150 分钟是 4 倍以上提升
+。验证环节提升最小（2.7x），因为它需要真刀真枪发请求、看响应——这正好印证了边界：越需要判断力的环节，自动化收益越低。
+三、阶段 1：资产收集怎么自动化
+工具链：
+fofa-mcp 拉资产 → tscan 子域枚举/端口扫描 → argus 补 Google Dork
+。
+给 Agent 下指令：
+# 触发：hermes 里输入&#34;收集 example.com 的资产&#34;
+# Agent 依次调：
+fofa_search(&#34;domain=example.com&#34;)     # 资产测绘
+tscan_domain_enum(domain)             # 子域枚举
+tscan_port_scan(host)                 # 端口扫描
+argus_search(&#34;site:example.com inurl:admin&#34;)   # Google Dork 找后台
+这一步能跑通，全靠 01/03 篇沉淀的 Skill：
+prescreen 预筛
+（先判断域名值不值得跑）、
+dig +tcp 严格验证
+（防假阳性）、
+泛解析过滤
+（医院/云厂商域名跳过爆破）。Agent 不是从头发明流程，它翻 Skill 笔记照做。
+本节耗时：人工 60min → 5min
+四、阶段 2：漏洞情报实时查询
+拿到指纹后，Agent 调
+cve-mcp
+（41 个工具直连 NVD/EPSS/KEV/GitHub Advisory/OSV）：
+# 假设指纹出 Struts2，Agent 自动聚合：
+cve_enrich(&#34;CVE-2024-xxxxx&#34;)    # 漏洞详情
+epss_score(&#34;CVE-2024-xxxxx&#34;)    # 利用概率评分
+nuclei_check(&#34;CVE-2024-xxxxx&#34;)  # 有没有现成检测模板
+exploit_search(cve)             # 有没有公开 PoC
+msf_check(&#34;CVE-2024-xxxxx&#34;)     # 有没有 Metasploit 模块
+以前这套要开五六个网页来回翻，现在一条命令聚合完，Agent 还会按
+EPSS 评分
+排序告诉你&#34;这个洞被利用的概率 80%，优先打&#34;。
+本节耗时：人工 20min → 2min
+五、阶段 3：漏洞验证 + Skill 指导（红线最硬的一节）
+验证环节 Agent 用
+pen/http_request 当 Repeater
+用，验证顺序由 Skill 决定——按价值排序：Actuator（02）→ JS 凭据（04）→ 云密钥（05）→ 流媒体（07）。
+这一节的 Agent 规则是全文红线，原话写死：
+规则 1：Agent 不得自行判定漏洞成立，必须回传原始请求/响应包，由工程师确认。
+规则 2：证据驱动——Agent 输出 = 候选 + 请求包 + 响应包，人只做&#34;成立/不成立&#34;的判断题。
+为什么这么定？因为大模型会&#34;自信地错&#34;（第八节细讲）——它可能说&#34;挖到洞了&#34;，但请求包是它编的，响应根本对不上。所以验证结果永远不能信 Agent 的结论，只能信它回传的
+原始请求/响应
+。
+本节耗时：人工 40min → 15min（提升最小，因为要真发请求）
+六、阶段 4：报告自动生成
+验证完，Agent 把发现写进
+pentest-assets
+（资产/漏洞/凭据/端点台账，干过的活不丢），然后按 SRC 报告模板出报告：
+复现步骤：人话（不用模板词）
+请求包：Burp 格式
+危害：客观陈述
+修复建议：具体可操作
+数据量克制规则直接写进 Agent 规则
+（05 篇的经验）：报告写&#34;数十万级&#34;，不写百万条；手机号打码；TotalItems 留在响应里供审核复现。
+本节耗时：人工 30min → 3min
+七、实战效果：真实目标跑一遍
+一个真实目标从域名到初筛报告的全过程（脱敏）：
+环节
+实际耗时
+产出物
+① 资产收集
+5 分钟
+子域列表 + 指纹清单（含非标端口）
+② 漏洞情报
+2 分钟
+CVE 聚合 + EPSS 优先级排序
+③ 漏洞验证
+15 分钟
+2 个候选 + 完整请求/响应包
+④ 初筛报告
+3 分钟
+报告初稿（SRC 报告格式）
+实际跑下来，Agent 输出了一份带请求包/响应包的初筛报告，人工复核花了 10 分钟——确认 1 个成立、1 个不成立（Agent 报的第二个&#34;漏洞&#34;其实是它把状态码看错了）。
+这 10 分钟复核，就是整条流水线的价值锚点
+：Agent 把 2.5 小时的活压到 25 分钟（流水线）+ 10 分钟（人工复核）= 35 分钟，但最后那 10 分钟人工判断，才是漏洞成立与否的全部。
+八、踩坑与规则（AI Agent 系列延续）
+坑 1：大模型&#34;自信地错&#34;
+真实案例：Agent 报告&#34;某接口存在未授权访问&#34;，附了请求包——但人工复核发现响应包里的状态码和端口对不上，请求包是它编的。
+怎么治
+：第五节那两条规则 + 复核清单强制项（状态码/端口/响应体三对照）。Agent 的结论永远只当&#34;候选&#34;，不当事实。
+坑 2：MCP 指纹误报
+tscan 报&#34;Ap
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

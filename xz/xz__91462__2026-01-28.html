@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CVE-2026-21877：n8n Git 节点任意文件写入漏洞分析（三） - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>CVE-2026-21877：n8n Git 节点任意文件写入漏洞分析（三）</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：CVE-2026-21877：n8n Git 节点任意文件写入漏洞分析 (三)</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-28
+ · 作者：RootPrompt · <a href="https://xz.aliyun.com/news/91462" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+n8n 是当前广泛使用的开源工作流自动化与 AI Agent 编排平台，大量团队基于 n8n 构建 AI 智能体与自动化流程，平台上集中存放 LLM API Key、第三方服务凭据等敏感数据。本篇是作者 n8n 漏洞系列第三篇：前两篇分别分析了利用裸仓库特性的 CVE-2025-62726 与利用 Git 配置注入的 CVE-2025-65964，本篇 CVE-2026-21877 利用 Git 节点 Clone 操作实现任意文件写入，最终可导致远程命令执行（RCE）。该漏洞的利用前提是&#34;具有创建或修改工作流的权限&#34;，而这正是 AI Agent 场景中智能体常被授予的典型能力（工作流编排/自动化执行），因此该漏洞直接威胁 AI Agent 平台的运行时与宿主机安全——攻击者（或经提示词注入被劫持的智能体）可借工作流权限从 Agent 平台逃逸至宿主文件系统，进而窃取 Agent 凭据或完全接管服务器。
+
+二、时间线
+- 2026-01-07：CVE-2026-21877 公开披露（GitHub Advisory GHSA-v364-rw7m-3263）；
+- 影响版本：0.123.0 ≤ n8n &lt; 1.121.3，修复版本 1.121.3（修复 commit f4b009d）；
+- 2026-01-28：本文发布，给出基于 Docker 靶场的完整复现、代码级根因分析与补丁分析。
+
+三、攻击原理
+1. n8n Git 节点提供 Clone 操作，允许用户指定 repositoryPath（目标克隆路径）与 sourceRepository（源仓库地址）；
+2. 漏洞核心成因：代码完全信任用户输入的 repositoryPath，仅检查目录是否存在（不存在则 mkdir 创建），未做任何路径合法性与安全性校验；
+3. sourceRepository 支持本地文件路径（如 /tmp/git_source），攻击者可在受控临时目录预先构造包含恶意文件的裸仓库；
+4. 执行时以 repositoryPath 为 baseDir 调用 git.clone(sourceRepository, &#39;.&#39;)，将恶意仓库内容完整写入任意目标目录；
+5. 约束条件：目标目录须不存在或为空（Git Clone 的要求），且 n8n 进程（通常以 node 用户运行）对该路径具有写权限。
+
+四、攻击详情
+- 攻击者构造包含恶意文件的 Git 仓库（如 WebShell、SSH authorized_keys、Cron Job 文件等）；
+- 通过 Web UI 或 n8n API 创建工作流，添加 Git 节点并配置 Clone 操作：repositoryPath 指向敏感目录（如 /home/node/.ssh、Web 根目录、/home/node/.cache/n8n/public/assets 等 Web 可访问路径），sourceRepository 指向挂载进容器的恶意源路径；
+- 点击 Execute Node 触发执行后，恶意文件即被写入目标位置；
+- 文中复现验证：将 pwn.txt 克隆至 /home/node/.cache/n8n/public/assets/vulnn_proof，随后通过 http://127.0.0.1:5678/assets/vulnn_proof/pwn.txt 访问到 &#34;hacked&#34; 字样，证明任意文件写入成功；
+- 危害路径：写入 authorized_keys 至 .ssh 目录可实现 SSH 免密登录；写入 WebShell 至 Web 目录可获得 Web 控制权；写入 Cron Job 可获得定时任务执行——最终实现服务器接管；
+- 与 CVE-2025-65964（配置注入）的差异：后者通过 addConfig 修改 core.hooksPath 诱导 Git 执行仓库内恶意脚本，需要已有仓库环境；本漏洞通过 clone 直接进行文件系统写入，无需已有仓库环境，但要求目标目录为空或不存在。
+
+五、攻击特征
+- 漏洞类型：任意文件写入，CVSS 9.8（Critical），利用门槛低（仅需工作流编辑权限）；
+- 攻击链特征：工作流编辑权限 → Git Clone 任意路径写入 → 覆盖 SSH Key / 写入 WebShell / Cron Job → RCE 与持久化控制，属于典型的 AI Agent 平台节点能力滥用导致平台逃逸的攻击模式；
+- 修复特征：官方引入路径安全检查机制——先通过 resolvePath 解析为绝对路径，再经 isFilePathBlocked 三层校验：(1) 受限路径检查（默认开启 N8N_BLOCK_FILE_ACCESS_TO_N8N_FILES，覆盖 n8nFolder、静态缓存目录、配置文件路径、二进制数据存储路径等）；(2) 文件名模式黑名单（N8N_BLOCK_FILE_PATTERNS 正则匹配）；(3) 白名单机制（N8N_ALLOW_FILE_ACCESS_TO_FILES，配置后仅允许白名单内路径访问）；
+- 防御建议：立即升级至 1.121.3 及以上版本；确保 n8n 运行于权限受限的容器中，避免挂载宿主机敏感目录（如 /root、/etc、/var/run/docker.sock）；限制 n8n 进程（node 用户）的文件写入权限，遵循最小权限原则。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T23:38:37</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>CVE-2026-21877：n8n Git 节点任意文件写入漏洞分析 (三)</p>
+    <div class="analysis" style="white-space:pre-wrap;">0. 前言
+本篇是 n8n 漏洞分析系列的第三篇。在此前，我们分析了利用裸仓库特性的 CVE-2025-62726 和利用配置注入的 CVE-2025-65964。这次分析的 CVE-2026-21877，它利用 Git 节点的
+Clone
+操作，可以将恶意仓库的内容写入服务器的任意目录，进而导致远程命令执行漏洞。
+1. 漏洞简介
+n8n 的 Git 节点提供了
+Clone
+操作，用于将远程或本地的 Git 仓库克隆到指定路径。该功能未对用户传入的
+目标路径 (
+Repository Path
+)
+进行有效的安全检查。
+攻击者可以构造一个包含恶意文件（如 WebShell、SSH 公钥等）的 Git 仓库，并利用
+Clone
+操作将其克隆到服务器上的敏感目录（如 Web 根目录、
+.ssh
+目录、或其他服务的配置目录）。
+1.1 核心成因
+漏洞的核心在于 n8n 允许用户在
+Clone
+操作中指定
+任意
+的
+Repository Path
+（目标路径）。
+同时，
+sourceRepository
+参数支持本地文件路径（如
+/tmp/git_source
+），这使得攻击者可以在受控的临时目录中准备恶意仓库，然后覆盖到任意敏感目标位置。
+1.2 与 CVE-2025-65964 的差异
+CVE-2026-21877 与前一篇分析的 CVE-2025-65964 虽同为 Git 节点漏洞，但攻击原理完全不同：
+特性
+CVE-2025-65964 (配置注入)
+CVE-2026-21877 (任意文件写入)
+漏洞类型
+Git 配置操纵
+文件系统写入
+核心操作
+addConfig
+clone
+攻击逻辑
+修改现有仓库的
+core.hooksPath
+配置，使其指向仓库内的恶意脚本，诱导 Git 执行它。
+利用
+clone
+将包含恶意文件的仓库
+直接写入
+到服务器的敏感目录（如覆盖 SSH Key、写入 Cron Job）。
+利用前提
+需要一个能执行 Git 命令的现有仓库环境。
+需要能够指定
+repositoryPath
+到敏感位置（需要目标目录不存在或为空，否则会clone失败）。
+2. 漏洞概述
+漏洞编号
+: CVE-2026-21877
+CVSS
+: 9.8 (Critical)
+影响产品
+: n8n
+公开时间:
+2026-01-07
+影响版本
+: 0.123.0 ≤ n8n &lt; 1.121.3
+漏洞类型
+: Arbitrary File Write
+利用条件
+: 攻击者需要有权限创建或修改工作流。
+3. 环境搭建
+本复现环境基于 Docker 和 Docker Compose 构建。
+3.1 靶场配置 (docker-compose.yml)
+version: &#39;3&#39;
+services:
+  n8n:
+    image: n8nio/n8n:1.120.4
+    container_name: n8n-cve-2026-21877-python
+    ports:
+      - &#34;5678:5678&#34;
+    environment:
+      - N8N_ENCRYPTION_KEY=test-key
+      - N8N_SECURE_COOKIE=false
+    volumes:
+      # 模拟生成的恶意仓库git_source，n8n 容器需要访问它进行 clone，从而触发漏洞
+      - ./git_source:/tmp/git_source
+    command: start
+3.2 创建恶意仓库 (git_source)
+在目录下创建一个用于克隆的裸仓库：
+mkdir -p tmp_git_repo
+cd tmp_git_repo
+git init &gt;/dev/null
+echo &#34;hacked&#34; &gt; pwn.txt
+git add pwn.txt
+git -c user.email=attacker@example.com -c user.name=Attacker commit -m &#34;Initial commit&#34;
+cd ..
+git clone --bare tmp_git_repo git_source
+chmod -R 777 git_source
+说明：
+git_source 为裸仓库，n8n 的 Git 节点会从容器内路径 /tmp/git_source 读取它进行 clone
+上述 docker-compose.yml 已将宿主机的 ./git_source 挂载到容器的 /tmp/git_source
+pwn.txt 仅作为示例文件，实际可替换为任意需写入目标路径的内容
+3.3 Web UI 手动复现流程
+访问 n8n 控制台
+：浏览器打开
+http://ip:5678
+。
+创建新工作流
+：点击页面右上角的
+Create workflow
+按钮。
+添加 Git 节点
+：
+点击画布中央的
++
+号。
+在搜索框输入
+git
+。
+在结果列表中找到
+Git
+节点下的 Actions，。
+，选择
+Clone a repository
+，这个时候如果报错
+，则是浏览器的安全策略，可以直接使用vs code的端口转发功能，直接在本地访问 http://localhost:5678
+配置恶意参数
+：
+Operation
+: 选择
+Clone
+。
+New Repository Path
+: 填入目标路径，例如
+/home/node/.cache/n8n/public/assets/vulnn_proof
+（此路径下的文件可通过 Web 访问）。
+Source Repository
+: 填入挂载进容器的恶意源路径
+/tmp/git_source
+。
+5.
+触发漏洞
+：
+*   点击节点面板右上角的
+Execute Node
+按钮。
+*   如果执行成功，绿色对勾会出现。此时恶意文件已被写入目标路径。
+6.
+验证结果
+：
+*   访问
+http://127.0.0.1:5678/assets/vulnn_proof/pwn.txt
+。
+*   如果看到
+hacked
+字样，说明任意文件写入复现成功。
+另外可以研究下n8n的API 接口，直接使用python 编写POC。
+4. 漏洞分析
+4.1 代码层面分析
+在受影响版本（如 1.120.4）中，
+Git.node.ts
+的
+clone
+操作处理逻辑如下：
+// packages/nodes-base/nodes/Git/Git.node.ts (Container: /usr/local/lib/node_modules/n8n/node_modules/n8n-nodes-base/dist/nodes/Git/Git.node.js)
+
+// 1. 获取用户输入的目标路径 (repositoryPath)
+const repositoryPath = this.getNodeParameter(&#39;repositoryPath&#39;, itemIndex, &#39;&#39;);
+
+// 2. 检查目录是否存在，不存在则创建 (未验证路径安全性)
+if (operation === &#39;clone&#39;) {
+    t
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

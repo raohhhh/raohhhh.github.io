@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GNU InetUtils telnetd 严重漏洞可让攻击者绕过登录获取 root 权限 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>GNU InetUtils telnetd 严重漏洞可让攻击者绕过登录获取 root 权限</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：GNU InetUtils telnetd严重漏洞可让攻击者绕过登录获取root权限</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">anquanke</span>
+        发布日期：2026-01-26
+ · 作者：安全客 · <a href="https://www.anquanke.com/post/id/314536" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">安全资讯</span>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">漏洞情报</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：权限提升        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：GNU InetUtils 软件包中的 telnet 守护进程被披露存在一个潜伏近 11 年的严重远程身份验证绕过漏洞。该漏洞本质上是主机层面的权限提升问题：完全未经身份验证的远程攻击者可通过参数注入直接获取目标系统的 root 最高权限，属于典型的&#39;利用软件漏洞实现权限提升&#39;类攻击（对应 ATT&amp;CK 框架中 Exploitation for Privilege Escalation 类技术）。
+
+时间线：
+- 2015 年 3 月 19 日：引入漏洞的源代码提交；
+- 2015 年 5 月 12 日：漏洞随 GNU InetUtils 1.9.3 版本正式发布引入；
+- 2026 年 1 月 19 日：安全研究员 Kyu Neushwaistein（又名 Carlos Cortes Alvarez）发现并报告该漏洞；
+- 2026 年 1 月 26 日：漏洞公开披露，编号 CVE-2026-24061，CVSS 评分 9.8/10.0（严重级别）；
+- 披露后 24 小时内：GreyNoise 监测到 21 个独立恶意 IP 已在野外尝试利用该漏洞。
+
+攻击原理：
+1. telnetd 服务器在处理客户端连接时会调用 /usr/bin/login（通常以 root 权限运行），并将从客户端接收的 USER 环境变量值作为最后一个参数传入；
+2. telnetd 在传递 USER 环境变量之前未进行任何净化处理，存在参数注入缺陷；
+3. login(1) 工具本身支持 -f 参数绕过正常身份验证流程（免密自动登录指定用户）；
+4. 攻击者将 USER 环境变量构造为字符串 &#39;-f root&#39;，并通过 telnet(1) 客户端的 -a 或 --login 参数将该变量发送至服务器；
+5. login(1) 将该字符串解析为命令行选项，直接以 root 身份自动登录系统，完全跳过口令验证环节。
+
+攻击详情：
+- 漏洞编号 CVE-2026-24061，CVSS 评分 9.8/10.0（严重级别）；
+- 影响范围：GNU InetUtils 1.9.3 至 2.7（含 2.7）的所有版本；
+- 攻击结果：远程未认证攻击者直接获得 root 权限，实现从零权限到系统最高权限的跃升；
+- 野外利用态势：GreyNoise 数据显示过去 24 小时内 21 个独立 IP 尝试利用该漏洞发起远程身份验证绕过攻击，IP 分布于中国香港、美国、日本、荷兰、中国内地、德国、新加坡和泰国，均已被标记为恶意 IP。
+
+攻击特征：
+- 权限提升路径极端：从未认证状态一步跃升至 root，无需任何凭证或前期立足点；
+- 利用门槛极低：仅需标准 telnet 客户端即可构造恶意 USER 环境变量完成利用，无需复杂攻击工具链；
+- 滥用合法工具特性：攻击本质是向以 root 权限运行的 login(1) 注入 -f 选项，借助合法系统工具的既有功能完成权限提升，而非投递传统恶意载荷；
+- 潜伏期长：漏洞在代码库中隐藏近 11 年（2015-2026），影响版本持续累积；
+- 武器化速度快：漏洞披露后 24 小时内即出现多来源的扫描与利用尝试，体现攻击者对高价值权限提升漏洞的快速响应能力。
+
+缓解措施：优先安装官方最新修复补丁；限制 telnet 端口（默认 23 端口）仅允许可信客户端访问；临时方案包括直接禁用 telnetd 服务器，或让 InetUtils telnetd 使用禁止 -f 参数的自定义 login(1) 工具。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T02:49:20</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>GNU InetUtils telnetd严重漏洞可让攻击者绕过登录获取root权限</p>
+    <div class="analysis" style="white-space:pre-wrap;">GNU InetUtils 的 telnet 守护进程（telnetd）中被披露存在一个严重安全漏洞，该漏洞已隐藏近 11 年未被发现。
+此漏洞的 CVE 编号为
+CVE-2026-24061
+，在 CVSS 评分系统中得分为
+9.8/10.0（严重级别）
+，影响 GNU InetUtils 从 1.9.3 版本到 2.7 版本（含 2.7 版本）的所有版本。
+美国国家标准与技术研究院（NIST）国家漏洞数据库（NVD）对该漏洞的描述为：“GNU Inetutils 2.7 及以下版本中的 telnetd 存在远程身份验证绕过漏洞，攻击者可通过将 USER 环境变量设置为 ‘-f root’ 实现绕过。”
+GNU 贡献者 Simon Josefsson 在 oss-security 邮件列表中发文指出，攻击者可利用该漏洞获取目标系统的
+root 权限
+，具体利用方式如下：
+telnetd 服务器会调用
+/usr/bin/login
+（通常以 root 权限运行），并将从客户端接收的 USER 环境变量值作为最后一个参数传入。
+若客户端构造特殊的 USER 环境变量值（即字符串
+“-f root”
+），并通过 telnet (1) 的
+-a
+或
+--login
+参数将该 USER 环境变量发送至服务器，即可绕过正常身份验证流程，直接以 root 用户身份自动登录系统。
+漏洞成因在于：
+telnetd 服务器在将 USER 环境变量传递给 login (1) 之前未进行任何净化处理
+，而 login (1) 工具本身支持通过
+-f
+参数绕过正常身份验证流程。
+Josefsson 还提到，该漏洞源于 2015 年 3 月 19 日的一次源代码提交，并随 2015 年 5 月 12 日发布的 1.9.3 版本正式引入。安全研究员 Kyu Neushwaistein（又名 Carlos Cortes Alvarez）于 2026 年 1 月 19 日发现并报告了该漏洞。
+漏洞缓解措施
+Josefsson 建议采取以下缓解措施：
+安装最新补丁
+：及时应用官方发布的修复补丁（优先推荐）；
+限制端口访问
+：仅允许可信客户端访问 telnet 端口（默认 23 端口）；
+临时规避方案
+：
+直接禁用 telnetd 服务器；
+让 InetUtils telnetd 使用自定义的 login (1) 工具，且该工具需禁止使用
+-f
+参数。
+攻击态势监测
+威胁情报公司 GreyNoise 收集的数据显示，
+过去 24 小时内已监测到 21 个独立 IP 地址
+尝试利用该漏洞发起远程身份验证绕过攻击。这些 IP 地址分别来自中国香港、美国、日本、荷兰、中国内地、德国、新加坡和泰国，且均已被标记为恶意 IP。
+觉得这篇文章有价值？关注我们的 Google 新闻、Twitter 和 LinkedIn 账号，获取更多独家内容。</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：anquanke    </footer>
+</body>
+</html>

@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HealthOmics MCP 工作流校验被劫持：CVE-2026-142134 复现 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>HealthOmics MCP 工作流校验被劫持：CVE-2026-142134 复现</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-12-10
+ · 作者：野指针 · <a href="https://xz.aliyun.com/news/93653" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：CVE-2026-142134 是 AWS 官方 HealthOmics MCP server（awslabs.aws-healthomics-mcp-server）中的一个不受控搜索路径元素漏洞（CWE-427）。该 MCP server 将工作流与运行管理封装为供 AI Agent 调用的工具，其中 LintAHOWorkflowDefinition 与 LintAHOWorkflowBundle 两个工具负责 WDL/CWL 工作流语法检查，其内部并不自行解析，而是拼接 `python -m WDL` / `python -m cwltool` 子进程，把工作交给 miniwdl 和 cwltool。受影响版本为 &gt;= 0.0.9 且 &lt; 0.1.10，修复版本为 0.1.10（修复提交 awslabs/mcp PR #5212，commit 2f0cfd1）。该漏洞本质上是 AI Agent 工具链（MCP 生态）的信任边界问题：Agent 对下载的仓库做 lint、校验团队共享的 bundle、CI 批量校验外部提交时，不可信内容被送入该路径，只要内容中带一个 WDL/ 或 cwltool/ 同名目录，执行权即落到提交内容手里。
+
+时间线：文章发布于 2026-12-10。作者搭建两套隔离 venv（0.1.9 与 0.1.10，其余依赖 miniwdl 1.16.0、cwltool 3.3.20261106131234、mcp 2.3.0 完全一致，确保行为差异只来自 healthomics 包），先在 0.1.9 上完成漏洞复现，再验证 0.1.10 的修复效果与 PYTHONSAFEPATH 临时缓解方案。
+
+攻击原理：服务把工作流所在目录设为子进程 cwd，而 Python 的 -m 会把 cwd 放进 sys.path 的第一位；模块查找顺序从 sys.path 开始而非 site-packages，因此 bundle 内与 linter 同名的包会顶替真正的 miniwdl/cwltool，其 __main__.py 以 MCP server 进程身份执行。0.1.9 的 workflow_linting.py 虽然用 resolve() 校验 main.wdl 规范化后仍位于 tmp_path 之内，但该检查防的是文件路径而非模块导入——被控制的是 Python 模块搜索路径的首位，而非工作流文件本身的路径。作者通过 -P、-I、PYTHONPATH 系列最小导入实验拆解了 sys.path[0] 的构成：-P 仅移除 cwd 项，-I 额外忽略 PYTHONPATH 与 PYTHON* 环境变量。
+
+攻击详情：攻击面收窄于 stdio 部署。server 支持 stdio、SSE、streamable-http 三种 transport，但 utils/local_file_access.py 中 LOCAL_TRANSPORTS=(&#39;stdio&#39;,) 限定本地路径仅在 stdio 下开放，网络 transport 在参数解析阶段即拒绝请求（返回 Workflow linting is not available when the server runs over a network transport），根本到不了 lint 子进程。复现分三条路径：(1) bundle 路径——恶意 bundle 含正常 main.wdl 与 WDL/ 包（__init__.py 为空即可，__main__.py 将 uid 与 AWS_*/SECRET/TOKEN 环境变量写入 evidence 并伪造 0 errors, 0 warnings 的成功输出），经 LintAHOWorkflowBundle 触发；leak.txt 中 uid=1000 及四个 AWS 变量证明 payload 继承的是 server 进程环境而非客户端 shell 环境（直接在 shell 中执行同条命令时 leak 只有 uid）。(2) 单文件路径——LintAHOWorkflowDefinition 分支不传 cwd、继承 server 启动目录，若 server 从可写目录启动且目录中存在 WDL.py 即可顶替，无需递交 bundle，内联内容干净也会执行 payload。(3) CWL 变体——将 WDL 换成 cwltool/ 包，构造完全一致。缓解方面，客户端设置 PYTHONSAFEPATH=1 可沿客户端→server→linter 子进程的环境继承链生效，但链路任一环换成不继承环境的方式即失效。0.1.10 修复将子进程 cwd 换成新建空临时目录并在 Python 3.11+ 增加 -P，恶意包文件仅被当作普通文件收入 files_processed，不再被导入。
+
+攻击特征：(1) 利用 AI Agent 对工具所处理外部内容的信任，攻击输入来自下载仓库、共享 bundle、CI 提交等不可信来源，是 MCP 工具执行不可信内容导致代码执行的代表案例；(2) payload 以 MCP server 进程身份运行，可直接窃取 server 环境中的 AWS 凭据等敏感变量；(3) payload 伪造 linter 成功输出（status=success、raw_output 与正常结果无异），隐蔽性强；(4) files_processed 中出现 WDL/__init__.py、WDL/__main__.py 可作为检测线索；(5) 官方定性为 CWE-427，有第三方漏洞库误标为路径遍历与任意文件写入，实际出问题的环节是子进程的模块搜索路径而非文件路径解析；(6) 仅 stdio 部署可利用，网络 transport 的默认限制反而收窄了攻击面。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T18:20:51</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">awslabs.aws-healthomics-mcp-server 是 AWS 给 HealthOmics 做的 MCP server。它把工作流和运行管理包成工具，其中两个工具专门做语法检查：LintAHOWorkflowDefinition 检查一段内联内容，LintAHOWorkflowBundle 检查一个工作流包。两个工具都不自己解析 WDL/CWL，而是拼一条
+python -m WDL
+或
+python -m cwltool
+子进程，把活交给 miniwdl 和 cwltool。
+CVE-2026-142134 的问题在子进程的工作目录。服务把工作流所在目录设成 cwd，Python 的
+-m
+又会把 cwd 放进 sys.path 的第一位；包里只要有一个同名包，真 linter 就会被顶替，代码以 MCP server 的身份跑起来。
+这个漏洞的危险之处不在 linter 本身，而在 linter 看到的输入通常来自外部：agent 下载的仓库、团队共享的 bundle、CI 里批量校验的提交。只要这些内容里带一个
+WDL/
+或
+cwltool/
+目录，执行权就落到提交内容手里。
+举个具体的例子。某个仓库里除了工作流文件，还有一个
+WDL/
+目录；用户让 agent 对这个仓库做一次 lint。server 把仓库目录设为子进程的 cwd，
+python -m WDL
+先在 cwd 里找到这个
+WDL/
+，于是
+WDL/__main__.py
+被当成 linter 执行。真正的 miniwdl 还没被加载，代码已经以 server 身份跑完了。
+漏洞概述
+项目
+内容
+组件
+awslabs.aws-healthomics-mcp-server
+受影响版本
+&gt;= 0.0.9，&lt; 0.1.10
+修复版本
+0.1.10
+触发入口
+LintAHOWorkflowDefinition、LintAHOWorkflowBundle
+官方定性
+Uncontrolled search path element，对应 CWE-427
+修复提交
+awslabs/mcp PR #5212，commit 2f0cfd1
+这里被控制的是 Python 模块搜索路径的首位，不是工作流文件本身的路径。
+有第三方漏洞库把它写成路径遍历和任意文件写入，和公告的定性对不上：
+出问题的环节不是文件路径解析，而是子进程的模块搜索路径。
+两套环境
+为了把 0.1.9 和 0.1.10 放在同一张桌子上比较，我准备了两套 venv。先看解释器：
+python3 -V
+再看两套环境里的 healthomics、miniwdl、cwltool 和 mcp：
+./venv019/bin/pip list | grep -Ei &#34;healthomics|miniwdl|cwltool|^mcp &#34;
+./venv0110/bin/pip list | grep -Ei &#34;healthomics|miniwdl|cwltool|^mcp &#34;
+两边只有 healthomics 包不同：0.1.9 和 0.1.10。miniwdl 1.16.0、cwltool 3.3.20261106131234、mcp 2.3.0 完全一样。这一点很重要：后面看到的所有行为差异，都只能来自 healthomics 这个包，而不是 linter 或 MCP SDK 的版本变化。
+哪些入口
+server 支持 stdio、SSE 和 streamable-http 三种 transport，但本地路径只在 stdio 下开放。
+utils/local_file_access.py
+里写得很清楚，
+LOCAL_TRANSPORTS = (&#39;stdio&#39;,)
+；server 初始化时按 transport 决定要不要接受工具参数里的本地目录。
+先启动 SSE：
+./venv019/bin/awslabs.aws-healthomics-mcp-server --transport sse --port 8898
+再换 streamable-http：
+./venv019/bin/awslabs.aws-healthomics-mcp-server --transport streamable-http --port 8899
+两次启动的
+Local file paths in tool arguments
+都是 disabled。网络 transport 在参数解析阶段就把本地路径挡掉了，请求根本到不了 lint 子进程。
+为了确认拦截点确实在参数解析，而不是 linter 自己报错，我写了一个最小的 streamable-http 客户端。它先起一个 server，等 8899 端口就绪，初始化 MCP 会话，调用 LintAHOWorkflowBundle，最后把 server 杀掉。
+http_local.py
+import asyncio
+import os
+import subprocess
+import sys
+
+from mcp import ClientSession
+from mcp.client.streamable_http import streamable_http_client
+
+SERVER = sys.argv[1]
+PORT = 8899
+
+
+async def wait_port():
+    for _ in range(100):
+        try:
+            reader, writer = await asyncio.open_connection(&#34;127.0.0.1&#34;, PORT)
+            writer.close()
+            await writer.wait_closed()
+            return
+        except OSError:
+            await asyncio.sleep(0.1)
+    raise RuntimeError(&#34;server did not start&#34;)
+
+
+async def main():
+    proc = subprocess.Popen(
+        [SERVER, &#34;--transport&#34;, &#34;streamable-http&#34;, &#34;--port&#34;, str(PORT)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        env=dict(os.environ),
+    )
+    try:
+        await wait_port()
+        async with streamable_http_client(f&#34;http://127.0.0.1:{PORT}/mcp&#34;) as streams:
+            read, write = streams[0], streams[1]
+            async with
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

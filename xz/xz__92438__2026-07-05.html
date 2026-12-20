@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Active Directory 域权限维持 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>Active Directory 域权限维持</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-07-05
+ · 作者：时时安全 · <a href="https://xz.aliyun.com/news/92438" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">渗透测试</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：防御规避、权限提升、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+本文并非真实攻击事件复盘，而是一篇面向红队/渗透测试人员的 Active Directory 域后渗透技术教程，系统介绍了五种域权限维持（持久化）手法。企业环境普遍采用 AD 域进行统一身份认证与权限管理，攻击者在获得初始立足点后，需要在域内建立长期、隐蔽的控制能力以造成持续危害。文章明确跳过常见的黄金票据/白银票据，聚焦更隐蔽的新兴变体与后门技术。
+
+【时间线】
+本文为技术原理与操作演示类文章，无真实攻击事件时间线，发布日期为 2026-07-05。所述技术均属于后渗透阶段（已取得域内高权限后的操作）。其中 Skeleton Key 类内存后门在域控制器重启后即失效，其余手法（票据、DCShadow 推送的属性更改、DSRM 后门、注册表修改）可长期持续生效。
+
+【攻击原理】
+1. Diamond Ticket（钻石票据）：与完全伪造的黄金票据不同，攻击者先通过真实 KDC 获取合法 TGT，再使用 DCSync 窃取的 KRBTGT AES256 密钥解密该票据，修改 PAC（特权属性证书）注入高权限（组 512 域管理员、519 企业管理员、用户 RID 500），并在使用前重新加密。由于票据走合法 Kerberos 认证流程，可自然融入正常身份验证流量，规避检测。
+2. Sapphire Ticket（蓝宝石票据）：不伪造 PAC 数据，而是通过 S4U 委派功能从特权用户提取真实合法的 PAC，并将其嵌入修改后的票据，使用域自身生成的合法数据，隐蔽性更强；票据有效期约 10 小时（继承 Kerberos 有效期设置）。
+3. DCShadow：滥用域控制器之间自动复制的内部机制，将一台受害机器伪造成域控制器，通过复制协议向 AD 推送任意更改（如将用户 primaryGroupID 修改为 512 使其成为域管理员），该流量容易被视为合法复制行为。
+4. DSRM 账户后门：每个域控制器包含本地目录服务还原模式（DSRM）管理员账户，默认在域正常运行时禁止网络身份验证。攻击者连接 DC 导出本地 SAM 数据库获取 DSRM 账户哈希，并通过修改注册表 DsrmAdminLogonBehavior=2 开启其网络登录能力，形成可远程认证的本地后门。
+5. Skeleton Key（万能密码）：不修改票据或复制数据，而是直接在域控制器上修补 LSASS 内存，使 DC 接受一个适用于所有域账户的通用主密码，同时用户合法密码仍可正常使用，用户侧完全无感知。
+
+【攻击详情】
+- 凭据获取：使用 mimikatz 的 lsadump::dcsync /user:krbtgt（DCSync 攻击）远程转储 KRBTGT 账户哈希；连接域控制器导出本地 SAM 数据库获取 DSRM 本地管理员哈希。
+- 钻石票据构造：Rubeus.exe diamond /krbkey:&lt;KRBTGT_AES256&gt; /user:lowpriv /password:P@ssw0rd123 /enctype:aes256 /ticketuser:Administrator /ticketuserid:500 /groups:512,519 /ldap /opsec /nowrap，一步完成合法 TGT 请求、PAC 提权注入与重新加密。
+- 票据使用：base64 解码 kirbi 文件，impacket-ticketConverter 转换为 ccache 凭证缓存，通过 KRB5CCNAME 环境变量加载后，Impacket/NetExec（nxc smb --use-kcache）可使用注入票据进行免明文凭据认证。
+- DCShadow 操作：先通过 PsExec 以管理员权限远程执行 PowerShell 完成提权，随后在两个窗口分别执行 mimikatz 的 lsadump::dcshadow /object:CN=lowpriv,CN=Users,DC=sekvoya,DC=local /attribute:primaryGroupID /value:512 与 lsadump::dcshadow /push，推送完成后用户通过基于复制的操作成为域管理员。
+- DSRM 后门：reg add HKLM\System\CurrentControlSet\Control\Lsa /v DsrmAdminLogonBehavior /t REG_DWORD /d 2 /f，修改后即使 AD 完全运行，DSRM 账户也可进行远程身份验证。
+- Skeleton Key：Invoke-Mimikatz 执行 privilege::debug 与 misc::skeleton 修补 LSASS 内存。
+
+【攻击特征】
+- 核心主题为持久化：票据类手法（Diamond/Sapphire）提供可长期使用的域管级认证凭据；DCShadow、DSRM 后门、Skeleton Key 分别通过复制机制、本地账户、认证进程修改留下长期控制通道。
+- 权限提升特征明显：PAC 注入 512/519 高权限组、ticketuserid:500（Administrator 的 RID）、primaryGroupID 修改为 512、普通权限先提升为管理员权限后再实施 DCShadow。
+- 防御规避特征突出：Diamond/Sapphire 票据结构合法、走正常 Kerberos 认证流程，可自然融入正常认证流量；DCShadow 伪装为合法域复制行为；Skeleton Key 不影响用户正常登录、完全无感知；Rubeus 使用 /opsec 参数降低操作痕迹。
+- Skeleton Key 为纯内存驻留、不落盘，具备无文件攻击特征，但域控制器重启后失效，需配合其他持久化机制自动重新应用。
+- 工具链为典型 AD 红队工具组合：Mimikatz、Rubeus、Impacket、NetExec（nxc）、PsExec，并涉及 DCSync、PsExec 远程执行等横向移动/凭据获取支撑手段。
+- MITRE ATT&amp;CK 映射：T1098 账户操纵（DCShadow/DSRM）、T1558 Kerberos 票据窃取与伪造（Diamond/Sapphire）、T1003.006 DCSync、T1556 修改认证进程（Skeleton Key）、T1021.002 PsExec/SMB 远程执行。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:42:03</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">在企业环境中，大多数使用的都是域环境，在后渗透中就需要进行域环境的权限维持来造成持续危害。
+这里就不讲常见的黄金白银票据了
+Diamond Ticket
+在 Active Directory 中，用户通过密钥分发中心(也就说kdc） 进行身份验证，身份验证期间会发送票据 TGT，这样用户就可以使用这个票据来访问域环境中的各项服务。
+在之前用到的黄金票据是完全伪造的，而现在讲到的 Diamond Ticket 也就是钻石票据的原理不一样，它首先是通过真正的 kdc 获取到 合法的 TGT，然后使用 KRBTGT 账户哈希解密这个票据，然后修改特权属性证书 PAC ，注入提升的权限，并在使用前重新加密票据，因为这个票据是走的合法的 kerberos 认证流程，所以可以更自然的融入正常的身份验证流量中。
+首先是获取到 krbtgt aes256密钥的密钥，这里使用的是dcsync攻击来获取哈希值
+mimikatz.exe &#34;privilege::debug&#34; &#34;lsadump::dcsync /user:krbtgt&#34;
+然后就可以利用 rubeus.exe 工具获取一个合法的 TGT
+Rubeus.exe diamond /krbkey:&lt;KRBTGT_AES256&gt; /user:lowpriv /password:P@ssw0rd123 /enctype:aes256 /ticketuser:Administrator /domain:domain.local /ticketuserid:500 /groups:512,519 /ldap /opsec /nowrap
+这里请求了以后就对其进行了修改，并且注入了与管理员和高权限域组关联的权限提升。
+这里根据获取到的数据，就可以通过解码，然后转换为 kerberos 凭证缓存。
+echo &#34;BASE64&#34; | base64 -d &gt; lowpriv.kirbi
+impacket-ticketConverter lowpriv.kirbi lowpriv.ccache
+export KRB5CCNAME=lowpriv.ccache
+nxc smb domain.local --use-kcache
+ccache 文件加载完毕后，Impacket 或 NetExec 中的工具可以使用注入的 Kerberos 票据进行身份验证，而无需明文凭据。
+Sapphire Tickets
+这里讲的是蓝宝石票据，攻击者并不伪造 PAC信息，而是通过 S4U 委托功能从特权用户提取合法的 PAC，并将该真实 PAC 嵌入到修改后的票据中，正常伪造的票据都是创建假的 PAC 数据，但是蓝宝石票据用的是域自身生成的合法数据。
+这种票据是存在有效期的，一般为十小时，因为这里是继承的 Kerberos 有效期设置。
+DCShadow
+DCShadow 方式是滥用 Active Directory 内部依赖的复制机制。通常情况下，域控制器之间会自动复制更改，所以这种方式容易被认为合法行为。
+这里需要把一个受害机器伪造为域控制，并且通过复制协议向 Active Directory 推送任意更改，所以就需要管理员权限。
+在操作之前，需要先要把一个普通的权限提升为管理员权限
+例如
+.\PsExec.exe \\delivery -u sekvoya.local\service_adm -p P@ssw0rd123! -s powershell
+然后再用 Mimikatz 修改账户
+.\mimikatz.exe &#34;privilege::debug&#34; &#34;lsadump::dcshadow /object:CN=lowpriv,CN=Users,DC=sekvoya,DC=local /attribute:primaryGroupID /value:512&#34; &#34;exit&#34;
+然后再从另外一个新窗口更改
+.\mimikatz.exe &#34;privilege::debug&#34; &#34;lsadump::dcshadow /push&#34; &#34;exit&#34;
+推送完成后，用户将通过基于复制的操作成为域管理员成员。
+DSRM账户后门
+每个域控制器都包含一个本地目录服务还原模式管理员帐户，通常称为 DSRM 帐户。
+这个账户的主要作用是紧急恢复机制，用于还原或修复 Active Directory 服务。默认情况下，域正常运行时，DSRM 帐户无法通过网络进行身份验证。但是，修改注册表可以改变此行为。
+首先需要连接到域控制器并导出本地 SAM 数据库。
+这样就可以拿到与 DSRM 账户关联的本地管理员哈希，然后就可以把 DSRM 账户的网络登陆功能开启。
+reg add &#34;HKLM\System\CurrentControlSet\Control\Lsa&#34; /v DsrmAdminLogonBehavior /t REG_DWORD /d 2 /f
+修改注册表值后，即使 Active Directory 完全运行，DSRM 帐户也可以进行远程身份验证。
+Skeleton Key
+Skeleton Key 不会修改 Kerberos 票据或复制数据，而是直接在域控制器上修补 LSASS 内存。修补完成后，域控制器会接受一个适用于所有域帐户的通用主密码，同时仍然能够正常接受用户的合法密码。从用户的角度来看，一切似乎都没有受到影响。所有用户都可以像往常一样登录。但是攻击者得到了使用注入的住秘密还有用任何账户身份验证的能力。
+..\Invoke-Mimikatz.ps1
+Invoke-Mimikatz -Command &#39;&#34;privilege::debug&#34; &#34;misc::skeleton&#34;&#39;
+Skeleton Key 的主要局限性在于它仅存在于内存中。重启域控制器会移除该补丁，除非黑客已准备好其他持久化机制来自动重新应用它。</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

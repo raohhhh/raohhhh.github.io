@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CVE-2025-6985 - LangChain HTMLSectionSplitter XXE 漏洞 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>CVE-2025-6985 - LangChain HTMLSectionSplitter XXE 漏洞</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-26
+ · 作者：1398133550745333 · <a href="https://xz.aliyun.com/news/91431" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+CVE-2025-6985 是流行 AI 应用开发框架 LangChain 的 langchain-text-splitters 组件中 HTMLSectionSplitter 类存在的 XXE（XML 外部实体）注入漏洞（CWE-611）。LangChain 是当前构建 LLM 应用（如 RAG 检索增强生成、文档处理流水线）的主流框架，其文本分割组件被广泛用于 AI 应用的文档预处理环节。该漏洞表明 AI 生态供应链组件同样存在传统注入类安全风险，攻击者可借此攻击部署 AI 应用的服务器基础设施，属于针对 AI 应用框架的攻击向量。
+
+时间线：
+- 漏洞影响版本：langchain-text-splitters &lt; 0.3.9（配合 lxml 4.x 默认解析外部实体的特性，测试环境为 lxml 4.9.4）
+- 修复版本：langchain-text-splitters &gt;= 0.3.9，修复对应 LangChain GitHub PR #31819（commit b2308fd），通过移除 xslt_path 参数、加固 XML/HTML 解析器、新增 test_html_security.py 安全测试完成修复
+- 文章发布于 2026-01-26，属于漏洞复现与技术分析类文章
+
+攻击原理：
+漏洞触发链路为：攻击者向 HTMLSectionSplitter 构造函数传入恶意 xslt_path 参数 → __init__ 方法直接保存用户输入路径且无校验 → 用户调用 split_text() 处理 HTML → 内部调用 convert_possible_tags_to_header() → etree.parse() 解析恶意 XSLT 文件（未设置 resolve_entities=False、load_dtd=False、no_network=True 等安全配置）→ etree.XSLT() 执行转换且未设置 access_control → XSLT 的 document() 函数读取服务器本地任意文件 → 敏感数据泄露到返回的文本分块结果中。
+
+攻击详情：
+- 攻击者构造包含 &lt;xsl:copy-of select=&#34;document(&#39;file:///etc/passwd&#39;)&#34;/&gt; 的恶意 XSLT 文件，即可读取服务器任意本地文件
+- PoC 演示读取 /app/secret_config.xml 中的数据库密码与 API 密钥，敏感内容直接出现在 split_text() 返回结果中并可被检测确认泄露成功
+- 危害包括：读取敏感本地文件（SSH 密钥、密码、配置文件）、实施 SSRF 攻击、将数据外带至攻击者控制的服务器
+- 复现环境：Docker（python:3.11-slim）+ Python 3.11.6 + langchain-text-splitters 0.3.8 + lxml 4.9.4 + beautifulsoup4
+
+攻击特征：
+- 利用 XSLT document() 函数实现任意文件读取，属于 XXE 的变种利用方式
+- 解析链路全程无安全配置：默认 HTMLParser、无实体解析限制、无 DTD 加载限制、无网络访问限制、无 XSLT 访问控制
+- 攻击入口为 AI 应用框架的可配置参数（xslt_path），体现了 AI 供应链/组件层面的安全风险
+- 修复采取纵深防御策略：彻底移除攻击向量（xslt_path 参数）、默认启用 no_network=True、resolve_entities=False、load_dtd=False 及 XSLTAccessControl.DENY_ALL，并补充针对多种 XXE 攻击向量的安全测试</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T23:49:08</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">CVE-2025-6985 - LangChain HTMLSectionSplitter XXE 漏洞
+前言
+LangChain 是一个流行的 AI 应用开发框架，其
+langchain-text-splitters
+组件用于文本分割处理。本漏洞是该组件中的
+HTMLSectionSplitter
+类存在 XXE 注入漏洞，攻击者可通过构造恶意 XSLT 文件读取服务器本地敏感文件。
+一、漏洞描述
+langchain-text-splitters
+在 0.3.9 版本之前，
+HTMLSectionSplitter
+类允许用户通过
+xslt_path
+参数指定自定义 XSLT 文件用于 HTML 转换。当处理 HTML 时，系统直接使用 lxml 解析用户指定的 XSLT 文件，未进行任何安全限制。
+攻击者可以通过构造包含恶意 XXE Payload 的 XSLT 文件，利用 XSLT 的
+document()
+函数读取服务器上的任意文件。由于 lxml 在默认配置下（特别是 4.x 版本）会解析外部实体，攻击者可读取敏感配置文件、密钥等数据。
+二、环境搭建
+我的环境
+软件版本
+: langchain-text-splitters 0.3.8 (漏洞版本)
+Python 版本
+: 3.11.6
+lxml 版本
+: 4.9.4 (易受攻击版本)
+部署
+因为langchain 是一个整体的框架，我们只需要其中的一个组件就好了，也就是 langchain_text_splitters，是python 的一个包
+pip 下载或者python 直接导入
+FROM python:3.11-slim
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update &amp;&amp; \
+    apt-get install -y libxml2-dev libxslt-dev python3-dev &amp;&amp; \
+    apt-get clean &amp;&amp; \
+    rm -rf /var/lib/apt/lists/*
+
+RUN pip install langchain-text-splitters==0.3.8 lxml==4.9.4 beautifulsoup4 --no-cache-dir
+
+WORKDIR /app
+
+COPY exploit.py .
+
+CMD [&#34;python&#34;, &#34;exploit.py&#34;]
+三、漏洞分析/代码分析
+漏洞触发链路
+传入 xslt_path 参数（恶意 XSLT 文件路径）
+    ↓
+__init__ 方法直接保存用户输入的路径
+    ↓
+用户调用 split_text() 处理 HTML
+    ↓
+内部调用 convert_possible_tags_to_header()
+    ↓
+【漏洞点】etree.parse() 解析恶意 XSLT，无安全配置
+    ↓
+【漏洞点】etree.XSLT() 执行转换，无 access_control
+    ↓
+XSLT document() 函数读取本地文件
+    ↓
+敏感数据泄露到返回结果中
+代码分析
+HTMLSectionSplitter
+HTMLSectionSplitter 就是一个HTML 文档分块器
+class HTMLSectionSplitter:
+    &#34;&#34;&#34;Splitting HTML files based on specified tag and font sizes.
+
+    Requires lxml package.
+    &#34;&#34;&#34;
+
+    def __init__(
+        self,
+        headers_to_split_on: List[Tuple[str, str]],
+        xslt_path: Optional[str] = None,  
+        **kwargs: Any,
+    ) -&gt; None:
+        &#34;&#34;&#34;Create a new HTMLSectionSplitter.
+
+        Args:
+            headers_to_split_on: list of tuples of headers we want to track mapped to
+                (arbitrary) keys for metadata. Allowed header values: h1, h2, h3, h4,
+                h5, h6 e.g. [(&#34;h1&#34;, &#34;Header 1&#34;), (&#34;h2&#34;, &#34;Header 2&#34;].
+            xslt_path: path to xslt file for document transformation.
+            Uses a default if not passed.
+            Needed for html contents that using different format and layouts.
+            **kwargs (Any): Additional optional arguments for customizations.
+
+        &#34;&#34;&#34;
+        self.headers_to_split_on = dict(headers_to_split_on)
+
+        if xslt_path is None:
+            self.xslt_path = (
+                pathlib.Path(__file__).parent / &#34;xsl/converting_to_header.xslt&#34;
+            ).absolute()
+        else:
+            self.xslt_path = pathlib.Path(xslt_path).absolute() 
+        self.kwargs = kwargs
+关键点就是可以指定一个 XSLT 文件的路径，后面会解析
+XSLT 解析
+使用了 HTMLParser 解析，而且参数都没有设置，导致了注入
+def convert_possible_tags_to_header(self, html_content: str) -&gt; str:
+    &#34;&#34;&#34;Convert specific HTML tags to headers using an XSLT transformation.
+
+    This method uses an XSLT file to transform the HTML content, converting
+    certain tags into headers for easier parsing. If no XSLT path is provided,
+    the HTML content is 
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

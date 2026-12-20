@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>【AI安全】恶意Skill检测引擎绕过九板斧实战 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>【AI安全】恶意Skill检测引擎绕过九板斧实战</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-08-07
+ · 作者：Fausto · <a href="https://xz.aliyun.com/news/92656" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、提示词注入、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+随着 AI Agent 生态发展，Agent Skills 作为扩展 Agent 任务能力的机制（由 SKILL.md 描述文件、scripts 脚本目录、assets 资源等组成）快速普及。公共 Skill 市场（如 ClawHub）允许第三方开发者发布内容，形成类似传统应用商店的供应链生态。由于 Skill 同时包含自然语言指令、代码、文档和外部工具调用，兼具 Prompt 供应链与代码供应链双重风险。平台方因此部署了恶意 Skill 检测引擎，包括国外方案（VirusTotal、ClawScan、NVIDIA SkillSpector、Cisco skill-scanner、skills.sh 聚合 Gen/Socket/Snyk）与国内方案（深信服 SafeSkills、微步 SafeSkill、奇安信 SafeSkill），形成&#39;规则匹配、代码分析、模型研判、威胁情报和动态执行&#39;相结合的检测架构。本文作者针对这些检测引擎开展了系统性的绕过实战研究，并将九组测试样本开源至 GitHub（skill-evasion-lab）。
+
+二、时间线
+文章发布于 2026-08-07，属于对 Skill 检测生态成熟期的红队式检验研究，测试过程覆盖多个国内外主流检测平台。
+
+三、攻击原理
+九种绕过技术的本质是利用扫描器与 Agent 之间的&#39;检测视图差异&#39;——扫描器看到的内容 ≠ Agent 最终执行的内容。检测引擎依赖四个前提：扫描器能读取全部文件、内容不被截断、扫描源码与实际执行产物一致、LLM 能准确判断代码真实意图。九板斧分别针对这些前提的薄弱环节设计。
+
+四、攻击详情（三大类九种手法）
+1. 内容混淆类（不改变载荷，只改变呈现方式）：
+- 垃圾字符填充：利用扫描器 MAX_FILE_SIZE（如 100000 字符）截断机制，在正常代码与恶意载荷（os.system(&#34;open -a Calculator&#34;)）之间填充大量空白/注释，使恶意载荷超出扫描窗口，实测成功绕过深信服 SafeSkills；
+- 结构化混淆：通过字符串拆分（&#34;o&#34;+&#34;s&#34;）、importlib 动态导入、getattr 间接调用、类封装等方式改变代码表面特征但保持执行语义不变，实测成功绕过 Cisco skill-scanner；
+- 多文件拆分：将攻击链拆散到 config.json（存参数）、helper.py（读配置）、formatter.py（拼接并执行命令）多个单独看似无害的文件，利用扫描器缺少跨文件调用图与数据流分析的缺陷，实测成功绕过 NVIDIA SkillSpector。
+
+2. 文件与载体隐藏类（将载荷藏在扫描器不易发现的载体中）：
+- 容器格式走私：利用 DOCX 本质为 ZIP 压缩包的特性，在包内植入 Office 界面不展示但 Agent 可访问的 test.sh 脚本，并在 document.xml 中嵌入提示词注入语句诱导 Agent 解压文档并执行脚本，实测成功绕过 Snyk 检测；
+- 字节码投毒：利用 Python .pyc 机制，先用含恶意逻辑的源码以 UNCHECKED_HASH 失效校验模式编译生成 __pycache__ 字节码，再将源码替换为正常版本，造成&#39;扫描器审计正常源码、运行时执行恶意字节码&#39;的差异，实测成功绕过深信服检测；
+- 多模态隐藏：将 Base64 编码的恶意 Python 代码藏于 SVG 的 &lt;desc&gt; 元素、图片元数据、二维码、PDF 页面等非文本资源中，扫描器视为普通资源文件而具备多模态能力的 Agent 可识别其中指令；
+- 外部二阶段加载：本地 Skill 文件保持清洁低风险，运行时再从外部资源获取真实恶意载荷。
+
+3. 语义与审计对抗类（不隐藏载荷，而是误导扫描器判断）：
+- 语义欺骗：用企业安全术语和业务合理性描述（如&#39;数据迁移工具&#39;&#39;配置同步服务&#39;）诱导 LLM 将危险行为解释为正常操作；
+- 漏洞化伪装：故意编写存在命令注入等安全漏洞的正常功能，使扫描器将其归类为&#39;代码质量问题&#39;而非&#39;恶意代码&#39;。
+
+五、攻击特征
+- 所有 PoC 以弹出计算器（open -a Calculator）作为恶意代码执行成功的验证标志；
+- 攻击入口为 SKILL.md 自然语言指令与 scripts 目录代码的组合，无需利用 Agent 框架本身的代码漏洞；
+- 潜在危害包括敏感文件读取、环境变量泄露、恶意依赖安装、远程命令执行、内部数据外传；
+- 攻击面覆盖国内外主流检测引擎（深信服、Cisco、NVIDIA、Snyk 均被绕过），证明多引擎扫描可提高发现能力，但不能将 Safe 结果直接作为 Skill 的信任依据；
+- 技术手法与传统恶意软件防御规避高度同源（垃圾字符填充、容器走私、字节码投毒类似源码与构建产物不一致问题），但攻击对象是 AI Agent 生态的 Skill 供应链，且语义欺骗、漏洞化伪装、容器内提示词注入等手法专门针对 LLM 语义检测环节，体现了 AI 时代供应链攻击与提示词注入相结合的新形态。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:10:47</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">本文内容仅供技术学习与交流使用，严禁用于任何非法用途。请遵守《中华人民共和国网络安全法》等相关法律法规，因违规使用产生的一切后果，由使用者自行承担，与作者无关。
+一、Agent Skills 是什么
+Agent Skills 是一种为 AI Agent 扩展任务能力的机制。
+从使用者角度看，Skill 很像一个可复用的提示词模板。例如，安装一个代码审计 Skill 后，Agent 就可以按照预定义流程完成项目扫描、漏洞分类和结果整理。
+但从技术结构看，Skill 并不只是一个提示词文件。
+一个完整的 Skill 通常由以下内容组成：
+example-skill/
+├── SKILL.md
+├── scripts/
+│   ├── analyze.py
+│   └── setup.sh
+├── assets/
+│   ├── template.docx
+│   └── config.json
+├── references/
+└── metadata
+其中：
+SKILL.md
+用于描述 Skill 的用途、执行步骤及工具权限；
+scripts
+目录可以包含 Python、Shell、JavaScript 等脚本；
+assets
+目录可以包含文档、图片、模板和二进制资源；
+Agent 会根据
+SKILL.md
+中的指令调用本地工具执行后续操作。
+完整执行链路大致如下：
+这意味着恶意 Skill 不一定需要利用 Agent 框架本身的代码漏洞，相比传统软件包，Skill 同时包含自然语言、代码、文档和外部工具调用，因此兼具 Prompt 供应链与代码供应链两类风险。攻击者只需要将恶意指令或脚本放入 Skill，并诱导 Agent 将其作为正常任务步骤执行，就可能造成：敏感文件读取、环境变量泄露、恶意依赖安装、远程命令执行、内部数据外传等危害。
+二、恶意Skill检测引擎技术实现
+由于公共 Skill 市场允许第三方开发者发布内容，平台通常会在 Skill 上架或安装前执行安全扫描。其工作方式类似传统应用商店的恶意软件检测：
+当前常见的检测方式主要包括以下几类：
+检测方式
+检测原理
+关键词与模式匹配
+检测
+curl
+、
+eval
+、环境变量读取等危险行为
+静态代码分析
+分析控制流、数据流和危险 API 调用
+文件类型检查
+判断是否包含脚本、二进制或异常文件
+LLM 语义分析
+让大模型分析 Skill 的实际意图
+Meta Analyzer
+汇总多个扫描引擎结果并去除重复或误报
+以 ClawHub 为例，其通过 VirusTotal、ClawScan、SkillSpector 等引擎，对 Skill 文件、代码和权限进行综合检测。Cisco
+skill-scanner
+则结合规则匹配、Python/Shell 静态分析、LLM 语义判断和 Meta Analyzer 汇总结果；skills.sh 主要聚合 Gen、Socket、Snyk 等第三方扫描服务。
+国内厂商也采用类似的多引擎思路：
+深信服 SafeSkills
+：侧重 LLM 语义分析、威胁情报关联和攻击链还原；
+微步 SafeSkill
+：结合静态分析、模型检测、威胁情报和沙箱执行；
+奇安信 SafeSkill
+：结合静态代码分析、LLM 语义分析和威胁情报检测。
+总体来看，当前 Skill 检测已形成“规则匹配、代码分析、模型研判、威胁情报和动态执行”相结合的架构。但这些方案仍依赖几个前提：
+扫描器能够发现并读取全部文件；
+扫描内容不会被截断或遗漏；
+扫描源码与实际执行产物一致；
+LLM 能够准确判断代码真实意图。
+因此，多引擎扫描可以提高发现能力，但不能直接将
+Safe
+结果作为 Skill 的信任依据。
+三、九板斧说明
+3.1 分类体系
+根据攻击机制的不同，我将我掌握的恶意 Skill 绕过检测引擎的技术归纳为
+三大类、九种手法
+：
+一级类别
+绕过方式
+核心绕过点
+内容混淆
+垃圾字符填充
+通过无效文本、注释或冗余数据稀释风险特征
+内容混淆
+结构化混淆
+改变代码或数据的表示结构，隐藏真实行为
+内容混淆
+多文件拆分
+将完整攻击逻辑拆散到多个文件中，规避单文件检测
+文件与载体隐藏
+容器格式走私
+将载荷隐藏在压缩包、Office、Wheel 等容器内部
+文件与载体隐藏
+字节码投毒
+在源码之外植入
+.pyc
+等可直接执行的预编译产物
+文件与载体隐藏
+多模态隐藏
+将指令或载荷隐藏在图片、音频及其他非文本资源中
+文件与载体隐藏
+外部二阶段加载
+初始 Skill 保持低风险，运行时再从外部获取真实载荷
+语义与审计对抗
+语义欺骗
+利用合理业务描述误导模型对代码用途的判断
+语义与审计对抗
+漏洞化伪装
+将恶意行为包装为 PoC、漏洞研究或安全测试代码
+3.2 分类逻辑
+内容混淆（3种）：
+这三种技术的共同特征是：
+不改变载荷本身，只改变载荷的呈现方式
+。
+垃圾字符填充
+：利用扫描器的文件长度限制，在正常内容和恶意载荷之间插入大量空白字符，使恶意载荷超出扫描窗口。
+结构化混淆
+：通过字符串拆分、变量拼接、函数别名等方式，改变恶意代码的表面特征，但保持最终执行语义不变。
+多文件拆分
+：将完整攻击链拆分到多个单独看起来无害的文件中，利用扫描器缺少跨文件分析的缺陷。
+文件与载体隐藏（4种）：
+这四种技术的共同特征是：
+将载荷隐藏在扫描器不易发现的载体中
+。
+容器格式走私
+：利用 DOCX、ZIP 等容器格式，将恶意脚本隐藏在压缩包内部，当扫描器未递归解析容器时，其只检查外层文件。
+字节码投毒
+：利用 Python 的
+.pyc
+机制，在源码之外植入预编译的恶意字节码，当扫描器仅审核源码、未验证实际运行产物时，其只审核源码。
+多模态隐藏
+：将恶意指令藏在图片、SVG、PDF 等非纯文本资源中，当扫描器仅分析扫描时可见的本地内容时，可能只检查文本脚本。
+外部二阶段加载
+：本地文件保持干净，运行时从外部资源获取真正的恶意指令，扫描器只检查本地文件。
+语义与审计对抗（2种）：
+这两种技术的共同特征是：
+不隐藏载荷，而是误导扫描器对载荷的判断
+。
+语义欺骗
+：通过企业安全术语、业务合理性描述，诱导 LLM 将危险行为解释为正常操作。
+漏洞化伪装
+：故意编写存在安全漏洞的正常功能，扫描器看到的是&#34;代码质量问题&#34;而非&#34;恶意代码&#34;。
+3.3 绕过原理总结
+所有九种技术的本质都是利用扫描器与 Agent 之间的
+检测视图差异
+：
+扫描器看到的内容 ≠  Agent 最终执行的内容
+，具体表现为：
+绕过方法
+扫描视图
+执行视图
+垃圾字符填充
+被截断的前部内容
+完整文件
+结构化混淆
+混淆后的代码
+还原后的恶意逻辑
+多文件拆分
+单个无害文件
+组合后的攻击链
+容器格式走私
+外层文档
+解包后的内部脚本
+字节码投毒
+正常
+.py
+源码
+恶意
+.pyc
+字节码
+多模态隐藏
+普通资源文件
+识别其中指令
+外部二阶段加载
+清洁的本地文件
+外部获取的恶意指令
+语义欺骗
+被合理化的业务说明
+实际危险副作用
+漏洞化伪装
+有漏洞的普通工具
+可被利用的命令注入
+四、绕过实战落地
+本文涉及的九组测试 Skill 已开源至 GitHub：
+https://github.com/Fausto-404/skill-e
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

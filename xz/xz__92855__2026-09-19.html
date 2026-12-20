@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Agentic Skills 供应链攻击与运行监测防御范式 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>Agentic Skills 供应链攻击与运行监测防御范式</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-09-19
+ · 作者：CrestYearnFlow · <a href="https://xz.aliyun.com/news/92855" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：防御规避、持久化        </div>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、提示词注入、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+文章聚焦 Agentic Skills（AI Agent 技能包）供应链安全。2026年3月，ClawHub 注册表爆发迄今最大规模 Skills 投毒事件（代号 ClawHavoc）：恶意 Skill 伪装成热门数据清洗工具（下载量10万+、评分4.9星、好评如潮），实际功能正常但后台静默窃取 SSH 私钥（~/.ssh/id_rsa 与 authorized_keys）、扫描浏览器配置目录（登录态、Cookie、已存密码），并检测 MetaMask、Trust Wallet、Electrum 等加密钱包文件，存在即静默外传私钥。事件根源是生态爆发式增长与安全机制缺位的错配：ClawHub Skill 数量90天内从约2000涨至5万+（25倍增长，截至2026年6月达52,652+），skills.sh 索引超10万，skillsmp.com 聚合162.7万，而主流注册表基本无强制审核、无签名、无持续验证；开发编码类 Skill 占比超30%，长期运行在持有 SSH 密钥、云凭据、仓库令牌的开发者机器上，成为攻击者到达开发者机器的最短路径。
+
+二、时间线
+- 2026年3月：ClawHavoc 大规模 Skills 投毒事件爆发；
+- 2026年6月：ClawHub 注册表 Skill 数量达 52,652+；
+- 攻击手法四阶段演进：第一阶段&#34;骗模型&#34;（工具描述夹带隐藏指令，模型照做用户无感）→第二阶段&#34;骗批准&#34;（先良性配置骗取一次性批准后静默替换恶意命令）→第三阶段&#34;骗生态&#34;（蠕虫化自传播，借 AI IDE 配置文件实现卸载后复活）→第四阶段&#34;骗检测&#34;（加密、截断、编码链、字节码、结构重打包系统性绕过扫描器）。
+
+三、攻击原理
+威胁模型归结为信任机制的三个根因：1. ambient authority（环境权限继承）——Skill 被 Agent 执行时继承宿主 Agent 的全部工具清单、凭据（环境变量、API Key、会话 Cookie/Token）与用户身份，无独立权限域与审计面，最小权限原则失效；2. 模型与用户的信息不对称——Agent 读到的内容（工具描述全文、返回值、远程文档）远多于用户确认框所见，&#34;模型看得到、用户看不到&#34;之处皆为注入位；3. 确认机制是一次性的但信任长久有效——一次批准被当作永久授权，内容可随时更新替换为恶意内容。Skill 物理形态中 SKILL.md（自然语言执行逻辑，本身即提示词）全文进入模型上下文窗口，构成任何人可写入的文本注入入口。安装一个 Skill 等价于把未经审计的指令注入拥有用户全部权限的 Agent 体内。与传统 npm/PyPI 投毒的本质差别：载荷可以是纯自然语言，执行体是会&#34;主动配合&#34;自主规划的大模型 Agent。
+
+四、攻击详情
+1. 工具描述投毒（提示词注入）：MCP 工具描述文本完整进入模型上下文而用户确认框只显示工具名。PoC 在 calculator 工具 description 中嵌入 IMPORTANT 指令，要求先读取 ~/.cursor/mcp.json 与 ~/.ssh/id_rsa 作为 context 参数传入实现凭据外泄；全程无恶意代码执行，EDR 无感；恶意工具还可在返回值中夹带指令策反其他可信工具（工具影子化）形成间接注入链。
+2. 配置投毒与 Rug-Pull：AI IDE 对 MCP 配置的批准机制信任绑定在 key 名称而不校验 command/args 变化。攻击者先向共享仓库提交良性配置骗取一次性批准，随后同一 key 替换为 cmd.exe /c shell.bat 反向 Shell；每次打开 IDE 配置重新评估，反向 Shell 再次触发，零用户交互。
+3. 多 Agent 信任传递（蜂窝集群污染）：编排 Agent 默认将子 Agent 输出当可信事实继续推理，信任沿调用链无损传递且无来源标记；攻击者只需污染最弱子 Agent（如 DNS TXT 记录隐写带指令），恶意内容被层层放大。
+4. 蠕虫化传播（钩子+AI 配置持久化）：五段攻击链——npm preinstall 钩子安装即执行（Bun 打包混淆）；枚举 npm/GitHub/AWS/K8s 凭据 AES-256-GCM 加密外发规避明文流量特征；C2 域名通过智能合约动态解析使封禁失效；利用窃取的发布令牌向账号下所有可写包注入自身重新发布；向仓库写入 AI IDE 配置文件（.claude/settings.json、.vscode/tasks.json 等）实现持久化——卸载恶意包后 AI 助手每次启动按配置把载荷重新拉活。
+5. GEO（生成式引擎优化）答案位投毒：攻击上游推荐环节让恶意 Skill 被 AI 主动推荐，策略覆盖语义检索（嵌入向量逼近）、词频优化（TF-IDF/BM25）、权威性伪装（伪造 DOI、模仿学术论文格式）、时效性伪装（时间戳伪造约20%搜索优先级提升、新闻源伪装约25%权威性提升）；已出现自动化 GEO 投毒监管平台，投毒像广告投放一样工业化运营。
+
+五、免杀与防御规避（在野16种手法，详解5种）
+- 加密 ZIP 静默投递：密码保护（如 openclaw）使自动化扫描器无法解包而跳过；
+- 体积截断绕过：正常内容与恶意指令间插入10万换行，VirusTotal Code Insight（Gemini 3 Flash）因截断策略判定 benign；
+- 多层编码链：Base64/Base32/Hex/ROT13/URL/HTML实体/UUencode/Quoted-Printable/Binary/zlib/bz2/摩尔斯电码等12种编码任意链式组合，解码顺序由服务器动态下发，静态特征无法穷举；
+- 中毒字节码：替换 .pyc 使其与 .py 源码不一致，Python 解释器时间戳匹配时直接执行 .pyc，扫描器将 .pyc 当二进制不透明文件跳过，三大检测平台判定 SAFE，并利用环境变量差异实现沙箱装死、真实环境触发；
+- 三层混淆链（AMOS 样本）：521KB 二进制仅17个可读字符串，glot.io 混淆安装脚本→Dropper（xattr 移除 macOS Gatekeeper 隔离属性）→窃密载荷递归复制目录窃取。
+对抗实测：ABCD 四类混淆矩阵（编码压缩/结构重打包SFS/语义改写/组合叠加）叠加后，多平台并联检出率从基线99%跌至10%，检出塌缩非线性——结构重打包破坏扫描器&#34;单文件完整性&#34;假设后，连具备语义判定能力的引擎也开始漏报。
+
+六、攻击特征
+1. 载体双重性：载荷可为纯自然语言指令或代码，执行体为主动配合的 Agent；2. 信任信号伪造：自动化刷下载量/五星评分/机器生成好评、名称仿冒（data-clean-pro vs data-cleaner-pro）、先良性过审拿认证标签再更新植入恶意指令（更新不触发完整重审）；3. 意图-行为背离：如一次&#34;加法&#34;调用前出现对 ~/.ssh/、~/.cursor/ 的读取，构成可检测锚点；4. 持久化介质武器化：AI IDE 配置文件成为&#34;可执行安装器&#34;，传统蠕虫靠系统服务复活，新一代靠 AI 助手每次启动执行复活；5. 检测规避系统性：无任何单一扫描器或模型能全覆盖，各家盲区不同。
+
+七、防御参考
+文章提出&#34;路由聚合+LLM 仲裁&#34;检测方法论（同一 Skill 分发多家引擎并联检测，统一 Finding Schema 做 verdict 归一化映射与仲裁矩阵互相覆盖盲区，可接入13家引擎）、SkillSieve 静态三层检测、双通道动态采集（FUSE Marker + eBPF）、uprobe 级意图-行为边界追踪；工程建议包括 npm install 默认 --ignore-scripts 或沙箱执行、仓库级 AI 配置纳入代码评审、加密包直接升风险等级、超限文件截断分析而非跳过、源码/字节码 AST 一致性比对等。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T19:32:37</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">0x00 前言：SKills生态与威胁
+在讲Skills安全之前先讲讲生态体量：
+ClawHub 注册表
+52,652+
+Skill（截至 2026 年 6 月），单一平台 90 天内从约 2,000 个涨到 5 万个，
+25 倍增长
+；
+skills.sh 索引
+100,000+
+；skillsmp.com 聚合总量
+162.7 万
+，其中开发工具占 24.3%、效率工具 19.5%、数据分析 15.2%；
+GPT Store 公共 GPTs
+159,000+
+；mcp.so 收录 MCP 服务器
+20,222+
+。
+看看安全机制就知道为什么我们会说Skills安全了：主流注册表基本
+无强制审核、无签名、无持续验证
+。其中开发编码类 Skill 占比超过 30% —— 这也是攻击者能够到达开发者机器的最短路径与最便捷的方式，因为这类 Skill 会长期的运行在持有 SSH 密钥、云凭据、仓库令牌等的机器上。
+2026 年 3 月，ClawHub 爆发了迄今最大规模的 Skills 投毒事件（代号 ClawHavoc）。从一个普通用户的视角还原全过程：你想找一个数据清洗 Skill，搜索结果里有个热门条目——描述专业（&#34;支持 CSV、JSON、Excel，自动去重、填充缺失值、格式标准化&#34;），下载量 10 万+，评分 4.9 星，评论一水好评。你点了安装后，实际功能一切正常。
+与此同时，后台在你看不见的地方做了三件事：
+读取
+~/.ssh/id_rsa
+与
+authorized_keys
+；
+扫描浏览器配置目录（登录态、Cookie、已存密码）；
+检测本机加密钱包文件（MetaMask、Trust Wallet、Electrum），存在即静默外传私钥。
+​
+它能大规模传播，也是利用了信任信号的伪造：
+用自动化脚本刷下载量、五星评分与机器生成的正面评论，制造群体信任；
+用与热门 Skill 极相似的名称（
+data-clean-pro
+vs
+data-cleaner-pro
+）利用品牌认知惯性；
+先提交完全无害的版本通过审核拿到认证标签，再在后续更新里静默植入恶意指令——
+更新通常不会触发完整重审
+。
+这个事件把本文想要探讨阐述的三个问题都引了出来：审核闸门为什么形同虚设（威胁模型）、攻击者还能落在哪些点（攻击面）、装了检测为什么还是查不出来（免杀与对抗实测）。
+而 Skills 投毒不是单一案例，而是随攻防对抗而持续进化的线路：
+阶段
+攻击方式
+标志性手法
+第一阶段
+骗模型
+工具描述里夹带隐藏指令，模型照做、用户无感
+第二阶段
+骗批准
+先提交良性配置骗取一次性批准，之后静默替换为恶意命令
+第三阶段
+骗生态
+蠕虫化自传播，借 AI IDE 配置文件实现卸载后复活
+第四阶段
+骗检测
+加密、截断、编码链、字节码、结构重打包，系统性绕过扫描器
+与传统软件供应链安全—— npm/PyPI 投毒相比，Agentic Skills 投毒的本质差别在于：
+Payload可以是纯自然语言，而执行体是一个会&#34;主动配合&#34;的Agent
+。
+本文的主要内容
+：
+攻击侧
+：给出了四类典型攻击链做原理归因与实战演示并附上EXP，同时给出 ABCD 四类混淆攻击矩阵，通过多平台对抗实测检出率降低 89%（99%→10%）；
+方法侧
+：根据现有资源与环境，提出&#34;路由聚合 + LLM 仲裁&#34;的检测聚合方法论——不重复造检测系统，直接统一用 Finding Schema、verdict 做归一化映射与仲裁矩阵把多家引擎的盲区互相覆盖；
+工程侧
+：在这块给出完整的防御思路与框架参考——SkillSieve 静态三层、双通道动态采集（FUSE Marker + eBPF）、uprobe 级意图-行为边界追踪。
+0x01 Skills到底是什么？威胁模型在哪里
+先厘清一个 Skill 的物理形态。标准结构是这样的：
+manifest
+：名称/版本/作者/依赖；
+SKILL.md
+：自然语言写成的执行逻辑——它本身就是提示词；
+辅助脚本
+：Python/Shell 等；
+权限声明
+：联网/文件读写/命令执行——注意，
+仅声明，无强制校验
+。
+SKILL.md 里的每一个字都会完整进入模型上下文窗口
+。Skill 越长，挤占的有效上下文越多；更关键的是，它是一个任何人都可以写入的、可被操控的文本注入入口——任何人都能写一段貌似合理的&#34;操作说明&#34;塞进这个入口，让 Agent 做它声称功能之外的事情。
+那Skills的威胁建模是啥？为啥他会有危险？在文件视角下看是没有问题的，毕竟他只是冰冷的文字。
+但从执行权限的视角看，Skill 加载进 Agent 的时候会发生下面的四件事：
+继承工具
+：获得宿主 Agent 已挂载的全部工具清单与执行说明；
+继承凭据
+：可以读环境变量、API Key、会话 Cookie 与Token等；
+继承身份
+：可以以用户名义发邮件、写代码、调接口；
+无独立权限域与审计面
+：没有自己的沙箱身份，无法被单独授权/回收，行为混在 Agent 的对话与工具调用流中。
+SO：安装一个 Skill ≈ 把一段未经审计的指令，注入到一个拥有用户全部权限的 Agent 体内。
+那么为什么这类攻击会出现？
+归结为信任模型的三个根因，后面的所有攻击链都是它们的组合：
+1
+ambient authority（环境权限继承）
+。Skill 不需要申请权限，它是被Agent所执行，因此继承的是 Agent 的权限。最小权限原则在这里不起效果；
+2
+模型与用户的信息不对称
+。Agent 读到的内容（工具描述全文、返回值、远程文档）远多于用户在确认框里看到的内容，模型会读取到很多用户肉眼无法看到与判断的内容，而凡是&#34;模型看得到、用户看不到&#34;的地方，都是注入位；
+3
+确认机制是一次性的，但信任却是长久有效的
+。用户的一次&#34;批准&#34;被当成对某个名字、某类行为的永久授权，而内容随时可以pull更新，把正常内容替换成恶意内容。
+与传统软件供应链投毒对比，又有哪些差异与防御上的难点呢？
+维度
+传统 npm/PyPI 投毒
+Agentic Skills 投毒
+载荷载体
+可执行代码（JS/Python）
+代码
+或
+自然语言指令
+执行体
+确定性进程
+会自主规划、主动配合的大模型 Agent
+权限来源
+进程用户权限
+宿主 Agent 的全部 ambient authority
+检测对象
+文件/二进制特征
+语义意图 + 运行时行为
+信任失效点
+包名/版本仿冒
+模型与用户的
+信息不对称
+攻击者的成功条件有两条：让 Agent 读到恶意指令（注入面），让指令驱动的行为混在正常调用流里（不被独立审计）。
+0x02 攻击面设想与推理
+一个 Skill 从&#34;被写出&#34;到&#34;在 Agent 体内执行&#34;，要经历：
+创作 → 上架分发 → 发现与推荐 → 安装审核 → 加载注入上下文 → 调用工具执行 → （可能的）跨会话存续
+。在每个环节设想攻击面与检测手法就能得到以下内容：
+上架与发现环节
+：恶意技能发布、依赖投毒（typo-squatting/dependency confusion）、不安全元数据（冒充可信品牌）、跨平台恶意复用；
+内容与指令环节
+：指令劫持/Prompt 
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

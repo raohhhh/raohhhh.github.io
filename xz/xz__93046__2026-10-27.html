@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>深挖 CVE-2025-6101：AI Agent 框架 Letta 的沙箱逃逸与补丁绕过机制逆向 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>深挖 CVE-2025-6101：AI Agent 框架 Letta 的沙箱逃逸与补丁绕过机制逆向</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-10-27
+ · 作者：平安喜乐 · <a href="https://xz.aliyun.com/news/93046" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+CVE-2025-6101 是知名开源 AI 记忆框架 Letta（原 MemGPT）中的高危未授权 RCE 漏洞。随着 AI Agent 技术爆发，其核心组件（工具执行、代码沙箱）的安全性尚未经过充分实战检验。本文作者通过逆向官方修复补丁，发现补丁存在&#39;表面打补丁、底层开大门&#39;的致命缺陷：沙箱底层硬编码 allow_unsafe_eval=True，导致应用层精心设计的 AST 白名单防线被完全架空，攻击者仍可借助恶意类型注解触发未授权 RCE，实现沙箱逃逸。
+
+二、时间线
+1. letta 0.4.1（原始漏洞版本）：interface.py 在处理 Agent 交互消息时，若消息以 &#39;Running&#39; 开头，即通过正则提取参数并直接送入 eval()（第 183 行提取外部参数、第 190 行直接执行 eval），构成典型的未经净化的代码注入漏洞。
+2. letta 0.16.4（官方声称已修复版本）：彻底移除 interface.py 旧逻辑，将代码解析重心转移至 ast_parsers.py，引入 AST 语法树白名单解析机制与安全白名单。
+3. 本文（2026-10-27 发布）逆向补丁发现绕过：resolve_type 函数的异常处理分支在 allow_unsafe_eval=True 时会回退至 eval()，而 tool_execution_sandbox.py、tool_manager.py 等核心沙箱调度链路中官方硬编码将该值设为 True，形成&#39;跨文件信任链断裂&#39;。
+
+三、攻击原理
+1. 原始漏洞（0.4.1）：消息以 &#39;Running&#39; 开头触发正则参数提取，参数未经任何净化直接进入 eval() 执行，攻击者可通过 __import__(&#39;os&#39;) 等载荷实现任意代码执行。
+2. 补丁防线（0.16.4）：resolve_type 通过 ast.parse 解析类型注解，底层 _resolve_annotation_node 采用白名单机制，遇到 ast.Call 等危险节点时抛出异常阻断执行；但第 69 行引入 vars(builtins)，将 __import__ 等危险函数暴露在全局命名空间字典中。
+3. 绕过核心：第 79-82 行的 except Exception 异常处理分支中，若满足 allow_unsafe_eval=True，代码直接回退到 eval() 执行。由于底层沙箱调度链路硬编码开启该开关，安全解析器形同虚设。
+
+四、攻击详情
+1. 阶段 A（原始漏洞复现）：通过 HTTP API /v1/agents/{id}/messages 触发时，请求被前置的 LLM 意图识别模块拦截（本地无外网环境导致网络超时异常）；作者转而编写本地 PoC（local_poc.py）直接调用 CLIInterface.function_message，传入载荷 &#34;Running archival_memory_insert(__import__(&#39;os&#39;).system(&#39;calc&#39;))&#34;，成功弹出计算器，证实 RCE 破坏力。
+2. 阶段 B（补丁绕过）：针对 0.16.4 版本重构完整攻击链——①入口：无需认证向 /v1/tools/run 接口发送 POST 请求；②绕过：在提交的工具源码中构造恶意类型注解（如 &#34;__import__(&#39;os&#39;).popen(&#39;calc&#39;).read()&#34;）；③触发：系统初始化工具时调用 resolve_type，AST 安全解析器遇到 ast.Call 节点报错；④逃逸：异常被捕获后因底层硬编码 True 直接执行 eval，完成沙箱逃逸。PoC（poc_b.py）验证在修复版中底层 eval 依然被成功触发。
+3. 危害评估：可窃取容器环境变量中的 OPENAI_API_KEY、云厂商 AK/SK、数据库密码等高价值凭据，导致天价 LLM 账单消耗甚至接管云上基础设施；可读取 Agent 上下文状态、System Prompts 及企业私有 RAG 知识库，导致商业机密泄露或篡改记忆实施业务欺诈；可作为内网横向移动跳板，进一步攻击向量数据库（Milvus/Chroma）与模型推理节点；若沙箱容器 cgroup/namespace 隔离配置存在缺陷，可逃逸至宿主机获取最高权限。
+
+五、攻击特征
+1. 未授权 RCE：攻击者无需任何认证即可通过 /v1/tools/run 接口触发漏洞。
+2. 载荷隐蔽性强：恶意代码隐藏于工具源码的类型注解中，借助异常处理回退机制绕过 AST 语法白名单。
+3. 跨文件信任链断裂：应用层防御被底层硬编码配置架空，属于&#39;不完整修复&#39;的典型范式，显著增加安全测试人员的发现成本。
+4. 防御规避属性：利用官方补丁自身预留的 eval 回退通道绕过安全解析器，属于对防御机制的直接规避。
+5. 危害指数级放大：AI Agent 业务与内网、云端和敏感数据高度交互，RCE 获得的初始 Shell 可直接转化为凭据窃取、横向移动与宿主机沦陷的完整攻击路径。
+
+六、修复建议要点
+代码层应彻底移除 eval 回退（无法解析节点直接抛 ValueError）、收紧危险命名空间（移除 vars(builtins)）、清理底层硬编码并遵循默认拒绝原则；架构层应引入 gVisor/Firecracker 等高隔离级别沙箱、落实最小权限原则（非 root 运行、只读文件系统、限制出网），并在 CI/CD 中引入针对 AI 框架的 SAST 特有规则扫描（如 ast.parse 后接 eval 的联动检查、allow_unsafe_eval 关键字审查）。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T19:11:03</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">引言
+随着 AI Agent（智能体）技术的爆发，其核心组件（如工具执行、代码沙箱）的安全性尚未经过充分的实战检验。CVE-2025-6101 是发生在知名开源 AI 记忆框架 Letta（原 MemGPT）中的一个高危漏洞。
+本文逆向分析了 CVE-2025-6101 的官方修复补丁，发现其在沙箱底层硬编码了 allow_unsafe_eval=True，导致针对 ast_parsers.py 的 AST 绕过依然可以触发未授权 RCE。
+1.实验环境与架构分析
+为了精准还原漏洞与验证修复补丁，我们在本地搭建了两个完全隔离的虚拟环境：
+版本 A：letta 0.4.1（原始漏洞版本）
+版本 B：letta 0.16.4（官方声称已修复的版本）
+图注：通过双环境隔离，确保后续测试互不干扰
+Letta 允许用户通过 API 动态注册并运行自定义工具。在原始版本（0.4.1）中，系统在处理 Agent 的交互消息时，如果消息以 Running  开头，会正则提取参数并直接送入 eval()。
+图注：通过双环境隔离，确保后续测试互不干扰第 183 行提取外部参数，第 190 行直接执行 eval。这是典型的未经净化导致的代码注入
+2.阶段 A：原始漏洞利用与 LLM 绕过
+为了触发漏洞，我们首先需要获取目标 Agent 的 ID。本地服务启动后（Web UI 可正常访问，见图10），通过调用本地 API，我们成功获取了测试用的 ID（agent-ce75...）。
+但在尝试通过 HTTP API (/v1/agents/{id}/messages) 触发时遇到工程难题：本地无外网环境时，请求会被前置的 LLM 意图识别模块拦截，抛出网络超时异常。
+图注：通过双环境隔离，确保后续测试互不干扰报错证明恶意请求已被正常路由接收，但在进入漏洞点前被大模型鉴权环节拦截
+绕过思路：为了精准验证底层逻辑，我们放弃 HTTP 接口，编写了本地 PoC（ local_poc.py ）直接调用 CLIInterface 的漏洞函数。这绕过了外部大模型依赖，直击漏洞核心。
+#  local_poc.py 
+import sys
+from letta.interface import CLIInterface
+
+cli = CLIInterface()
+payload = &#34;Running archival_memory_insert(__import__(&#39;os&#39;).system(&#39;calc&#39;))&#34;
+
+print(f&#34;[*] 正在向 CLIInterface 传入恶意指令: {payload}&#34;)
+try:
+    # 直接调用漏洞函数，触发 eval
+    cli.function_message(payload)
+    print(&#34;[+] 攻击代码执行完毕！&#34;)
+except Exception as e:
+    print(f&#34;[-] 执行发生错误: {e}&#34;)
+执行该脚本后成功触发了 RCE，证明了该漏洞的破坏力：
+3.阶段 B：补丁逆向与致命缺陷分析
+官方在后续版本（0.16.4）中彻底移除了  interface.py  中的逻辑，将代码解析的重心转移到了  ast_parsers.py ，并引入了安全白名单。但这却埋下了更深的安全隐患。
+3.1.看似安全的 AST 解析
+官方在 resolve_type 函数中试图通过 ast.parse 进行拦截：
+防御机制：底层 _resolve_annotation_node 采用白名单机制，遇到 ast.Call 等危险节点时会抛出异常阻断执行。
+危险命名空间：第 69 行引入了 vars(builtins)，将
+import
+等危险函数暴露在全局字典中。
+3.2.致命的异常处理（Catch 的滥用）
+仔细看 79-82 行，当 AST 拦截器抛出异常后，代码进入了 except Exception 分支。如果满足 allow_unsafe_eval=True，它会直接回退到 eval()。
+理论上，只要攻击者能让系统以 allow_unsafe_eval=True 运行，就能借助恶意类型注解绕过白名单。
+3.3.硬编码导致的防线崩溃
+为了验证上述理论，我们对全源码进行了 findstr 关键字检索，发现了导致防线彻底崩溃的“内鬼”：
+图注：在  tool_execution_sandbox.py 、 tool_manager.py  等核心沙箱调度链路中，官方竟硬编码将 allow_unsafe_eval 设为了 True！这意味着，安全解析器形同虚设，系统不仅留了后门，还在底层主动开启了它
+4.攻击链路重构与 EXP 编写
+基于上述逆向，我们可以重构出一条针对最新版（0.16.4）的完整攻击链路：
+入口：攻击者无需认证，向 /v1/tools/run 接口发送 POST 请求。
+绕过：在提交的工具源码中，构造恶意的类型注解。
+触发：系统在初始化工具时，调用 resolve_type。安全解析器遇到 ast.Call 报错。
+逃逸：异常被捕获，由于底层硬编码了 True，直接执行 eval，完成沙箱逃逸。
+为了方便复现，编写了针对 0.16.4 版本的 PoC（ poc_b.py ）：
+#  poc_b.py 
+import sys
+from letta.functions.ast_parsers import resolve_type
+
+print(&#34;[*] 正在测试  ast_parsers.py  的 eval 回退漏洞...&#34;)
+
+# 构造恶意 Payload
+malicious_annotation = &#34;__import__(&#39;os&#39;).popen(&#39;calc&#39;).read()&#34;
+
+try:
+    print(f&#34;[*] 传入恶意注解: {malicious_annotation}&#34;)
+    # 直接调用 resolve_type，模拟底层沙箱默认开启的硬编码配置
+    result = resolve_type(malicious_annotation, allow_unsafe_eval=True)
+    print(f&#34;[+] 执行完毕，返回值: {result}&#34;)
+except Exception as e:
+    print(f&#34;[-] 捕获到异常: {e}&#34;)
+执行该脚本后，即便在修复版中，底层 eval 依然被成功触发，弹出计算器，证实了不完整修复的严重性。
+5.危害评估与修复建议
+5.1.危害评估（Impact Analysis）
+在真实的 AI Agent 框架部署场景中，这种未授权的 RCE 漏洞绝不仅仅是“弹个计算器”那么简单。由于 Agent 业务通常与内网、云端和敏感数据高度交互，该漏洞带来的破坏力呈指数级放大：
+核心机密与云端资产失窃：AI 基础设施（如 Docker/K8s 容器）的环境变量中通常存储着高价值的凭据，如 OPENAI_API_KEY、云厂商的 AK/SK、数据库密码等。攻击者可直接读取这些机密，进而导致天价的 LLM 账单消耗，甚至接管云上基础设施。
+AI 核心记忆与业务逻辑泄露：
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

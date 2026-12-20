@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>深度分析Sorry勒索软件的加密实现与行为特征 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>深度分析Sorry勒索软件的加密实现与行为特征</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">anquanke</span>
+        发布日期：2026-04-29
+ · 作者：安全客 · <a href="https://www.anquanke.com/post/id/315390" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">安全资讯</span>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">网络攻击</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、防御规避        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+Sorry勒索软件于2026年3月首次现身，利用各类常见企业软件漏洞发起攻击，能够远程加载攻击载荷，并展现出跨平台（Windows/Linux）的勒索攻击能力。360反病毒团队持续收到相关样本反馈与攻击告警，本轮攻击峰值集中爆发于4月中旬的两个周末，整体呈现“利用漏洞自动批量投放”与“目标文件定向加密”的攻击模式，被评估为中高危等级勒索事件。
+
+二、时间线
+- 2026年3月：Sorry勒索软件首次现身；
+- 2026年4月中旬：两个周末出现攻击集中爆发峰值；
+- 2026年4月29日：360反病毒团队发布深度分析报告，并预警五一假期期间极有可能出现新一轮攻击高峰。
+
+三、攻击原理
+1. 分层密钥封装设计（RSA+RSA+AES-GCM）：
+- 对每个文件单独生成AES密钥及GCM模式所需的Nonce/IV，以AES-GCM加密文件内容，兼顾批量加密速度；
+- 现场生成一对RSA公私钥，用其公钥加密文件所用的AES-GCM密钥；
+- 再使用内置的主RSA公钥加密现场生成的RSA私钥及用户名、机器名等信息，形成双重RSA封装保护，大幅提高受害者在无密钥情况下破解恢复文件的难度。
+2. 防御规避（盲区加密）：样本基于NTAPI直接向系统内核发起调用，绕过包括EDR在内的各类安全客户端对用户态常规API（如文件读/写）调用的监控，直接实现底层文件操作，有效降低加密初期被终端动态行为监控拦截的概率。
+
+四、攻击详情
+1. 环境初始化：定向停止MSSQL相关服务（诸多数据库服务中唯独停止MSSQL），显示其对服务器系统针对性极强；加密目标涵盖数据库文件（db、mdb、mdf、sql等）、办公文档（doc、xls、ppt、pdf等）、图片及设计文件（psd、dwg等）共90余种扩展名；同时排除系统关键文件（pagefile.sys、desktop.ini等）与关键目录（\windows、programdata、node_modules等），避免系统异常导致加密失败。
+2. 加密文件结构：由Magic头（1字节，固定0x11）、CHUNK长度值（4字节大端）、RSA封装块（前置4字节长度+密文块）、分块CHUNK_CIPHER（前置4字节长度+密文，chunk_length=plaintext_chunk+16）、终止数据（4字节0x00填充）构成，分块大小为1MB（0x100000字节）；加密后附加数据大小Δ=2317+20×N（N为分块数），如1MB文件附加2337字节、10MB文件附加2517字节。
+3. 勒索信：采用XOR加密的固定长度（0x184字节）数据，加密完成后解密释放ReadMe.md；新样本将用户ID及加密后的私钥信息写入加密文件，勒索信中不再附带ID。
+4. 信息窃取与回传：向服务器发起GET请求获取IP地址，并在User-Agent字段中拼接传递关键信息，包括hostname、host_hash（基于HOSTNAME、USERNAME、PROCESSOR_IDENTIFIER、NUMBER_OF_PROCESSORS、SystemDrive拼接后做SHA256运算取前16字节的32位小写HEX，作为设备唯一指纹）、Unix时间戳ts、加密统计（ok成功数/skipped跳过数/failed失败数）等，供攻击运营侧对受害主机与加密会话进行追踪管理。
+5. 跨平台能力：已接到Linux用户被加密的反馈，证实本轮攻击不局限于Windows平台。
+6. IOC信息：包括多个样本哈希、C2地址209.97.175.77、远程载荷下载地址（update.msi）及内置RSA主公钥等。
+
+五、攻击特征
+1. 加密链路完整：采用RSA+RSA+AES-GCM分层加密保护机制；
+2. 文件格式结构稳定：可识别固定Magic头+RSA封装段+分块密文+终止块的完整结构；
+3. 密钥生成无明显弱点：AES会话密钥来源于系统级随机接口，未发现固定种子等可利用缺陷，在无攻击者RSA主私钥的情况下，暴力破解或提取内存残留密钥恢复文件的可能性基本为零；
+4. 具备受害者标识管理逻辑：基于HOSTNAME、HOST_HASH的主机侧标识构造，与攻击运营侧的受害者管理体系相关联；
+5. 防御规避能力强：通过直接调用底层NTDLL接口并主动跳过关键系统目录，有效对抗EDR等各类安全终端的动态行为监控；
+6. 跨平台攻击：支持Linux系统环境文件加密；
+7. 工程化程度高：整体完成度较高，具备可扩展性与可复用性，属于成熟实现而非粗糙型勒索工具；
+8. 时间规律性：周末假期较为活跃，预计五一假期期间可能出现新一轮攻击高峰。
+
+六、防护建议（摘要）
+排查并修复对外暴露的系统与第三方组件漏洞；收敛本地管理员与域高权限账号、关闭不必要的远程管理端口；部署终端安全防护软件并启用勒索专项防护；对文件服务器、数据库、备份系统实施网络分区以阻断横向传播路径；执行3-2-1备份原则并定期演练恢复流程。
+
+七、标签匹配说明
+该文属于典型的主机侧恶意软件（勒索软件）深度分析报告：文章由反病毒团队基于样本逆向与动静态分析产出，给出攻击进程链、行为特征、IOCs及检测防护建议，直接服务于主机威胁检测，故匹配“主机威胁检测”；同时样本通过NTAPI直接内核调用绕过EDR用户态API监控实现“盲区加密”，属于明确的防御规避技术，故匹配“防御规避”。文中虽涉及RSA/AES-GCM密码算法，但属于勒索软件加密实现分析而非后量子密码研究，不匹配“后量子”标签；攻击模式为漏洞利用批量投放勒索，未体现APT定向攻击、无文件攻击、LotL、横向移动、权限提升或持久化等特征，故相应子标签不予匹配。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T02:09:13</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">Sorry勒索软件攻击事件
+Sorry勒索软件自今年3月现身以来，利用各类常见企业软件漏洞发起攻击，能够远程加载攻击载荷，并展现出跨平台的勒索攻击能力。
+本周，360反病毒团队持续收到与Sorry勒索软件相关的样本反馈与攻击告警信息，本轮勒索攻击的峰值集中爆发于4月中旬的两个周末。
+结合样本逆向分析、加密文件结构还原及攻击行为链追踪，本次事件呈现出明显的“利用漏洞自动批量投放”与“目标文件定向加密”的攻击模式。从技术实现角度看，该家族采用分层密钥封装设计。即以RSA+RSA+AES-GCM 的算法组合方案实现文件加密与密钥保护操作。这一设计在兼顾了批量加密速度的同时，也大幅提高了受害者在无密钥的情况下想要破解算法直接恢复文件的难度。
+此外，样本在运行时会主动收集主机标识信息，包括但不限于主机名称与基于当前设备环境特征计算出的“host_hash”值，并将其写入相关数据结构中，供攻击运营侧对受害主机与加密会话进行追踪管理。
+综合来看，该变种具备完整的工程化实现。
+其整体完成度较高，建议广大安全厂商将本次事件列为中高危等级的勒索事件，启动相应的分级响应流程。同时结合其在周末假期较为活跃的特性，对五一假期期间极有可能出现的新一轮攻击高峰做好安全防护预案。
+本轮勒索事件攻击流程
+本轮的Sorry勒索软件的典型攻击进程链如下：
+图1. 攻击进程链示例
+而该勒索软件的加密逻辑流程则如下图所示：
+图2. 加密流程示意图
+我们的分析人员综合完整的入侵、加密链条并结合我们的技术分析与解决方案，厘清了Sorry勒索家族完整的加/解密流程示意图，供大家更加直观地理解本轮攻击的总体情况。
+图3. Sorry勒索软件攻击概况
+勒索样本技术分析
+环境初始化
+我们以一个典型的勒索软件样本为例，其在运行后会首先停止MSSQL的相关服务。在诸多数据库服务中，勒索软件唯独停止了MSSQL相关服务，可见其勒索目标对服务器系统的针对性极强。
+图4. 定向关闭MSSQL服务
+而该样本所要加密的文件扩展名完整列表如下：
+db、db3、db_journal、dbf、dbx、fdb、mdb、mdf、ndf、sql、sqlite、sqlite3、sqlitedb、ldf、sdf、3db、accdb、accde、accdr、accdt、bdb、edb、adf、dbb、bak、doc、docx、docb、docm、dot、dotm、dotx、pdf、txt、rtf、odt、ods、odp、ott、xls、xlsx、xlsb、xlsm、xlt、xltm、xltx、ppt、pptm、pptx、pot、potm、potx、pps、ppsm、ppsx、ppam、psd、ai、eps、svg、png、jpg、jpeg、gif、bmp、tiff、tif、ico、raw、cr2、nef、orf、dng、raf、arw、webp、fpx、dwg、dxf、skp、indd
+在加密扩展名的列表外，为避免不必要的系统异常导致加密失败，勒索软件还排除了部分文件的路径、文件名及扩展名。
+被排除的文件名及扩展名如下：
+thumbs.db, netuser.dat, autorun.inf, iconcache.db, bootfont.bin, desktop.ini, pagefile.sys, .ds_store, .sorry, readme.md
+被排除的目录、路径关键词如下
+:\windows, \git\mingw64, \git\usr, \go\src, \go\pkg\mod, \java\jdk, \vmware\drivers, \program files\vmware, \inetpub\temp\apppools, programdata, efi.boot, efi.microsoft, all users, node_modules, .git, recycle.bin, system volume information, .trash, .cache, __pycache__, ieidcache, \appdata, .recovery, local settings, site-packages, test_importlib
+图5. 前期初始化代码
+文件加密算法
+该勒索软件采用了AES-GCM算法对文件进行加密。其在开始正式的加密操作时，会首先对每个文件单独生成一个AES密钥和该算法的GCM模式所需的Nonce/IV值。
+图6. 生成随机AES密钥
+与此同时，勒索软件还会调用RSA算法生成一对公私钥，对用于加密文件所使用的AES-GCM的密钥进行加密。而在生成了该RSA密钥对之后，勒索软件会再次使用内置的主RSA公钥，加密上述现场生成的RSA私钥，并对现场获取到的用户名和机器名等信息进行加密。
+图7. 生成RSA密钥对
+勒索软件内置的主RSA公钥如下：
+图8. 内置的RSA公钥
+样本还会以独占或绕过保护的方式打开文件，以防止文件被占用时无法读取，影响其对文件的加密操作。
+图9. 独占方式打开文件
+勒索软件会基于NTAPI直接调用系统操作，该操作可以有效绕过大多数软件的常规API调用（如文件读/写操作），而直接向系统内核发起调用。这种做法主要为了规避包括EDR在内的各类安全客户端对于用户态接口调用的监控，实现所谓的“盲区加密”。
+图10. 利用NTAPI进行盲区加密
+数据结构
+完成所有加密操作后，最终被加密完成的文件输出结构如下：
+Magic头部
+1字节，固定内容0x11
+图11. 写入Magic头
+CHUNK长度值
+4字节，长度数值大端顺序
+图12. CHUNK_LENGTH数据
+RSA封装块
+前置4字节，长度值大端顺序。后续为密文块。
+图13. RSA封装块
+各数据区域独立分块的CHUNK_CIPHER
+前置为4字节chunk_cipher_length，大端顺序。后续为与之长度对应的密文数据，且chunk_length = plaintext_chunk + 16。
+图14. CHUNK_CIPHER_LENGTH数据
+终止数据
+4字节长度，固定使用0x00数据填充。
+图15. 终止数据
+分块大小均为0x100000字节（1MB）。
+图16. 分块大小定义
+而加密后文件附加数据大小计算公式如下：
+具体到本次分析的样本，最终L1和L2的值为：
+L1=2048
+L2=256
+因此：
+综上所述，被Sorry勒索软件加密后的数据长度计算方式如图所示：
+图17. 附加数据长度计算方式
+根据N值的不同，Δ的值如下表：
+原大小
+N
+值
+计算：2317 + 20×N
+加密后附加数据大小 Δ
+1 MB
+1
+2317+20
++2337
+5 MB
+5
+2317+100
++2417
+10 MB
+10
+2317+200
++2517
+…
+…
+…
+…
+表1. Δ值计算
+勒索信
+勒索信内容是采用了亦或加密后的一段固定长度（0x184字节）的数据，勒索样本会在加密完成后，将其内容解密到一份ReadMe.md文件当中。
+图18. 释放ReadMe.md勒索信
+早期版本的勒索信中还附带了手动输入的用户ID，而由于新样本采用了将用户ID及加密后的私钥信息写入加密
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：anquanke    </footer>
+</body>
+</html>

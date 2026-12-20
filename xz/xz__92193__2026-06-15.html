@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Linux内核漏洞分析之CVE-2026-23394 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>Linux内核漏洞分析之CVE-2026-23394</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-06-15
+ · 作者：用户662gjNPWLn · <a href="https://xz.aliyun.com/news/92193" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：权限提升        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+CVE-2026-23394 是 Linux 内核 af_unix（Unix 域套接字）子系统中的竞态条件漏洞，影响内核版本 v6.10 至 v6.18。漏洞源于 unix_gc 垃圾回收机制与 MSG_PEEK 接收操作之间缺乏锁同步，导致 skb 在存活检查（unix_vertex_dead）之后、从接收队列解链之前存在竞争窗口，最终引发 UAF（释放后使用），利用效果为本地提权。作者为独立漏洞研究者，这是其首个独立复现的竞态型 0day 漏洞，利用思路参考了 CVE-2025-40214（两者原理不同但最终利用效果相似）。
+
+时间线：
+- 漏洞影响版本：v6.10 &lt; Linux Kernel &lt; v6.18；复现环境为 qemu + Linux kernel v6.12.67
+- 作者较早前已完成 0day 复现，2026-06-15 发布本篇分析文章
+- 修复补丁：commit e5b31d988a41549037b8d8721a3c3cae893d8670
+
+攻击原理：
+1. af_unix 支持在进程间传递文件描述符，为避免循环引用造成内存泄漏，内核使用 unix_gc 进行垃圾回收。unix_gc 通过 unix_gc_lock 自旋锁保护，而 unix_stream_read_generic 中的 peek 操作仅获取 unix_state_lock 状态锁，两者未同步，构成竞态条件。
+2. unix_gc 通过 unix_vertex_dead 判断顶点存活：total_ref（file_count）必须等于顶点出度（即不存在额外引用）才判定为 dead，随后 unix_collect_skb 将 dead 的 skb 从接收队列解链存入 hitlist 并释放。
+3. 竞争窗口位于获取 total_ref 之后、接收队列解链之前：攻击者可在此窗口内通过 peek 操作从接收队列读取 skb 并 install fd。
+4. 利用链：close(sk-A) 使其 total_ref 与出度一致被判 dead → 竞态窗口内从 sk-B 以 MSG_PEEK 读取 sk-A 的 fd（fd 被 install）→ close(sk-B) 使其也被判 dead → skb 被 unix_gc 释放，但 fd 已被安装，形成 UAF。
+5. SOCK_STREAM 类型 unix_sock 支持 MSG_OOB，会使 skb 产生额外引用 sk-&gt;oob_skb；正常接收时内核清除该引用，而 unix_gc 只清理接收队列的引用，最终导致 UAF；通过伪造 skb 进行 ROP 即可实现本地提权。
+
+攻击详情：
+- PoC 通过 socketpair 创建 1024 对 AF_UNIX SOCK_STREAM 套接字（SPRAY_COUNT=1024），并按特定顺序互发 fd 构造循环引用图（send_fd(sfds[1][1], sfds[0][0])、send_fd(sfds[SPRAY_COUNT-1][1], sfds[0][0]) 及环形链），利用 unix_gc 的 FIFO+DFS 处理顺序，在 unix_vertex_dead(sk-A) 与 unix_vertex_dead(sk-B) 之间插入大量中间顶点（X1...Xn）以扩大竞争窗口。
+- 通过 send(sfds[0][1], ..., MSG_OOB) 发送带外数据，制造 oob_skb 额外引用。
+- 双线程竞态：主线程绑定 CPU0，竞态线程绑定 CPU1（sched_setaffinity），竞态线程 usleep(10) 后执行 recv_fd(MSG_PEEK) 并 close 目标套接字；主线程 sleep(3) 后对 peek 到的 tmp_fd 执行 recv(MSG_OOB) 触发 UAF。
+- 多次运行 PoC 即可触发 KASAN 报告；调试时在 __unix_gc 下断点，观察 unix_graph_maybe_cyclic 为 1 可确认循环引用形成。
+- 作者调试过程中发现 unix_gc 的清理顺序按 send 顺序（FIFO）且走 DFS，而非 close 顺序，据此修正了 fd 喷洒序列（total_ref 在 1 和 2 之间反复横跳的问题由此定位）。
+
+攻击特征：
+- 漏洞类型：竞态条件+ UAF，属于内核内存破坏类漏洞。
+- 利用效果：本地提权，攻击前提为已具备本地低权限代码执行能力。
+- 利用技术特征：fd 循环引用构造、大量 socketpair 堆喷扩大竞态窗口、MSG_OOB 制造额外引用、伪造 skb + ROP 控制流劫持。
+- 行为特征：进程短时间内创建大量 AF_UNIX 套接字对并进行 SCM_RIGHTS fd 互发、异常使用 MSG_OOB 收发、双线程绑定不同 CPU 核心高频重试竞态。
+- 检测线索：KASAN UAF 报告、短时间内大量 socketpair/SCM_RIGHTS 操作、MSG_OOB 异常使用模式。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T21:04:05</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">漏洞简介
+漏洞编号
+: CVE-2026-23394
+影响版本
+： v6.10 &lt; Linux Kernel &lt; v6.18
+漏洞产品
+: linux kernel - af_unix &amp; unix_vertex_dead &amp; uaf
+利用效果
+: 本地提权
+讲个题外话，作者挺早之前就复现完这个0day洞了，但之前没有写文章的习惯，最近听一个朋友说可以赚点稿费就浅尝一下，这是作者之前写的一些漏洞分析：
+https://github.com/guard-wait/
+这个漏洞也是作者第一个靠自己完成复现的竞态型0day洞（：新人勿喷
+​
+环境搭建
+复现环境
+：qemu + linux kernel v6.12.67
+环境附件：
+bzImage
+复现流程
+： qemu启动内核后，将poc编译传到vm中（或者编译好重新打包文件系统），多次运行（竞态洞是这样的：）即可触发kasan报告
+漏洞原理
+漏洞的本质是race condition。在Linux内核中，可以通过af_unix传递fd，为了避免产生循环引用造成内存泄漏使用unix_gc进行清理。而unix_gc使用unix_gc_lock自旋锁，peek操作却没有同步使用gc锁，导致skb在check之后移出接收队列之前出现竞争窗口导致race condition，最终引发uaf
+​
+漏洞分析
+在unix_gc进行操作时会获取unix_gc锁防止并发
+static void __unix_gc(struct work_struct *work)
+{
+	struct sk_buff_head hitlist;
+	struct sk_buff *skb;
+
+	spin_lock(&amp;unix_gc_lock);
+
+	if (!unix_graph_maybe_cyclic) {
+		spin_unlock(&amp;unix_gc_lock);
+		goto skip_gc;
+	}
+
+	__skb_queue_head_init(&amp;hitlist);
+
+	if (unix_graph_grouped)
+		unix_walk_scc_fast(&amp;hitlist);
+	else
+		unix_walk_scc(&amp;hitlist);
+
+	spin_unlock(&amp;unix_gc_lock);
+
+	skb_queue_walk(&amp;hitlist, skb) {
+		if (UNIXCB(skb).fp)
+			UNIXCB(skb).fp-&gt;dead = true;
+	}
+
+	__skb_queue_purge(&amp;hitlist);
+skip_gc:
+	WRITE_ONCE(gc_in_progress, false);
+}
+在
+unix_stream_read_generic
+函数中，peek操作也有获取锁的操作，但获取的是状态锁而不是gc锁
+} else {
+			/* It is questionable, see note in unix_dgram_recvmsg.
+			 */
+			if (UNIXCB(skb).fp)
+				unix_peek_fds(&amp;scm, skb);
+
+			sk_peek_offset_fwd(sk, chunk);
+
+			if (UNIXCB(skb).fp)
+				break;
+
+			skip = 0;
+			last = skb;
+			last_len = skb-&gt;len;
+			unix_state_lock(sk);
+			skb = skb_peek_next(skb, &amp;sk-&gt;sk_receive_queue);
+			if (skb)
+				goto again;
+			unix_state_unlock(sk);
+			break;
+		}
+最终导致两个操作可以并发竞态
+而unix_gc的处理逻辑是这样的，通过unix_vertex_dead判断存活
+list_for_each_entry_reverse(v, &amp;scc, scc_entry) {
+			/* Don&#39;t restart DFS from this vertex in unix_walk_scc(). */
+			list_move_tail(&amp;v-&gt;entry, &amp;unix_visited_vertices);
+
+			/* Mark vertex as off-stack. */
+			v-&gt;index = unix_vertex_grouped_index;
+
+			if (scc_dead)
+				scc_dead = unix_vertex_dead(v);
+		}
+
+		if (scc_dead) {
+			unix_collect_skb(&amp;scc, hitlist);
+		}
+check完之后调用unix_collect_skb，将dead的skb从接收队列解链存入到hitlist中后续进行释放
+static void unix_collect_skb(struct list_head *scc, struct sk_buff_head *hitlist)
+{
+	struct unix_vertex *vertex;
+
+	list_for_each_entry_reverse(vertex, scc, scc_entry) {
+		struct sk_buff_head *queue;
+		struct unix_edge *edge;
+		struct unix_sock *u;
+
+		edge = list_first_entry(&amp;vertex-&gt;edges, typeof(*edge), vertex_entry);
+		u = edge-&gt;predecessor;
+		queue = &amp;u-&gt;sk.sk_receive_queue;
+
+		spin_lock(&amp;queue-&gt;lock);
+
+		if (u-&gt;sk.sk_state == TCP_LISTEN) {
+			struct sk_buff *skb;
+
+			skb_queue_walk(queue, skb) {
+				struct sk_buff_head *embryo_queue = &amp;skb-&gt;sk-&gt;sk_receive_queue;
+
+				spin_lock(&amp;embryo_queue-&gt;lock);
+				skb_queue_splice_init(embryo_queue, hitlist);
+				spin_unlock(&amp;embryo_queue-&gt;lock);
+			}
+		} else {
+			skb_queue_splice_init(queue, hitlist);
+		}
+
+		spin_unlock(&amp;queue-&gt;lock);
+	}
+}
+而check的逻辑和漏洞相关的主要是total_ref，它需要等于顶点的出度（说大白话就是不存在额外引用）
+static bool unix_vertex_dead(struct unix_vertex *vertex)
+{
+	struct unix_
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

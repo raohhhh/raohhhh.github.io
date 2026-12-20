@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Llama-Factory vhead_file 代码执行漏洞（CVE-2025-53002） - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>Llama-Factory vhead_file 代码执行漏洞（CVE-2025-53002）</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-21
+ · 作者：fastcoll111 · <a href="https://xz.aliyun.com/news/91340" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+LLaMA-Factory 是一个广泛使用的开源大语言模型（LLM）微调训练框架，支持通过 WebUI 界面进行 LoRA 等微调操作。CVE-2025-53002 是该框架中一个远程代码执行（RCE）漏洞，影响 0.9.3 及以下版本。该漏洞属于典型的针对 AI 训练基础设施的攻击面：攻击者通过诱导受害者加载恶意模型权重文件，在训练服务器上静默执行任意代码。由于 LLaMA-Factory 的 setup.py 仅要求 torch&gt;=2.0.0，而 PyTorch &lt; 2.6 版本中 torch.load() 默认 weights_only=False，使用不安全的 pickle 反序列化机制，导致大量实际部署环境暴露于此风险之下。
+
+时间线：
+- 漏洞影响 LLaMA-Factory &lt;= 0.9.3 版本（后期发布的 0.9.3 已被官方预先打补丁）；
+- 0.9.4 版本正式包含修复（启用 weights_only=True）；
+- CVE 编号 CVE-2025-53002 表明漏洞于 2025 年披露分配；
+- 本文发布于 2026-01-21，属于漏洞复现与技术分析类文章。
+
+攻击原理：
+1. WebUI 允许用户填写任意 Checkpoint path（top.checkpoint_path 字段），后端在 src/llamafactory/webui/runner.py 中将其拼接为 adapter_name_or_path（如 ./saves/Qwen2-7B/lora/malicious_model）传入训练流程；
+2. 训练过程中，src/llamafactory/model/model_utils/valuehead.py 会从该路径（或 Hugging Face 仓库）加载 value_head.bin 权重文件；
+3. 代码优先尝试安全的 safetensors 格式，但一旦缺失 .safetensors 文件，便回退调用 torch.load(vhead_file, map_location=&#34;cpu&#34;)，且未设置 weights_only=True 安全参数；
+4. 在 PyTorch &lt; 2.6 环境下，torch.load() 默认使用 Python pickle 反序列化机制，会自动执行文件中嵌入的任意 Python 对象代码；
+5. 攻击者构造包含恶意 __reduce__ payload 的 value_head.bin 文件，加载时即触发任意命令执行。
+
+攻击详情：
+- 攻击入口为 WebUI 接口的 Checkpoint 路径参数，攻击者可传入如 paulinsider/llamafactory-hack 这样的恶意 Hugging Face 仓库地址，该仓库包含恶意 value_head.bin 文件（演示功能为创建 HACKED! 文件夹）；
+- 复现环境：Python 3.10 虚拟环境 + torch &lt; 2.6 版本，使用小型模型 llamafactory/tiny-random-Llama-3 加速加载，Finetuning method 设为 LoRA，Train Stage 设为 Reward Modeling（该漏洞在奖励建模训练阶段被特别触发）；
+- 恶意 payload 通过 pickle 的 __reduce__ 方法实现，示例代码中 evil 类的 __reduce__ 返回 (os.system, (&#34;calc&#34;,))，pickle.dump 后生成恶意 value_head.bin，加载时执行系统命令；
+- 攻击具有高度隐蔽性，受害者在正常训练流程中无感知，训练日志仅提示路径不含 value head 权重等无害信息。
+
+攻击特征：
+1. 属于针对 AI/LLM 生态的供应链攻击向量：利用 Hugging Face 模型仓库分发恶意模型权重文件，攻击 AI 训练平台；
+2. 本质为不安全反序列化漏洞（pickle __reduce__ 任意代码执行），但攻击面完全位于 AI 模型加载链路；
+3. 攻击门槛低：无需绕过认证或复杂利用链，仅需诱导用户在 WebUI 中填写恶意 checkpoint 路径或加载不可信模型；
+4. 静默执行：命令在模型权重加载阶段触发，与正常训练行为混同，受害者难以察觉；
+5. 版本依赖性强：torch&gt;=2.6 后默认 weights_only=True，即使框架未修复也难以利用；
+6. 修复方案为双管齐下：官方补丁启用 weights_only=True 参数，同时建议升级 PyTorch 版本至 2.6 以上。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T00:06:05</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">漏洞来源
+漏洞描述
+LLaMA-Factory 是一个用于大型语言模型的调音库。在LLaMA-工厂培训过程中,在LLaMA-Factory版本中发现了一个远程执行漏洞,该漏洞包括0.9.3。此漏洞的发生是因为 `vhead_file` 加载时没有适当的保护措施,使得恶意攻击者只需通过 `WebUI` 接口传递一个恶意的 `Checkpoint 路径参数,即可在主机系统上执行任意恶意代码。&#34;袭击是隐秘的,因为受害者仍然不了解这种剥削行为。根本原因是 `vhead_file` 参数在未使用安全参数 `weights_only=True` 的情况下被加载。0.9.4 版本包含对此问题的修复。
+漏洞原理
+Llama Factory 的 WebUI 允许用户指定任意 checkpoint 路径，后端在加载该路径下的
+value_head.bin
+权重文件时，调用了 不带安全防护的
+torch.load()
+；而
+torch.load()
+在 PyTorch &lt; 2.6 版本中默认使用 Python 的
+pickle
+反序列化机制，会自动执行文件中嵌入的任意 Python 对象代码；攻击者只需诱导用户加载一个包含恶意
+__reduce__
+payload 的
+value_head.bin
+文件，即可在服务器上静默执行任意命令。
+环境搭建
+下载地址：
+https://github.com/hiyouga/LLaMA-Factory/releases
+，虽然显示的漏洞利用版本是&lt;=0.9.3，但是其实新版的 0.9.3 中官方已经打了补丁了，而且这个漏洞的利用还需要取决于 torch 版本，在 torch 版本 &lt;2.6 中，默认设置为
+weights_only=False
+，而 Llama Factory 的
+setup.py
+只需要
+torch&gt;=2.0.0
+，所以其实当 torch&gt;=2.6 版本后就算官方不修也没法复现这个漏洞。
+依次执行下面命令搭建环境
+git clone --depth 1 https://github.com/hiyouga/LLaMA-Factory.git
+cd LLaMA-Factory
+conda create -n llama-factory python=3.10//需要 3.10 的 python 版本，这里创建python虚拟环境可以直接用pychram创建
+conda activate llama-factory //进入虚拟环境
+pip install -e &#34;.[torch,metrics]&#34;
+接着就是安装 pytorch 了，执行
+nvidia-smi
+查看自己的显卡支持的当前CUDA，然后去PyTorch官网上对应下载版本
+https://pytorch.org/get-started/locally/
+选择对应的版本命令下载依赖（可以向下兼容不能向上）
+漏洞分析
+漏洞代码在src/llamafactory/webui/runner.py中
+if get(&#34;top.checkpoint_path&#34;):
+            if finetuning_type in PEFT_METHODS:  # list
+                args[&#34;adapter_name_or_path&#34;] = &#34;,&#34;.join(
+                    [get_save_dir(model_name, finetuning_type, adapter) for adapter in get(&#34;top.checkpoint_path&#34;)]
+                )
+            else:  # str
+                args[&#34;model_name_or_path&#34;] = get_save_dir(model_name, finetuning_type, get(&#34;top.checkpoint_path&#34;))
+
+        # quantization
+        if get(&#34;top.quantization_bit&#34;) != &#34;none&#34;:
+            args[&#34;quantization_bit&#34;] = int(get(&#34;top.quantization_bit&#34;))
+            args[&#34;quantization_method&#34;] = get(&#34;top.quantization_method&#34;)
+            args[&#34;double_quantization&#34;] = not is_torch_npu_available()
+当用户在 WebUI 界面中填写 “Checkpoint path” 字段（即
+top.checkpoint_path
+）并启动训练时，后端会根据微调类型，将用户输入的路径拼接成
+adapter_name_or_path
+。例如，若用户输入
+&#34;malicious_model&#34;
+，系统会构造路径如
+./saves/Qwen2-7B/lora/malicious_model
+，并将其传入训练流程。
+adapter_name_or_path
+随后将训练过程用于
+src/llamafactory/model/model_utils/valuehead.py
+获取相应的
+value_head.bin
+来自 Hugging Face 的文件。此文件随后通过
+torch.load()
+没有安全参数
+weights_only=True
+被设置,从而实现远程代码执行。
+代码在 src/llamafactory/model/model_utils/valuehead.py 中
+try:
+        from safetensors import safe_open
+
+        vhead_file = cached_file(filename=V_HEAD_SAFE_WEIGHTS_NAME, **kwargs)
+        with safe_open(vhead_file, framework=&#34;pt&#34;, device=&#34;cpu&#34;) as f:
+            return {key: f.get_tensor(key) for key in f.keys()}
+    except Exception as err:
+        err_text = str(err)
+
+    try:
+        vhead_file = cached_file(filename=V_HEAD_WEIGHTS_NAME, **kwargs)
+        return torch.load(vhead_file, map_location=&#34;cpu&#34;)
+    except Exception as err:
+        err_text = str(err)
+
+    logger.info_rank0(f&#34;Provided path ({path_or_repo_id}) does not contain val
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>基于ptrace与/proc/mem的Linux无文件进程注入：攻击实现与内存取证检测 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>基于ptrace与/proc/mem的Linux无文件进程注入：攻击实现与内存取证检测</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-04-15
+ · 作者：野指针 · <a href="https://xz.aliyun.com/news/91971" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、无文件攻击、防御规避、恶意进程检测        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">本文为Linux平台无文件进程注入的技术研究文章（攻击技术实验与检测研究，非真实攻击事件报道），属于主机安全领域，与标签库中无文件攻击、防御规避、主机威胁检测、恶意进程检测高度匹配。
+
+【攻击原理】
+文章基于Linux内核两套进程调试与内省机制构建攻击原语：
+(1) ptrace注入链：PTRACE_ATTACH附加目标进程（触发SIGSTOP获取控制权）→PTRACE_GETREGS保存寄存器→PTRACE_PEEKTEXT备份RIP处原始指令→PTRACE_POKETEXT写入shellcode→PTRACE_CONT恢复执行→shellcode末尾int3(0xCC)触发SIGTRAP通知注入器→恢复原始指令与寄存器→PTRACE_DETACH，目标进程全程无感知。
+(2) /proc/mem无ptrace注入链：利用Linux内核3.x后对/proc/[pid]/mem写操作不再强制PTRACE_ATTACH的特性，以r+b模式打开文件后lseek+write即可修改目标进程任意内存。攻击路径为GOT劫持：解析/proc/[pid]/maps定位ELF基址与可写段→读取ELF头与动态段定位GOT→找到puts()的GOT表项→在可写段写入shellcode→覆写GOT表项为shellcode地址。目标进程每次调用puts()即触发恶意代码；shellcode通过push/pop保存恢复寄存器并以jmp [rip+0]跳转回原始puts地址，保持宿主进程功能完整，实现透明劫持与进程生命周期内的长期驻留。
+
+【攻击详情】
+- 实验环境：Kali Linux（YAMA ptrace_scope默认为0，允许同UID进程间ptrace），目标为-no-pie编译的循环打印程序（含puts/printf的GOT表项）。
+- ptrace注入器（C实现）：注入54字节x86_64 shellcode，通过lea rsi,[rip+0x12]定位内嵌字符串，执行write(1,msg,29)系统调用后int3返回。
+- GOT劫持（Python实现）：正则解析maps、struct解析ELF头/program header/动态段提取重定位条目，定位并覆写puts的GOT表项。
+- 权限条件：同UID或CAP_SYS_PTRACE，受YAMA ptrace_scope四级策略（0经典/1受限/2仅管理员/3完全禁用）与PR_SET_DUMPABLE约束；Ubuntu桌面默认scope=1，红队拿到root或同UID shell后通常面对scope 0/1环境。
+- Full RELRO对抗：GOT只读时需mprotect解除写保护，或转劫持.fini_array、atexit handler等可写函数指针。
+
+【防御规避】
+第三章以OPSEC为核心设计目标：/proc/mem方案规避了ptrace方案的四大检测弱点——PTRACE_ATTACH触发SIGSTOP导致目标进程短暂挂起、attach期间TracerPid字段暴露注入器PID、EDR对ptrace系统调用的hook与audit日志监控、ptrace_scope=1的父进程限制。全程不调用任何ptrace函数即可修改目标进程内存，是典型的防御规避技术演进。
+
+【攻击特征与检测要点】
+- ptrace注入检测：/proc/[pid]/status中TracerPid字段非零即存在ptrace附加（持续监控该字段变化是有效手段）；PTRACE_ATTACH产生的SIGSTOP信号在auditd日志留痕。
+- /proc/mem注入检测（内存取证角度）：可写数据段中存在异常shellcode字节序列、GOT表项指向非合法库函数地址、进程内存布局与磁盘ELF不一致、异常RWX内存映射。
+- 无文件属性：全程零磁盘落盘，payload以shellcode形式驻留进程内存，基于文件IO与静态文件扫描的传统检测手段完全失效，须依赖内存取证与行为检测。
+
+【匹配依据】
+- 无文件攻击：文章核心问题即&#39;在不向磁盘写入任何文件的前提下将payload注入合法进程长期驻留&#39;，标题明示&#39;无文件进程注入&#39;。
+- 防御规避：3.1节系统阐述绕过TracerPid暴露、SIGSTOP挂起、EDR ptrace hook与audit监控的设计动机。
+- 主机威胁检测/恶意进程检测：标题明示&#39;内存取证检测&#39;，2.4节详述TracerPid字段监控与auditd日志检测特征，检测对象为被注入恶意代码的进程。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T22:16:09</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">如何在不向磁盘写入任何文件的前提下，将payload注入到一个已有的合法进程中长期驻留？
+这不是一个新问题。Windows平台上的进程注入技术（CreateRemoteThread、APC Injection、Process Hollowing）已经被研究得相当充分，MITRE ATT&amp;CK的T1055条目下列出了十余种子技术。但Linux侧的讨论往往停留在
+LD_PRELOAD
+这类启动时劫持手段，Linux内核通过
+ptrace
+系统调用和
+/proc
+伪文件系统暴露了极为强大的进程调试与内省能力。这两套机制本是调试器（GDB）和性能剖析工具（perf、strace）的基础设施，但同样构成了进程注入攻击的核心原语。
+一、Linux进程内存模型与动态链接机制
+1.1 ELF进程的虚拟地址空间布局
+理解进程注入的前提是搞清楚目标进程的内存长什么样。一个典型的x86_64 ELF进程启动后，内核会为其建立如下的虚拟地址空间布局（从高地址到低地址）：
+几个对注入操作至关重要的区域：
+.text段
+（r-x）：存放机器指令，只读可执行。注入shellcode不能直接写到这里，除非先通过
+mprotect
+修改权限。
+.got / .got.plt段
+（rw-）：全局偏移表，存放动态链接解析后的函数地址。GOT劫持的核心目标。
+[heap]
+：通过
+brk/sbrk
+扩展的堆区域，可读写但默认不可执行（NX bit）。
+mmap区域
+：动态库加载、匿名映射均落在此区域。通过远程
+mmap
+调用可以在此分配RWX内存。
+[vdso]
+：内核映射到用户空间的虚拟动态共享对象，提供快速系统调用入口。
+1.2 /proc伪文件系统：进程的透视镜
+Linux的
+/proc/[pid]/
+目录为每个进程暴露了大量运行时信息。对于进程注入，我们关注两个关键文件：
+/proc/[pid]/maps
+——以文本形式列出进程的所有虚拟内存映射区域，包括起止地址、权限标志（rwxp/rwxs）、偏移、设备号、inode以及映射来源（文件路径或标注如[heap]、[stack]）。这是我们定位GOT表、代码段基址的核心信息源。
+/proc/[pid]/mem
+——这个文件将进程的整个虚拟地址空间以线性文件的形式暴露出来。对它执行
+lseek
++
+read/write
+操作等价于直接读写目标进程的内存。内核对该文件的访问控制遵循以下规则：
+操作者必须与目标进程属于同一UID，或拥有
+CAP_SYS_PTRACE
+能力
+受YAMA LSM模块的
+ptrace_scope
+配置约束（稍后详述）
+从内核3.x起，对
+/proc/[pid]/mem
+的写操作不再要求先
+PTRACE_ATTACH
+——这一变化是第三章无ptrace注入方案的技术基础
+1.3 GOT/PLT延迟绑定：劫持的窗口
+动态链接的ELF二进制文件在调用共享库函数时，并不在编译期确定目标地址，而是通过PLT（Procedure Linkage Table）和GOT（Global Offset Table）的配合实现运行时解析。以调用
+puts()
+为例：
+关键点在于：GOT表项位于可写内存段。一旦我们能定位到某个函数（如
+puts
+、
+printf
+）在GOT中的表项地址，并将其覆写为我们控制的shellcode地址，那么目标进程下次调用该函数时就会跳转到我们的代码。这就是GOT劫持的核心原理。
+如果ELF二进制以Full RELRO（
+-Wl,-z,relro,-z,now
+）编译，GOT在程序启动时一次性解析完毕后会被标记为只读。此时GOT劫持需要额外的mprotect调用来解除写保护，或者转而劫持其他可写的函数指针（如
+.fini_array
+、atexit handler等）。
+二、基于ptrace的经典进程注入
+2.1 ptrace系统调用族
+ptrace(2)
+是Linux调试基础设施的核心。GDB、strace、ltrace等工具均构建在它之上。对于进程注入，我们需要用到以下操作：
+请求类型
+功能
+注入中的用途
+PTRACE_ATTACH
+附加到目标进程，发送SIGSTOP
+获取控制权
+PTRACE_PEEKTEXT
+读取目标进程一个word的内存
+备份原始指令
+PTRACE_POKETEXT
+写入目标进程一个word的内存
+注入shellcode
+PTRACE_GETREGS
+获取目标进程寄存器状态
+保存原始上下文
+PTRACE_SETREGS
+设置目标进程寄存器
+劫持RIP跳转到shellcode
+PTRACE_CONT
+恢复目标进程执行
+让注入代码运行
+PTRACE_DETACH
+断开附加关系
+清理痕迹
+ptrace注入的基本流程：attach目标进程 → 保存寄存器和指令 → 在RIP处写入shellcode → 修改RIP指向shellcode → 恢复执行 → shellcode运行完成后恢复原始状态 → detach。
+2.2 实验环境准备
+在开始实验之前，需要确认YAMA ptrace_scope的设置。Kali Linux默认值为0（允许同UID进程间的ptrace），如果遇到权限问题：
+cat /proc/sys/kernel/yama/ptrace_scope
+# 如果值不为0，临时修改：
+# echo 0 | sudo tee /proc/sys/kernel/yama/ptrace_scope
+2.3ptrace注入shellcode到目标进程
+编写注入器将一段打印消息的shellcode注入到正在运行的目标进程中
+2.3.1 目标程序 target.c
+一个简单的循环程序，每隔2秒打印一次消息。它将作为注入的目标：
+#include &lt;stdio.h&gt;
+#include &lt;unistd.h&gt;
+
+int main(void) {
+    int counter = 0;
+    printf(&#34;[target] PID = %d\n&#34;, getpid());
+    while (1) {
+        puts(&#34;[target] heartbeat&#34;);
+        printf(&#34;[target] count = %d\n&#34;, counter++);
+        fflush(stdout);
+        sleep(2);
+    }
+    return 0;
+}
+gcc -o target target.c -no-pie
+./target &amp;
+说明
+：使用
+-no-pie
+编译是为了让地址固定，降低实验复杂度。后续实验会处理PIE的情况。这里同时使用了
+puts()
+和
+printf()
+，确保GOT中包含这两个函数的表项，为后续实验做准备。
+2.3.2 注入器 injector.c
+这个注入器完成以下工作：附加到目标进程，在当前RIP位置注入一段x86_64 shellcode（通过
+write(1, msg, len)
+系统调用向stdout输出一条消息），执行后恢复原始指令和寄存器状态。
+#include &lt;stdio.h&gt;
+#include &lt;stdlib.h&gt;
+#include &lt;
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

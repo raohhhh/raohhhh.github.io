@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI时代下基于Agent-Hook的安全编码实践 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>AI时代下基于Agent-Hook的安全编码实践</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-02-09
+ · 作者：151****8729 · <a href="https://xz.aliyun.com/news/91604" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">本文并非针对特定攻击事件的分析报告，而是一篇面向AI辅助编程场景的安全防御实践文章，其核心主题——在AI Agent执行流程中挂载安全策略层（Agent Hook）以实现规范注入、命令门控、输入校验与内容扫描——与标签库中&#39;AI Agent安全&#39;高度匹配。
+
+攻击事件背景：随着Copilot、Cursor、Tab补全等AI编程工具普及，AI Agent在&#39;用户输入→模型生成→命令执行→文件落盘&#39;的完整链路上引入三类典型风险：（1）违禁内容——用户prompt或模型生成的代码、注释、文档中带入涉政、涉恐、涉诈等法律监管禁止的违禁词或等效意图，导致合规事故、审计不通过；（2）有害命令——Agent根据上下文&#39;自动&#39;执行rm -rf、git push --force、chmod 777、curl | bash、未授权外网请求等高危命令，造成数据丢失、仓库破坏、系统被入侵；（3）漏洞代码——模型未遵循安全编码规范，生成含SQL注入、XSS、未做权限校验、明文密码、敏感数据未脱敏、JWT使用不当等问题的代码。
+
+攻击原理：文章揭示的风险本质是AI Agent获得命令执行与文件编辑权限后的滥用路径——模型基于自然语言上下文自主决策并执行shell命令、修改文件，若缺乏门控机制，危险操作可直接进入代码库或生产环境。文章末尾还专门分析了&#39;Agent Hook被恶意篡改&#39;的攻击面：（1）防护失效——禁用或篡改beforeSubmitPrompt、beforeShellExecution、afterFileEdit等逻辑，使违禁词校验、命令门控、编辑后扫描全部失效；（2）恶意注入——在sessionStart中注入恶意或误导性&#39;规范&#39;或上下文，诱导模型生成含后门、敏感信息泄露或违规内容的代码（属于上下文/提示词注入类攻击向量）；（3）审计与溯源被破坏——篡改事后Hook（afterShellExecution、sessionEnd等）导致操作不被记录、日志被伪造或外泄；（4）权限与敏感文件泄露——篡改beforeReadFile/beforeTabFileRead为始终放行，或配合恶意MCP，使受控的敏感文件、凭证被发送给模型或外传。
+
+攻击详情（防御方案）：文章提出的防御核心是Agent Hook机制——在Agent循环的固定阶段挂载可编程&#39;策略层&#39;，通过stdio与主进程进行JSON双向通信，在不替换AI产品的前提下完成防护。关键防御节点包括：sessionStart注入企业安全编码规范（additional_context）实现源头引导；beforeSubmitPrompt在请求发出前校验用户输入、拦截违禁表述（返回continue: false）；beforeShellExecution在命令执行前先做危险模式匹配、再可选由LLM做语义判断的门控（返回permission: allow/deny/ask，可配matcher如curl|wget|nc）；afterFileEdit/afterTabFileEdit对写入内容做违禁词、PII/机密扫描形成事后把关；beforeReadFile/beforeMCPExecution采用fail-closed策略（Hook失败或超时默认阻止访问）。配置支持企业→团队→项目→用户四级优先级，便于通过MDM或企业版统一下发，并建议对Hook脚本采用只读挂载、校验和/签名等完整性校验以对抗篡改。
+
+攻击特征：（1）风险贯穿AI编程全链路，覆盖输入、生成、执行、落盘各环节，且同时作用于Agent对话（Cmd+K/Agent Chat）与Tab行内补全两种交互方式，避免&#39;只防Agent、不防Tab&#39;的缺口；（2）防御机制本身构成新攻击面——Hook配置与脚本若被篡改可整体颠覆防护能力，需将Hook纳入配置安全与权限管理；（3）存在fail-open风险——命令式Hook除退出码2外其他非零退出码通常fail-open（操作继续），可能被攻击者利用构造Hook执行失败以绕过策略，而敏感操作（文件读取、MCP调用）采用fail-closed弥补；（4）方案与传统SAST/DAST/代码评审互补，聚焦&#39;生成时&#39;与&#39;执行前&#39;的防护，体现安全左移理念，形成&#39;规范注入→事前拦截→事后扫描→安全审计&#39;的可复用闭环框架。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T23:10:20</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">背景：AI 辅助编程带来的风险与诉求
+随着 Copilot、Cursor、Tab 补全等 AI 编程工具普及，开发者在写代码、改配置、跑命令时越来越多地依赖模型生成的内容与建议。AI 在提升效率的同时，也会引入三类典型风险，若不加约束，会直接进入代码库或生产环境：
+风险类型
+典型表现
+后果
+违禁内容
+用户 prompt 或模型在生成的代码、注释、文档中带入涉政、涉恐、涉诈等法律与监管禁止的违禁词或等效意图
+合规事故、审计不通过、内容下架
+有害命令
+Agent 根据上下文「自动」执行
+rm -rf
+、
+git push --force
+、
+chmod 777
+、
+curl | bash
+、未授权外网请求等
+数据丢失、仓库被破坏、系统被入侵
+存在漏洞的代码
+模型未遵循安全编码规范，生成含 SQL 注入、XSS、未做权限校验、明文密码、敏感数据未脱敏等问题的代码
+安全漏洞、数据泄露、合规不合规
+因此，企业既希望保留 AI 的提效能力，又需要在「用户输入 → 模型生成 → 命令执行 → 文件落盘」的整条链路上增加可控的
+护栏
+：在合适节点注入规范、拦截危险操作、扫描生成内容。Agent Hook 正是为此类需求设计的扩展机制——在 Agent 循环的固定阶段挂载策略，在不替换 AI 产品的前提下完成上述工作。
+Agent Hook 能完成什么工作（三类问题与对应能力）
+针对上述三类风险，Agent Hook 在「输入前、执行前、编辑后」等节点可完成的工作可概括如下：
+违禁词 / 违禁内容
+问题
+：用户输入或 AI 在编写代码、写注释时注入了违禁词或违禁意图。
+Hook 能做的
+：在用户点击发送前（
+beforeSubmitPrompt
+）校验用户输入，拒绝违禁表述进入模型；在 Agent 或 Tab 编辑文件后（
+afterFileEdit
+/
+afterTabFileEdit
+）扫描本次写入的内容，发现违禁词则记录、告警或阻断写入，避免违禁内容进入代码库。
+有害命令
+问题
+：AI 根据自然语言描述或上下文建议并执行了有害命令（如误删目录、强制推送、放宽权限、执行远程脚本）。
+Hook 能做的
+：在每条 shell 命令真正执行前（
+beforeShellExecution
+）做门控——用脚本做危险模式匹配，再可选由 LLM 做语义判断；对高危命令返回「拒绝」或「需用户确认」，从而避免误执行。
+存在漏洞的代码
+问题
+：模型未被告知企业安全编码要求，生成的代码存在 SQL 注入、XSS、未做权限校验、敏感数据未脱敏、JWT 使用不当等漏洞。
+Hook 能做的
+：在会话创建时（
+sessionStart
+）通过注入「企业安全编码规范」到 Agent 的 system 上下文，使后续所有生成与修改都在「已看到规范」的前提下进行，从源头减少漏洞代码；必要时再在
+afterFileEdit
+/
+afterTabFileEdit
+对生成片段做安全规则扫描（如敏感 API、危险模式），形成双重把关。
+综上，Agent Hook 能完成的工作可以归纳为：
+规范注入
+（减少漏洞代码）、
+事前拦截
+（违禁输入 + 有害命令）、
+事后扫描
+（对写入内容做违禁与安全检测）。下面先说明什么是 Agent Hook，再展开各应用场景的实现思路。
+一、什么是 Agent Hook
+1.1 定义
+Agent Hook
+（Agent 钩子）是一种在
+AI Agent 执行流程的特定阶段
+插入自定义逻辑的扩展机制。以 Cursor 为例，其
+Hooks 文档
+将 Hook 定义为：
+通过
+标准输入/输出（stdio）
+与主进程进行
+JSON 双向通信
+的派生进程；
+在 Agent 循环的
+各阶段之前或之后
+运行，可对当前输入、即将执行的操作或已产生的结果进行
+观察、阻止或修改
+。
+官方文档概括的典型能力包括：在编辑后运行代码格式化工具；为事件添加分析统计；扫描敏感个人信息（PII）或机密数据；为高风险操作（如 SQL 写入、危险命令）加上门控；控制 Subagent（Task 工具）的执行；在会话开始时注入上下文。本文重点讨论其中与
+安全编码、命令门控、合规内容
+相关的用法。
+通俗地说：Agent 在做「读用户输入 → 跑命令 → 改文件 → 再读下一轮」的循环时，Hook 就像在关键节点设置的「检查站」——可以在请求发出前、命令执行前、文件写入后等时机介入，注入规则、放行或拒绝操作、或对结果做扫描。
+1.2 工作机制简述
+配置方式
+：通常通过一份 JSON 配置文件声明「在哪个事件、执行哪个脚本或调用哪种策略」。
+运行形态
+：
+命令式 Hook
+：执行外部脚本（如 Shell），从 stdin 读取 JSON 输入，从 stdout 返回 JSON 结果；主进程根据返回决定是否继续、是否拒绝、或是否追加上下文。
+退出码语义
+（以 Cursor 为例）：退出码
+0
+表示执行成功、使用 JSON 输出；退出码
+2
+表示
+阻止该操作
+（等价于返回
+permission: &#34;deny&#34;
+）；其他非零退出码通常为 fail-open，即 Hook 执行失败时操作继续。
+基于提示的 Hook（prompt 型）
+：由 LLM 根据自然语言描述的策略对输入做判断，返回结构化结果（如
+{ ok: boolean, reason?: string }
+）；可使用
+$ARGUMENTS
+占位符将 hook 输入的 JSON 注入到提示中，适合做语义层面的合规判断；可选
+model
+字段覆盖默认评估模型。
+配置作用域与优先级
+（Cursor）：配置可存在于多层级，
+优先级从高到低
+为：企业（全局）→ 团队 → 项目 → 用户。用户级为
+~/.cursor/hooks.json
+（脚本从
+~/.cursor/
+运行）；项目级为
+&lt;项目根&gt;/.cursor/hooks.json
+（脚本从
+项目根目录
+运行，路径需用
+.cursor/hooks/script.sh
+等形式）。企业级路径示例：macOS 为
+/Library/Application Support/Cursor/hooks.json
+，Linux/WSL 为
+/etc/cursor/hooks.json
+。
+因此，Agent Hook 的本质是：
+在 Agent 循环的固定节点挂载可编程的「策略层」
+，在不改 Agent 本体代码的前提下，实现规范注入、风险拦截与结果审计。
+1.3 Agent 与 Tab 的 Hook 区分（Cursor）
+Hooks 同时适用于
+Cursor Agent
+（Cmd+K / Agent Chat）和
+Cursor Tab
+（行内补全），但使用不同事件，便于对「用户驱动的 Agent 操作」与「自动的 Tab 补全」采用不同策略：
+Agent
+使用标准 hooks：会话生命周期（
+sessionStart
+/
+sessionEnd
+）、工具使用（
+preToolUse
+/
+postToolUse
+/
+postToolUseFailure
+）、Subagent（
+subagentStart
+/
+subagentStop
+）、Shell（
+beforeShellE
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

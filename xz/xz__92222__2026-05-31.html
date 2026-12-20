@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>银狐系木马多版本迭代演进剖析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>银狐系木马多版本迭代演进剖析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-05-31
+ · 作者：筱一 · <a href="https://xz.aliyun.com/news/92222" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、无文件攻击、LotL攻击、防御规避、恶意进程检测、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">- 攻击事件背景
+银狐系木马是长期活跃于国内的知名黑产木马家族，以Winos RAT为核心载荷。本次捕获的样本xe7l4bt.exe在持久化维度高度异常，内置9种持久化机制并配套3种内存木马加载方式，呈现与以往不同的偏暴力型冗余设计风格。作者进一步通过外联IP（101.251.179.106）进行关联扩线回溯，梳理出该系列样本自2025年11月以来的多轮迭代演进脉络，完整呈现恶意样本的武器进化过程。
+
+- 时间线
+· 2025-11-26：早期Winos木马生成，配置信息以明文字符串直接暴露于EXE文件中
+· 2025-11-28/30：wfad8d7.exe（MD5: 32776d36...）与tvvdu49.exe（MD5: e44056aa...）曝光，均为EXE格式Winos木马，外联101.251.179.106:1105
+· 2026-05-09：v65luw64.exe（MD5: bcf47aed...）曝光，引入持久化下载器架构，从http://101.251.179.106:2368/server1.bin下载二阶段载荷
+· 2026-05-18：vistrf.exe（MD5: 23c1e1b1...）曝光，为被Xjxe.exe病毒感染的捆绑样本，同时加载与xe7l4bt.exe完全相同的核心代码
+· 2026-05-21：xe7l4bt.exe（MD5: 64b330d0...）曝光，为当前最新成熟版本，集成九重持久化与多级注入手法，二阶段载荷转存至腾讯云COS
+· 2026-05-31：文章发布
+
+- 攻击原理
+样本采用两阶段加载架构：
+第一阶段加载器（xe7l4bt.exe，56320字节）：
+1. 调用解密函数解密硬编码加密数据，还原注册表路径、互斥体名称、外联地址等敏感字符串（对抗静态分析）；
+2. 创建互斥对象Global\{E7A8C9B2-1F3D-4A5B-8C6D-9E0F1A2B3C4D}确保单实例运行；
+3. 实施9种持久化机制，覆盖用户级与系统级权限；
+4. 通过InternetOpenA/InternetOpenUrlA/InternetReadFile从腾讯云COS地址外联下载第二阶段载荷a.bin（UserAgent伪装为Mozilla/5.0）；
+5. 通过3种内存加载方式执行载荷。
+第二阶段载荷（a.bin，3867字节）：银狐系Winos木马shellcode，含codemark标识与内置配置，回连C&amp;C 101.251.179.106:7779/7778/80。
+
+- 攻击详情
+【九重持久化机制】
+1. HKCU Run注册表：创建WindowsUpdateHelper自启动项；
+2. 启动目录：创建WindowsUpdate.lnk快捷方式；
+3. onlogon计划任务：schtasks静默创建MicrosoftEdgeUpdateTaskMachineUA任务（延迟0002:00触发）；
+4. WMI事件订阅：通过wmic创建__EventFilter（监视explorer.exe进程创建）+ CommandLineEventConsumer + __FilterToConsumerBinding三件套；
+5. HKCU RunOnce注册表：创建WindowsHealthCheck项（重启触发一次后自动删除）；
+6. COM组件劫持：注册自身为CLSID {DDC05A5A-351A-4E06-8EAF-54EC1A5DCE41}的InprocServer32进程内服务器；
+7. HKLM Run注册表：写入系统级自启动项WindowsSecurityCenter（需管理员权限，对所有用户生效）；
+8. SYSTEM权限计划任务：schtasks /sc onstart /ru SYSTEM创建WindowsSystemHealth（权限更高、触发更早，无用户登录也执行）；
+9. Winlogon Userinit劫持：将Userinit键值修改为userinit.exe,&lt;木马路径&gt;，以逗号追加方式保留原始userinit避免系统登录异常。
+【三种内存木马加载方式】
+1. 进程注入svchost.exe：CreateToolhelp32Snapshot+Process32FirstW/NextW遍历进程匹配目标，WriteProcessMemory+CreateRemoteThread写入载荷并创建远程线程执行；
+2. 备选进程注入：注入失败后依次尝试explorer.exe、notepad.exe、winlogon.exe；
+3. 异常劫持执行：AddVectoredExceptionHandler注册高优先级VEH处理器，主动触发内存访问异常，在异常处理函数中完成第二阶段载荷的解密与加载执行。
+
+- 攻击特征
+· 持久化冗余设计：9种机制覆盖注册表（Run/RunOnce/COM/Winlogon）、启动目录、计划任务（用户级/SYSTEM级）、WMI事件订阅等多维度，即使部分机制被清除仍可存活；
+· 大量伪装微软系统组件名称：WindowsUpdateHelper、WindowsUpdate.lnk、MicrosoftEdgeUpdateTaskMachineUA、WindowsUpdateFilter/Consumer、WindowsHealthCheck、WindowsSecurityCenter、WindowsSystemHealth等；
+· LotL技术滥用：滥用schtasks、wmic、cmd等系统原生工具实施持久化，规避传统基于文件的检测；
+· 内存化执行：二阶段载荷全程内存加载（进程注入+VEH异常劫持），具备无文件攻击特征，落地痕迹少；
+· 基础设施特征：C&amp;C使用国内IP 101.251.179.106（归属厦门快快网络科技有限公司，云服务商），载荷托管于腾讯云COS（xincq-1253104881.cos.ap-guangzhou.myqcloud.com）；
+· 迭代演进特征：从明文配置EXE直投 → 引入持久化下载器中间版本 → 九重持久化+多级注入成熟版本，武器化程度持续升级；
+· 反检测手段：硬编码数据加密、互斥体单实例控制、多级注入容错备份、UserAgent伪装。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T21:32:55</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">概述
+近日，笔者捕获到一枚银狐系木马。通过分析，笔者发现此样本在持久化维度上高度异常，共内置了
+9 种持久化机制
+，并配套了 3 种内存木马加载方式，设计上呈现出与以往不同的偏暴力型功能风格。
+基于此，笔者还觉得比较有意思，故将其与大家分享。
+除了对样本的功能分析外，笔者还尝试结合关联扩线，对此样本的外联IP进行回溯扩线，定位了此IP自 2025 年 11 月以来的活动轨迹，梳理出此系列样本在该基础设施上的多轮样本迭代：从早期直接暴露配置的 EXE 格式 Winos 木马，到引入持久化下载器的中间版本，再到当前集成九重持久化与多级注入手法的成熟版本，完整呈现了恶意样本的武器进化脉络。
+xe7l4bt.exe
+文件名称：xe7l4bt.exe
+文件大小：56320 字节
+MD5     ：64B330D04303B80B5519B518103798A0
+SHA1    ：2B8239E4AF4F54AAAB0EDFF6E7710A04AD23C0F7
+CRC32   ：B760A0B6
+解密函数
+通过分析，发现此样本运行后，将调用解密函数对硬编码的加密数据进行解密，还原出注册表路径、互斥体名称、外联地址等敏感字符串。
+相关代码截图如下：
+持久化--HKCU Run注册表
+通过分析，发现此样本运行后，将调用RegOpenKeyExA、RegSetValueExA函数在&#34;HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run&#34;注册表中创建“WindowsUpdateHelper”注册表项，以通过注册表实现持久化。
+相关代码截图如下：
+持久化--&#34;启动&#34;目录
+通过分析，发现此样本运行后，将在系统&#34;启动&#34;目录中创建名为
+WindowsUpdate.lnk
+的快捷方式，用以通过“启动”目录实现持久化。
+相关代码截图如下：
+持久化--onlogon计划任务
+通过分析，发现此样本运行后，将静默执行
+schtasks /create /f /tn \&#34;MicrosoftEdgeUpdateTaskMachineUA\&#34; /tr \&#34;%s\&#34; /sc onlogon /delay 0002:00
+命令，创建名为
+MicrosoftEdgeUpdateTaskMachineUA
+的计划任务。
+相关截图如下：
+持久化--WMI服务
+通过分析，发现此样本运行后，将静默执行
+cmd /c \&#34;wmic /namespace:\&#34;\\\\root\\\\subscription\&#34; PATH __EventFilter CREATE Name=\&#34;WindowsUpdateFilter\&#34;, EventNameSpace=\&#34;root\\\\cimv2\&#34;, QueryLanguage=\&#34;WQL\&#34;, Query=\&#34;SELECT * FROM __InstanceCreationEvent WITHIN 300 WHERE TargetInstance ISA &#39;Win32_Process&#39; AND TargetInstance.Name=&#39;explorer.exe&#39;\&#34; &gt;nul 2&gt;&amp;1 &amp;&amp; wmic /namespace:\&#34;\\\\root\\\\subscription\&#34; PATH CommandLineEventConsumer CREATE Name=\&#34;WindowsUpdateConsumer\&#34;, ExecutablePath=\&#34;%s\&#34;, CommandLineTemplate=\&#34;%s\&#34; &gt;nul 2&gt;&amp;1 &amp;&amp; wmic /namespace:\&#34;\\\\root\\\\subscription\&#34; PATH __FilterToConsumerBinding CREATE Filter=\&#34;__EventFilter.Name=&#39;WindowsUpdateFilter&#39;\&#34;, Consumer=\&#34;CommandLineEventConsumer.Name=&#39;WindowsUpdateConsumer&#39;\&#34; &gt;nul 2&gt;&amp;1\&#34;
+命令，创建名为WindowsUpdateConsumer的WMI服务。
+相关截图如下：
+持久化--HKCU RunOnce注册表
+通过分析，发现此样本运行后，将调用RegOpenKeyExA、RegSetValueExA函数在&#34;HKEY_CURRENT_USER\Software
+\
+Microsoft
+\
+Windows
+\
+CurrentVersion
+\
+RunOnce&#34;注册表中创建“WindowsHealthCheck”注册表项。
+备注：与Run键不同，RunOnce键在每次系统重启后触发一次后会自动删除。
+相关代码截图如下：
+持久化--COM组件
+通过分析，发现此样本运行后，将通过 COM 组件劫持实现用户级持久化。
+样本将调用RegCreateKeyExA、RegSetValueExA函数在
+HKEY_CURRENT_USER\Software\Classes\CLSID\{DDC05A5A-351A-4E06-8EAF-54EC1A5DCE41}\InprocServer32
+注册表中，注册木马自身为 COM 组件的进程内服务器。
+相关代码截图如下：
+持久化--HKLM Run注册表
+通过分析，发现此样本运行后，将调用RegOpenKeyExA、RegSetValueExA函数向&#34;HKEY_LOCAL_MACHINE\Software
+\
+Microsoft
+\
+Windows
+\
+CurrentVersion
+\
+Run&#34;注册表写入系统级自启动条目（对所有用户生效，但写入时需要管理员权限），注册表名伪装为“WindowsSecurityCenter”，注册表值为木马自身路径。
+相关代码截图如下：
+持久化--SYSTEM计划任务
+通过分析，发现此样本运行后，将静默执行schtasks /create /f /sc onstart /ru SYSTEM /tn
+&amp;quot;
+WindowsSystemHealth
+&amp;quot;
+/tr
+&amp;quot;
+%s
+&amp;quot;
+命令，创建以 SYSTEM 权限在系统启动时运行的
+WindowsSystemHealth
+计划任务。
+备注：此计划任务比MicrosoftEdgeUpdateTaskMachineUA任务权限更高、触发更早，即使无用户登录也会执行。
+相关代码截图如下：
+持久化--Winlogon启动项劫持
+通过分析，发现此样本运行后，将调用RegOpenKeyExA、RegSetValueExA函数篡改
+HKEY_LOCAL_MACHINE\Software\Microsoft\Windows NT\CurrentVersion\Winlogon
+下的
+Userinit
+键值，实现 Winlogon 启动项劫持。
+样本将
+Userinit
+键值从默认的
+C:\Windows\System32\userinit.exe
+修改为
+C:\Windows\System32\userinit.exe,&lt;木马路径&gt;
+，以逗号追加
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

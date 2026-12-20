@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>记一次结合AI实现银狐病毒应急响应的全部过程 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>记一次结合AI实现银狐病毒应急响应的全部过程</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-11-27
+ · 作者：云逸 · <a href="https://xz.aliyun.com/news/93491" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">企业安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、无文件攻击、LotL攻击、防御规避、恶意进程检测、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+银狐病毒是国内活跃的远控木马家族，通常通过钓鱼渠道（伪装成正常软件的MSI安装包）投递，主要针对企业用户实施诈骗与信息窃取。本文作者以应急响应新手视角，在靶机环境中完整记录了从证据固定、病毒定位、溯源分析到清除维持项的全过程，并借助AI辅助分析，是一篇典型的主机侧威胁检测与应急响应实战案例。
+
+二、时间线
+1. 2025年8月11日 23:29:58：恶意文件落地/修改时间（感染时间点）；
+2. 感染前8秒：UserAssist记录显示msiexec.exe被Explorer拉起（用户双击MSI母体安装包）；
+3. 母体释放银狐载荷至 C:\ProgramData\CrispLagoon.7z\CrispLagoon\FrostyHill.dll，并设置隐藏+系统属性；
+4. 攻击者创建名为qIwbzD的Windows服务（AUTO_START）实现持久化；
+5. 主机重启后服务自动拉起regsvr32.exe静默加载恶意DLL，恶意代码注入sihost.exe进程内存，注入完成后母体进程自行退出/删除；
+6. 被注入的sihost.exe（PID 5696）持续向C2地址38.181.2.70:46发起外联（SYN_SENT）；
+7. 2026年11月26-27日：应急响应人员上机排查、定位、溯源并完成清除，重启后确认外联消失。
+
+三、攻击原理
+1. LotL（Living-off-the-Land）白加黑手法：攻击者滥用系统自带且数字签名有效的regsvr32.exe，通过/S参数静默加载位于ProgramData目录下无签名的恶意DLL（FrostyHill.dll），利用DllRegisterServer导出函数执行恶意代码，ImagePath指向合法系统程序从而绕过基于签名/路径的信任检测；
+2. 无文件内存注入：恶意代码通过反射加载或shellcode线程注入进入sihost.exe进程内存，不落磁盘、不进模块表，导致SystemInformer等工具无法发现异常模块，注入完成后母体自删除以消除痕迹；
+3. 服务持久化：创建随机命名的Windows服务qIwbzD，启动类型为AUTO_START，保证主机重启后恶意代码自动重新注入并恢复C2外联；
+4. 防御规避：服务Description字段伪造为&#34;qIwbzD: Microsoft(C) 注册服务器&#34;冒充微软组件规避人工检查，成功绕过Autoruns检测（显示&#34;很正规&#34;）；恶意DLL被微步云查杀绕过；载荷目录设置隐藏与系统属性。
+
+四、攻击详情
+- C2外联：38.181.2.70:46，由C:\Windows\system32\sihost.exe（PID 5696）发起，父进程为svchost.exe（PID 2364，经进程追踪确认由服务启动）；
+- 恶意服务：qIwbzD，AUTO_START，ImagePath指向regsvr32.exe /S加载恶意DLL；
+- 恶意载荷：C:\ProgramData\CrispLagoon.7z\CrispLagoon\FrostyHill.dll（Status=NotSigned，隐藏属性）；
+- 母体溯源：UserAssist记录落地前8秒msiexec.exe被执行，指向MSI母体，通过注册表Uninstall项（GUID {F62B746F-971D-44C9-AE79-6292A2E928B6}）与C:\Windows\Installer目录追查安装包，疑似已被清理或靶场镜像未保留；
+- 排查工具链：netstat -anob（外联与PID快照）、wmic process（父子进程快照）、SystemInformer（注入源分析）、Everything（文件排查）、Autoruns（维持项检测）、UserAssistView（执行痕迹溯源）、Get-CimInstance（非Windows路径服务/驱动枚举）、Get-AuthenticodeSignature（签名验证）、attrib（隐藏属性解除）。
+
+五、攻击特征
+1. 白加黑：合法签名exe（regsvr32.exe）加载无签名恶意DLL，属于典型LotL滥用；
+2. 无文件驻留：反射加载/shellcode注入sihost.exe内存，不落盘、不进模块表，母体注入后自退出/自删除；
+3. 伪装欺骗：服务描述冒充微软官方组件，绕过Autoruns自动检测与微步云沙箱查杀；
+4. 随机化命名：服务名qIwbzD、目录CrispLagoon.7z、DLL名FrostyHill.dll均为随机字符串，增加识别难度；
+5. 隐蔽持久化：AUTO_START服务+隐藏系统属性文件目录，重启后自动复活；
+6. MSI母体投递：通过双击MSI安装包触发msiexec释放病毒，UserAssist时间差（8秒）成为溯源关键线索；
+7. 应急响应方法论价值：文章展示了&#34;外联→进程→文件→维持项→母体&#34;的完整排查链条，强调第一时间固定易失证据（网络连接、进程父子关系）的重要性，以及不能过度依赖单一自动化工具（Autoruns被绕过的教训）。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T18:36:24</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">笔者为应急响应新手小白，以下操作皆属于靶机环境，旨在分享关于自己对银狐病毒应急响应的排查过程，有不足之处请多多指教
+证据固定
+1、上机后第一时间先将网络外联状态保存
+netstat -anob &gt; &#34;%USERPROFILE%\Desktop\net_log_11.26.txt&#34;
+//目的：网络连接是整个排查过程中最容易丢失的证据，清理后就会消失。先保留连接与 PID 的对应快照，后面才有依据顺着 PID 找到进程、文件、维持项，才能完成“外联→进程→文件”的链条。
+2、记录进程与父子关系快照
+wmic process get name,executablepath,processid,parentprocessid /format:csv &gt; &#34;%USERPROFILE%\Desktop\proc_1030.csv&#34;
+//目的：银狐常采用白加黑方式：正常签名的 exe 加载恶意 dll。关键是要看父进程由谁拉起。父子链一旦结束进程就会消失，所以要提前保存快照，才能判断“是计划任务拉起”还是“用户双击”。
+3、记录主机基线
+systeminfo &gt; &#34;%USERPROFILE%\Desktop\sysinfo.txt&#34;
+tasklist /svc &gt; &#34;%USERPROFILE%\Desktop\svc_1030.txt&#34;
+目的：systeminfo 里的系统安装时间和开机时间，是判断是否存在长期驻留维持项的基准；如果病毒文件创建时间早于系统安装时间，说明文件时间已被篡改，不可信。服务列表用来对照后面 Autoruns 发现的 cmd 开头异常服务和驱动服务。
+病毒定位
+通过网络外联分析发现一个可疑外联
+判断依据
+把IP丢到微步排查，确定为银狐病毒拉起的外联IP
+根据PID找到发起改外联的进程
+找注入源——使用工具 SystemInformer（管理员运行）
+按照描述排序找到了几个空白描述的文件
+everything排查文件结果
+现在证据梳理：
+所以：恶意代码是通过反射加载或 shellcode 线程注入进 sihost.exe 内存的，不落磁盘、不进模块表
+找到pid为2364的父进程，看是不是被异常程序拉起的
+但是未发现恶意的dll文件
+梳理目前思路：
+[svchost.exe]
+  TCP    192.168.2.78:64404     38.181.2.70:46         SYN_SENT        5696
+现在是知道了是5696这条进程C:\Windows\system32\sihost.exe发起的恶意外联，它的父进程为2364 [svchost.exe].现在就是卡在这里，不能顺着这条线索找到病毒？
+也就是说病毒在注入进程后就自行退出/删除了，所以我用工具 SystemInformer才看不到异常模块
+切换思路，看看是不是存在恶意服务拉起了进程：
+通过进程追踪，发现是由服务启动的进程，那么接下来的排查思路就转向查看是否存在恶意服务
+列出所有非 Windows 路径的服务和驱动
+Get-CimInstance Win32_Service | Where-Object { $_.PathName -and $_.PathName -notmatch &#39;C:\\Windows\\&#39; } |Select-Object Name,State,StartMode,PathName | Format-Table -AutoSize -Wrap
+Get-CimInstance Win32_SystemDriver | Where-Object { $_.PathName -and $_.PathName -notmatch &#39;C:\\Windows\\&#39; } |Select-Object Name,State,StartMode,PathName | Format-Table -AutoSize -Wrap
+发现恶意服务
+坑点：伪造绕过了Autoruns的检测，这里使用Autoruns 会“看着很正规”
+这也是我们之前用这个工具看的时候看到没有标记就忽略了
+整体过程为：
+攻击者滥用合法签名的 regsvr32.exe 去加载自己的恶意 DLL，并把服务描述写成微软的样子来伪装。
+「攻击者创建名为 qIwbzD 的 Windows 服务实现持久化，ImagePath 指向系统自带 regsvr32.exe（该文件签名有效、未被篡改），通过 /S 参数静默加载位于 C:\ProgramData\CrispLagoon.7z\CrispLagoon\FrostyHill.dll 的无签名恶意 DLL（Status = NotSigned），利用 DllRegisterServer 执行恶意代码。服务 Description 字段被伪造成 “qIwbzD: Microsoft(C) 注册服务器”，冒充微软组件以规避人工检查；服务启动类型为 AUTO_START，导致主机重启后恶意代码自动重新注入 sihost.exe 并发起 38.181.2.70:46 的 C2 外联。」
+Get-AuthenticodeSignature &#34;C:\ProgramData\CrispLagoon.7z\CrispLagoon\FrostyHill.dll&#34; | Format-List Status
+定位到目标文件，打包发给微步分析（检测不出来，被绕过了）：
+文件还做了隐藏（此地无银三百两），种种迹象表明了这就是导致外联的银狐病毒
+解除隐藏属性
+attrib -h -s &#34;C:\ProgramData\CrispLagoon.7z\CrispLagoon&#34;
+attrib -h -s &#34;C:\ProgramData\CrispLagoon.7z\CrispLagoon\*.*&#34;
+溯源分析
+确定文件修改的时间
+‎2025‎年‎8‎月‎11‎日，‏‎23:29:58
+使用everything发现有很多相关的文件
+猜测这些就是母体文件，但是解压需要密码
+母体思路2，这也是我一开始排查怀疑的方向：
+使用userassistview工具发现与文件落地时间相差8秒的时候，有msiexec.exe被执行了一次，有人运行了一个程序（msi），紧接着就释放了病毒，所以怀疑为该程序（msi）为银狐病毒的母体，运行该程序后释放了银狐病毒
+但是UserAssist 只记录了“msiexec 被 Explorer 启动过”（双击 .msi 就是这个效果），但它不记录参数，所以不知道装的是哪个包
+所以现在要找到这个msi程序
+C:\Windows\Installer
+思考：为什么找这个msi程序要看C:\Windows\Installer
+因为 UserAssist 只告诉了我们&#34;msiexec.exe 被启动过&#34;，但没告诉我们参数。要回答&#34;装的是哪个包&#34;，只能去系统自己留下的安装痕迹里找——而 C:\Windows\Installer 是 Windows 安装器唯一会自动长期保留安装包和安装时刻的地方。
+$g = &#39;{F62B746F-971D-44C9-AE79-6292A2E928B6}&#39;
+&#34;===== Uninstal
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

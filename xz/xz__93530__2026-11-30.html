@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kerberos 拆解 之 AD 认证协议的机制、流量、利用、防御 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>Kerberos 拆解 之 AD 认证协议的机制、流量、利用、防御</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-11-30
+ · 作者：wsece · <a href="https://xz.aliyun.com/news/93530" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">渗透测试</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：横向移动、权限提升、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+本文是一篇系统性的 Active Directory 域内攻击技术分析文章，围绕 Kerberos 认证协议展开。文章从红队视角出发，明确指出攻击者在获得域内初始立足点后的两条核心路径：换取更大权限或建立持久化。文章将协议流程、流量抓包分析与具体攻击手法串联成完整攻击链，属于典型的域内横向移动、权限提升与持久化技术深度剖析。
+
+攻击原理：
+Kerberos 认证分三个阶段：AS 交换（AS-REQ/AS-REP，客户端用密码派生密钥加密时间戳向 KDC 申请 TGT）、TGS 交换（TGS-REQ/TGS-REP，出示 TGT 换取用服务账户密钥加密的服务票据 ST）、AP 交换（AP-REQ/AP-REP，向应用服务器出示 ST 完成认证）。攻击利用的核心设计缺陷包括：
+1. 票据加密部分基于用户密码派生密钥，可离线爆破还原明文密码；
+2. KDC 错误码差异可枚举用户账户存在性；
+3. 任何域用户可申请任意服务票据而无需实际访问权限；
+4. PKINIT 预认证场景下 TGT 的 PAC 中嵌入 NT/LM 哈希（PAC_CREDENTIAL_INFO 结构）；
+5. 票据可续期、可重复使用，天然适合持久化。
+
+攻击详情：
+1. 用户枚举：发送 AS-REQ 分析 KDC 错误码（KRB5KDC_ERR_C_PRINCIPAL_UNKNOWN 表示用户不存在，KRB5KDC_ERR_PREAUTH_REQUIRED 表示用户存在），工具 Kerbrute；
+2. 密码猜测/喷洒：利用 KDC_ERR_PREAUTH_FAILED 校验凭据，不触发 4625 事件，隐蔽性较强；
+3. AS-REQ Roasting：中间人截获加密时间戳离线爆破（hashcat 模式 19900/19800/7500）；
+4. AS-REP Roasting：针对开启「不要求预认证」选项的账户提取会话密钥哈希离线爆破（hashcat 模式 18200），工具 GetNPUsers/Rubeus；
+5. Kerberoasting：申请带 SPN 的服务账户票据并离线爆破（hashcat 模式 13100），服务账户人工设置密码更易破解；
+6. UnPAC the hash：通过 PKINIT 获取含 NT/LM 哈希的 TGT，利用 U2U 扩展（ENC-TKT-IN-SKEY 选项）使 PAC 改用 TGT 会话密钥加密从而提取哈希，工具 gettgtpkinit.py/getnthash.py/Rubeus；
+7. Pass the Key / Overpass the Hash：使用窃取的明文密码、哈希、Kerberos 密钥或证书冒充用户身份访问域内新资源，为横向移动与权限提升铺路。
+
+攻击特征（检测要点）：
+- Windows 事件 ID：4768（TGT 请求，识别单一源对大量不存在用户的异常请求）、4771（Kerberos 预认证失败，默认关闭需手动启用）、4769（TGS 请求，Kerberoasting 会产生多条）、4738（用户账户属性变更，识别关闭预认证的修改）、4776（凭据验证）；
+- 流量特征：带 servicePrincipalName=* 通配符的 LDAP 查询、加密类型降级（AES 降级到 RC4）的 TGS 请求、带 Forwardable/Renewable/Renewable_ok/Enc_tkt_in_skey 选项组合的 TGS 请求；
+- MITRE ATT&amp;CK 映射：T1110.003（密码喷洒）、T1558.004（AS-REP Roasting）、T1558.003（Kerberoasting）；
+- 防御建议：强制强密码策略、给服务账户设置强密码、监控 PKINIT 认证、启用 PAC 校验注册表项 ValidateKdcPacSignature。
+
+时间线：
+本文为技术分析类文章而非具体攻击事件报告，无真实事件时间线，但描述了完整攻击链路：初始立足点 → 凭据窃取（各类 Roasting 攻击/UnPAC the hash）→ 用户仿冒与横向移动→ 权限提升 → 持久化。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T18:30:21</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">前言
+Kerberos 是 Active Directory 的认证基础。讲 Kerberos 攻击的文章很多，但大多聚焦单个技术点，很少把协议本身的流程和具体手法放在同一条线上讲，我们想补的就是这个缺口，先阐述协议怎么运行，而后分析每一类攻击是在哪个环节起步。实战中，红队拿到域内的立足点之后要么拿它换更大的权限要么拿它做持久化操作，这篇文章就是我们围绕这件事做的一次完整梳理。
+文中把每个场景都拆流量抓包分析 AS-REQ/AS-REP、TGS-REQ/TGS-REP、AP-REQ/AP-REP 等信息，这也是我觉得最有价值的部分，看了流量你才知道它为什么成功。
+01 Kerberos 基础
+Kerberos 认证协议规定了客户端（principal）如何与网络认证服务交互，并提供了一套机制，让各实体在建立安全网络连接之前完成双向认证。
+安全主体（security principal）
+从
+Kerberos 密钥分发中心（KDC）
+获取票据（ticket），随后在建立连接时把这些票据连同 authenticator 一起出示。Kerberos 票据就是客户端网络凭据的载体。
+Kerberos 认证流程如图：
+1）域（Realm）
+定义 Kerberos 认证空间的域或管理边界。Realm 通常与特定的网络或组织对应，例如 lareslabs.local。
+2）
+主体（Principal）
+唯一的安全实体，例如 realm 内以名称（principal name）标识的用户或服务，Kerberos 可以给它签发票据。主体通过票据完成认证，从而访问受保护的资源。安全主体可以是用户、工作站、服务器，也可以是服务（NFS、hosts 等）。
+3）Principal Name
+Active Directory 中每个实体的唯一标识符，例如
+Elliot.a@Lareslabs.local
+。
+4）
+服务主体名称（SPN）
+：
+Service Principal Names（SPN）：服务实例的唯一标识符。Kerberos 认证用 SPN 把服务实例与服务登录账户关联起来，例如 CIFS/fs.Lareslabs.local、MSSQLSvc/SQL01.Lareslabs.local:1433。
+SPN 记录在域内机器账户或用户账户的
+servicePrincipalName
+属性中。
+5）应用/服务服务器（AP）
+Application/Services Servers（AP）：通过网络提供一个或多个服务的主机。
+6）
+密钥分发中心（KDC）
+Key Distribution Center (KDC)： 以域服务的形式实现，部署在域控制器上，主要职责是在网络中的授权主体之间安全地管理加密密钥的分发。KDC 提供两个服务，二者由域控制器的本地安全机构（LSA）自动启动，并作为 LSA 进程的一部分运行：
+认证服务（AS）Authentication Service (AS) ：负责签发 TGT（ticket-granting ticket），用于连接本域或其他受信任域的票据授予服务（TGS）。TGT 有有效期。
+票据授予服务（TGS）。Ticket-Granting Service (TGS)：签发服务票据，让已认证的用户可以访问特定的网络服务。TGS 收到 TGT 后先做校验，再为请求的服务签发一张有时间限制的服务票据。
+7）票据（Ticket）
+Tickets: Kerberos 票据是加密结构，保证传输过程中的机密性与完整性。这种加密保护了敏感信息，只有持有对应密钥的实体（例如用户、TGS 和目标服务）才能解密并校验票据内容。
+Kerberos 票据使用由用户密码派生出的 Kerberos 密钥加上附加数据进行加密。
+票据有有效期，但可以续期和重复使用。
+TGT。Ticket-granting tickets (TGT)：用户在初始认证过程中获得的加密结构，用用户的长期密钥加密，可用来申请服务票据而无需用户重新输入凭据（即实现单点登录）。
+服务票据（ST）。Service Ticket (ST)：在出示有效 TGT 并指明要访问的服务后，由 TGS 签发。其中包含用户信息、服务信息，以及用于安全通信的会话密钥。
+8）Authenticators
+由客户端创建并加密的数据结构，使用认证服务（KDC）下发的会话密钥加密。
+9）
+特权属性证书（PAC）
+Privilege Attribute Certificate (PAC)：Kerberos 是认证协议，不是授权协议，PAC 这个数据结构就是为此而生，为 Kerberos 的扩展提供授权数据。几乎每张票据里都包含 PAC（作为 Authorization Data），其中编码了授权信息，包括组成员关系、附加凭据信息、配置文件与策略信息，以及配套的安全元数据。
+下面是 PAC 内容示例：
+在用 Kerberos 服务票据做服务器认证时，可以从用户票据中提取 PAC，这样服务器就拿到了用户权限信息，无需再去查询域控制器。
+02 加密类型
+按照
+MS-KILE*
+的定义，Kerberos V5 协议支持多种加密类型，这些类型就是加密票据或其他数据所用的算法。Kerberos V5 会针对具体连接协商使用哪种加密类型。关于在 Kerberos 中设置加密类型的更多内容，见
+微软官方文档
+。
+Windows 必须支持：
+AES256-CTS-HMAC-SHA1-96 [18]
+AES128-CTS-HMAC-SHA1-96 [17]
+应当支持：
+RC4-HMAC [23]
+DES-CBC-MD5 [3]
+DES-CBC-CRC [1]
+例如通过
+msDS-SupportedEncryptionTypes
+属性为机器账户（FS1$）启用加密类型：
+Wireshark 与 Kerberos 解密
+要更清楚地看到 Kerberos 认证流程里发生了什么，可以把包含 Kerberos 主体加密密钥的 keytab 文件交给 Wireshark。为此需要拿到通信中各主体的 Kerberos 密钥，例如 krbtgt、Elliot.A 和 FS1$。获取这些密钥可以用一些常见工具，比如 mimikatz、secretsdump 等。
+1）用 mimikatz 导出 krbtgt 密钥
+2）把这些密钥填进
+@dirkjanm
+提供的
+keytab.py
+脚本
+：
+3）把
+keytab.py
+生成的文件导入 Wireshark（Edit &gt; Preferences &gt; Protocols &gt; Krb5）：
+4）之后在 Wireshark 抓包结果里应该能看到两种情况：
+蓝色：Wireshark 已经用对应主体的 Kerberos 密钥成功解密了内容。
+黄色：说明缺少密钥数据，对应的 blob 无法解密。
+03 Kerberos 认证流程
+客户端请求访问服务器 FS1.Lareslabs.local 上的共享文件夹（CIFS 服务）示例：
+认证流量信息：
+Kerberos 预认证
+1）Kerberos 支持多种预认证方式，包括基于密码的预认证和基于公钥密码学的
+PKINI
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

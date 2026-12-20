@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Linux ELF Shellcode 生成与无文件（Fileless）攻击实战 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>Linux ELF Shellcode 生成与无文件（Fileless）攻击实战</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：Linux ELF Shellcode 生成与 Fileless 实战</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-04-24
+ · 作者：半块西瓜皮 · <a href="https://xz.aliyun.com/news/92022" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">安全工具</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：无文件攻击、防御规避        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+本文并非针对特定攻击事件的分析，而是介绍攻击工具 zigdonut（donut 的 Zig 精简实现）v2.0.0 版本新增的 Linux ELF 转 shellcode 功能。donut 原本是 Windows 平台知名的 shellcode 生成框架，zigdonut 将该能力扩展至 Linux 平台，使红队/攻击者可将任意静态链接的 PIE ELF 程序（如 busybox、fscan 等内网工具）转化为可在内存中直接执行的位置无关 shellcode，服务于无文件攻击与免杀场景。文章发布于 2026-04-24。
+
+攻击原理：
+1. ELF 转 shellcode：要求输入 ELF 必须为静态链接 + PIE（ET_DYN）格式。PIE 通过重定位表修复后可加载到内存任意位置（避免加载地址被占用导致失败），静态链接则消除对外部 so 文件的依赖；制作时对 shellcode 压缩，加载时自动解压。
+2. 内存加载执行：加载器核心逻辑仅约 60 行 C 代码——mmap 分配 RWX（PROT_READ|PROT_WRITE|PROT_EXEC）匿名内存 → memcpy 拷贝 shellcode → 通过函数指针跳转执行，全程无 ELF 文件落地。
+3. 隐蔽运行机制：Double fork 脱离控制终端实现后台执行且不产生僵尸进程；支持动态指定输出文件与参数，stdin/stderr 重定向到输出文件；自动切换工作目录到 /tmp。
+
+攻击详情：
+1. 目标程序编译：
+- busybox：在 Alpine 容器中以 musl-gcc 重新链接为 static-pie（CONFIG_STATIC=y、CFLAGS=&#34;-fPIC&#34;、-static-pie 链接选项），musl-libc 相比 glibc 静态编译体积更小。
+- fscan（内网横向扫描工具）：使用 zig cc 以 x86_64-linux-musl 为目标交叉编译 Go 程序，-buildmode=pie 且外部静态链接，生成 PIE 静态可执行文件。
+2. 两种加载方式：
+- C2 插件场景：参考 elfscloader.c，mmap RWX 内存后直接跳转执行，可传入输出文件、argc/argv/envp。
+- 免杀场景：通过 Python ctypes 调用 libc.so.6 的 mmap 在脚本进程内分配可执行内存，加载 shellcode 并以 CFUNCTYPE 构造函数指针调用，规避直接上传 ELF 被 EDR/AV 检测的风险。
+3. 实战演示：生成 fscan 与 busybox 的 shellcode（体积经压缩缩小），成功执行 busybox 的 uname -a 与 fscan 的 -h。
+
+攻击特征（可供检测侧参考）：
+- 进程通过 mmap 申请 RWX 匿名可执行内存并在其中执行代码，但内存页无对应磁盘文件映射（无文件落地特征）；
+- Python/脚本进程通过 ctypes 调用 mmap 并向可执行内存写入数据后跳转执行（脚本解释器行为异常）；
+- Double fork 行为（脱离控制终端、后台运行、无僵尸进程）；
+- 工作目录异常切换至 /tmp；
+- stdin/stderr 被重定向到指定输出文件；
+- 压缩数据在内存中解压后执行（内存中存在解压后代码与磁盘特征不匹配）；
+- 结合 fscan 等工具时，后续可能伴随内网探测与横向移动行为。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T22:08:28</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>Linux ELF Shellcode 生成与 Fileless 实战</p>
+    <div class="analysis" style="white-space:pre-wrap;">zigdonut 简介
+zigdonut
+是一个用 Zig 实现的精简版 donut。
+最近新增了linux ELF 程序转换成shellcode的功能。
+可以从
+https://github.com/howmp/zigdonut/releases/tag/v2.0.0
+下载体验
+特性
+仅支持静态链接的PIE/ET_DYN ELF
+制作shellcode时压缩，加载时自动解压
+Double fork脱离控制终端，后台执行，不产生僵尸进程
+可动态指定输出文件以及参数，stdin/stderr重定向到输出文件
+切换工作目录到/tmp
+为什么需要 Static + PIE
+zigdonut 的 ELF shellcode 模式要求输入文件必须是
+静态链接 + PIE（ET_DYN）
+格式。原因如下：
+PIE（位置无关可执行文件）
+：PIE通过重定位表修复后，可以加载内存任意位置。非PIE下如果加载位置已经被占用，会无法加载。
+静态链接
+：不依赖任何其他so文件
+验证是否符合要求：
+readelf -h busybox | grep &#34;Type:&#34;
+#    Type:  DYN (Shared object file)   ← PIE
+
+ldd busybox
+#    statically linked           ← 静态链接
+编译 C 代码：以 busybox 为例
+busybox 默认编译为静态 ELF，但不是 PIE。需要在 Alpine 容器中使用 musl-gcc 重新链接为 static-pie：
+Dockerfile：
+FROM alpine:3.20
+
+RUN apk add --no-cache \
+    build-base \
+    wget \
+    tar \
+    bash \
+    linux-headers
+构建脚本
+build.sh
+：
+#!/bin/bash
+set -e
+
+make distclean
+make defconfig
+sed -i &#39;s/.*CONFIG_STATIC.*/CONFIG_STATIC=y/&#39; .config
+sed -i &#39;/CONFIG_EXTRA_CFLAGS/c\CONFIG_EXTRA_CFLAGS=&#34;-fPIC&#34;&#39; .config
+sed -i &#39;/CONFIG_EXTRA_LDFLAGS/c\CONFIG_EXTRA_LDFLAGS=&#34;&#34;&#39; .config
+make CFLAGS=&#34;-fPIC&#34; -j$(nproc)
+
+# 将 .a 重新链接为 static-pie
+gcc -fPIC -static-pie -o busybox_musl_pie \
+    -Wl,--sort-common -Wl,--sort-section,alignment \
+    -Wl,--start-group \
+    applets/built-in.o archival/lib.a archival/libarchive/lib.a \
+    console-tools/lib.a coreutils/lib.a coreutils/libcoreutils/lib.a \
+    debianutils/lib.a klibc-utils/lib.a e2fsprogs/lib.a editors/lib.a \
+    findutils/lib.a init/lib.a libbb/lib.a libpwdgrp/lib.a \
+    loginutils/lib.a mailutils/lib.a miscutils/lib.a modutils/lib.a \
+    networking/lib.a networking/libiproute/lib.a networking/udhcp/lib.a \
+    printutils/lib.a procps/lib.a runit/lib.a selinux/lib.a \
+    shell/lib.a sysklogd/lib.a util-linux/lib.a util-linux/volume_id/lib.a \
+    -Wl,--end-group \
+    -lcrypt -lm -lpthread
+
+strip -s --remove-section=.note --remove-section=.comment busybox_musl_pie
+readelf -h busybox_musl_pie | grep &#34;Type:&#34;
+ldd busybox_musl_pie
+编译：
+docker build --network=host -t build-busybox .
+docker run -it --rm -v $(pwd):/code --network=host build-busybox sh
+# 容器内：
+cd code &amp;&amp; sh build.sh
+关键点：
+CONFIG_STATIC=y
+启用静态编译
+CFLAGS=&#34;-fPIC&#34;
+生成位置无关代码
+-static-pie
+链接选项生成 PIE 格式的静态可执行文件
+musl-libc 比 glibc 更适合静态编译，体积更小
+编译 Go 代码：以 fscan 为例
+CC=&#34;zig cc -target x86_64-linux-musl&#34; go build -buildmode=pie -ldflags &#34;-linkmode external -extldflags &#39;-static -pie&#39; -s -w&#34; -trimpath .
+3. Fileless 使用场景
+3.1 C2插件场景：
+可参考
+elfscloader.c
+实现非常简单（约 60 行 C 代码），核心就是
+mmap
+RWX 内存 → 拷贝 shellcode → 跳转执行：
+void *sc_addr = mmap(NULL, map_size, PROT_READ | PROT_WRITE | PROT_EXEC,
+                     MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+memcpy(sc_addr, data, size);
+typedef void (*shellcode_fn)(char *output, size_t argc, char **argv, char **envp);
+shellcode_fn sc_fn = (shellcode_fn)sc_addr;
+sc_fn(argv[2], (size_t)(argc - 3), argv + 3, envp);
+3.2 免杀场景：python加载Shellcode
+传统方式直接上传 ELF 到目标机器，很容易被 EDR/AV 检测。可以通过python加载shellcode
+#!/usr/bin/env python3
+&#34;&#34;&#34;ELF shellcode loader - Python version of elfscloader.c&#34;&#34;&#34;
+
+i
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

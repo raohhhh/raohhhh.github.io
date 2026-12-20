@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>inspect 逃逸：FastGPT 沙箱的黑名单防线为什么不可靠 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>inspect 逃逸：FastGPT 沙箱的黑名单防线为什么不可靠</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-08-20
+ · 作者：zhousir · <a href="https://xz.aliyun.com/news/92724" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">渗透测试</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：横向移动        </div>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+FastGPT 是国内广泛使用的 AI Agent 平台，其工作流提供&#34;代码运行&#34;节点，允许用户提交 Python 代码并在独立 Docker 容器的沙箱中执行，平台承诺代码与宿主环境隔离。作者对 FastGPT 三个版本（v4.14.7、v4.14.8、main 分支）的沙箱代码进行了完整对比审计，在官方修复 CVE-2026-32128 沙箱逃逸漏洞之后的 v4.14.8 纯 Python 防护版本中，发现一条新的四步逃逸链，可完全穿透沙箱全部防护层，并利用 sandbox 容器与 mongo、redis、minio、fastgpt 主服务同处一个 Docker 网络的部署拓扑实施横向移动。
+
+【时间线】
+- 2026-02-12：v4.14.7 发布，沙箱为 NestJS + Fastify 架构，防护采用静态检测 + seccomp；
+- 2026-02-28：官方提交修复 commit 6b61359516，将沙箱推倒重写为 Bun + Hono + worker.py 进程池架构，整体移除 seccomp，改为纯 Python 防护（模块黑名单 + AST 检查 + open 守卫 + import 守卫）；
+- 2026-03-06：v4.14.8（纯 Python 防护版）发布；
+- 2026-03-11：CVE-2026-32128 公开，影响 v4.14.7 及之前版本；
+- v4.14.9：部署模板才将 sandbox 镜像 tag 更新至 v4.14.8（此前 v4.14.8 的 deploy/args.json 中 fastgpt-sandbox 仍指向带漏洞的 v4.14.7.2 旧镜像，修复在部署层面滞后一个版本）；
+- 2026-08-20：本文发布，披露 v4.14.8 新逃逸链。
+
+【攻击原理】
+新逃逸链核心是利用 Python 标准库 inspect 模块的帧内省能力穿透沙箱命名空间隔离，四层防护各破一层：
+1. 模块黑名单绕过：_DANGEROUS_STDLIB 黑名单覆盖 os、subprocess、socket、fcntl、ctypes 等经典危险模块，但遗漏了 inspect，import inspect 直接放行；
+2. AST 检查绕过：静态检查仅拦截 __subclasses__ 属性（含 getattr 动态访问分支），而帧对象的 f_back、f_globals、f_locals 等单下划线属性完全不在拦截表内，等于透明；
+3. open 守卫绕过：沙箱将 builtins 中的 open 替换为 _restricted_open（靠调用栈文件名判断调用者是否为用户代码），但原始引用 _original_open 明晃晃保存在 worker 模块全局命名空间中；
+4. import 守卫绕过：__import__ 被替换为 _safe_import，原始引用 _original_import 同样存于模块全局；官方虽用 _BuiltinsProxy 代理隐藏 builtins 属性访问，但逃逸链走 f_globals 字典取值，不经过代理的 __getattr__，隐藏机制失效。
+关键路径：用户代码经 exec(code, exec_globals) 执行，inspect.currentframe() 拿当前帧，f_back 跳到调用 exec 的 worker 函数帧（_run_task），其 f_globals 即 worker 模块完整全局命名空间，从中取出 _original_open 与 _original_import 原始引用直接调用，全部守卫失效。
+
+【攻击详情】
+完整 payload 仅数行：import inspect → currentframe().f_back.f_globals → g[&#39;_original_open&#39;](&#39;/etc/passwd&#39;) 读取任意文件；获取 _original_import 后可导入原始 socket 模块，整个模块黑名单形同虚设，可读文件、写文件、开 socket 连内网服务。历史漏洞 CVE-2026-32128 原理为：v4.14.7 的 seccomp 白名单误含 SYS_FCNTL，且 write 规则仅检查 fd==1/2，攻击者用 os.open 打开任意文件后以 fcntl.dup2 重映射到 fd 1，再经 sys.stdout.write 写入即绕过；其上的静态关键字检测（扫描 open(、write(）无法识别这种间接写法。横向移动方面：sandbox 容器与 redis:6379、mongo:27017、fastgpt-minio:9000、fastgpt:3000 同处 fastgpt 网络，沙箱一旦逃逸，横向移动目标就在隔壁；作者在独立 Docker 容器网络中复刻 FastGPT 部署拓扑进行横向移动验证。验证方法上，作者将官方仓库 v4.14.8 的 worker.py 原文件零修改直接运行，通过其 stdin JSON 协议（init/task）喂入 payload，确保验证的是线上真实运行代码而非模拟复刻环境。
+
+【攻击特征】
+1. 防御模型共性缺陷：四层防护全部采用&#34;黑名单 + 藏引用&#34;同一套路——黑名单靠枚举危险项（漏了 inspect），引用隐藏靠命名空间过滤（仅保护 exec_globals，未覆盖 worker 模块自身全局），一个套路被看穿即四层同时失效；
+2. 单步无害、组合致命：import inspect、访问 f_back、读 f_globals、字典取值，每一步单独看都像无害操作，串联即完整逃逸；
+3. 仅依赖标准库：全程只使用 Python 标准库特性（inspect 帧对象、模块全局字典），无需外部依赖；
+4. 间接操作绕过直接检测：与 CVE-2026-32128 的 fcntl 重映射 stdout 同理，通过帧链间接获取原始引用，绕过所有针对直接访问模式的检测；
+5. 层间信任假设同质化：审计启示在于沙箱各层防护的信任假设必须彼此独立，否则单点突破即全链崩溃；
+6. 供应链/部署滞后：官方&#34;发布即修复&#34;在部署模板层面滞后一个版本，v4.14.8 用户实际可能仍运行带已知 CVE 的旧沙箱镜像。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T19:54:43</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">环境：Ubuntu 22.04 / Docker / Python 3.11（本地端到端验证）+ 独立 Docker 容器网络（横向移动验证）
+目标版本：v4.14.7（seccomp 版）/ v4.14.8（纯 Python 防护版，2026-03-06 发布）/ main（chroot + seccomp 版）
+写在前面
+为了写这篇，我把 FastGPT 三个版本的沙箱代码全拉下来对比，把官方仓库里的 worker.py 原样跑起来喂 payload，最后在 Docker 容器网络里复刻了 FastGPT 的部署拓扑做横向验证。下面所有命令和输出都是真实跑出来的。
+完整攻击链长这样：
+┌──────────────────────────────────────────────────┐
+│ FastGPT 工作流「代码运行」节点                    │
+│   │ 提交用户 Python 代码                          │
+│   ▼                                               │
+│ sandbox 容器（v4.14.8，纯 Python 防护）           │
+│   ┌──────────────────────────────────────────┐   │
+│   │ 模块黑名单  → inspect 不在名单，放行      │   │
+│   │ AST 检查    → 不拦 f_globals 帧属性       │   │
+│   │ open 守卫   → 偷 _original_open 原始引用  │   │
+│   │ import 守卫 → 偷 _original_import 原始引用│   │
+│   └──────────────────────────────────────────┘   │
+│   │ 四层全破，逃逸成功                           │
+│   ▼                                               │
+│ fastgpt 网络：redis:6379 / mongo:27017 /          │
+│              fastgpt-minio:9000 / fastgpt:3000    │
+└──────────────────────────────────────────────────┘
+FastGPT 是国内用得很多的 AI Agent 平台，用户可以在工作流里直接写 Python 代码节点，平台承诺代码运行在沙箱里，跟宿主环境隔离。这个承诺值不值得信？我的结论是：
+至少在沙箱的 Python 防护层上，不值得
+。
+先说结论，我找到一条逃逸链，四步穿透 FastGPT Python 沙箱的全部防护：
+import inspect
+g = inspect.currentframe().f_back.f_globals
+f = g[&#39;_original_open&#39;](&#39;/etc/passwd&#39;)
+print(f.read())
+就这四行，读文件、写文件、开 socket 连内网服务，全都能干。而且这条链在官方已经修复过一轮沙箱逃逸漏洞（CVE-2026-32128）之后的版本里依然有效。
+我是怎么找到它的？过程不算曲折：先看官方修 CVE-2026-32128 的 commit（2026-02-28 那次沙箱大重构），发现修复方式是&#34;移除 seccomp、换成纯 Python 防护&#34;，于是顺着新防护的代码逐层看——模块黑名单、AST 检查、open 守卫、import 守卫，每层都问同一个问题：&#34;这层防的是什么？漏了什么？&#34;四层各有一个小漏洞，串起来就是完整逃逸。这个思路本身也值得说一下：
+审计沙箱别只看单层防护强不强，要看层与层之间的信任假设是不是同一个
+。FastGPT 的教训是，四层防护全是&#34;黑名单 + 藏引用&#34;一个套路，一个套路被看穿，四层一起失效。
+一、FastGPT 的代码沙箱是什么
+FastGPT 的工作流里有一个&#34;代码运行&#34;节点，支持 Python。用户写好代码，FastGPT 把它发给一个独立的沙箱服务执行，沙箱跑在单独的 Docker 容器里。
+这是官方 docker-compose 里的部署拓扑（v4.14.8）：
+fastgpt:
+  image: ghcr.io/labring/fastgpt:v4.14.8
+  environment:
+    - MONGODB_URI=mongodb://myusername:xxx@mongo:27017/fastgpt
+    - SANDBOX_URL=http://sandbox:3000
+  networks:
+    - fastgpt
+
+sandbox:
+  image: ghcr.io/labring/fastgpt-sandbox:v4.14.8
+  networks:
+    - fastgpt
+注意一个关键点：
+sandbox 容器和 mongo、redis、minio、fastgpt 主服务全在同一个 fastgpt 网络里
+。沙箱一旦被逃逸，横向移动的目标就在隔壁。
+沙箱的隔离机制在不同版本里差别很大。我拉了两个发布版加一个 main 分支的代码对比：
+版本
+架构
+防护层
+v4.14.7（2026-02-12）
+NestJS + Fastify + 内嵌 Python
+静态检测 + seccomp
+v4.14.8（2026-03-06）
+Bun + Hono + worker.py 进程池
+纯 Python 防护（无 seccomp）
+main（最新）
+Go native 库 + Python guard
+chroot + seccomp + Python 防护
+v4.14.7 的沙箱把防护逻辑写在 TypeScript 的字符串里，拼进用户代码一起执行，seccomp 规则限制系统调用。v4.14.8 做了一次大重构（commit 6b61359516，2026-02-28），把沙箱改成独立的 Python worker 进程，
+seccomp 层整个移除了
+，改成纯 Python 层的模块黑名单 + AST 检查 + open 守卫。main 分支又加回了 Go 写的原生隔离库（chroot + seccomp）。
+二、已知的逃逸：CVE-2026-32128
+在讲我的新发现之前，先交代一下官方已知的那个洞，因为两个洞共享同一个根因。
+CVE-2026-32128，2026-03-11 公开，影响 v4.14.7 及之前。NVD 描述：FastGPT Python 沙箱的文件写入防护（静态检测 + seccomp）可以通过 fcntl 重映射 stdout 绕过。
+漏洞出在 v4.14.7 的 seccomp 规则上。v4.14.7 的沙箱是 NestJS 架构，Python 代码执行逻辑写在一个巨大的 TypeScript 字符串常量里（cons
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

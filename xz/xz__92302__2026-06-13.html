@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>「幻核-7」拆开 xz 后门看看里面藏了什么鬼 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>「幻核-7」拆开 xz 后门看看里面藏了什么鬼</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-06-13
+ · 作者：野指针 · <a href="https://xz.aliyun.com/news/92302" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：APT攻击、LotL攻击、防御规避、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】2024年3月，微软 PostgreSQL 工程师 Andres Freund 在性能基准测试中察觉 SSH 登录延迟从 0.3 秒增至 0.8 秒、sshd 进程 CPU 占用异常，借助 Valgrind 定位到 liblzma（xz-utils 压缩库）中的异常代码路径，由此揭开近年最精密的软件供应链攻击——xz 后门事件。攻击者潜伏两年多，通过社会工程学夺取 xz-utils 维护权，将恶意 payload 伪装成测试数据文件植入代码仓库，在构建时经层层 shell 脚本提取、解密、编译进共享库，最终在运行时劫持 OpenSSH 的 RSA 签名验证函数，实现 pre-auth 远程代码执行。该后门差一点进入 Debian stable 与 Ubuntu LTS，威胁全球数百万 Linux 服务器。
+
+【时间线】2021年10月：Jia Tan（GitHub ID: JiaT75）开始提交高质量 patch，至年底累计 546 个 commit；2022年4-6月：两个在互联网上无任何其他活动痕迹的傀儡账号 Jigar Kumar、Dennis Ens 在邮件列表施压长期独力维护、身心透支的维护者 Lasse Collin 交出维护权；2022年6月底：Jia Tan 获得 commit 权限成为 co-maintainer，最终成为 release manager；2021-2024年初：提交记录保持完全正常（修 bug、加功能、维护 CI）以持续建立信任；2024年2月23日：两个伪装成测试数据的恶意文件（bad-3-corrupt_lzma2.xz、good-large_compressed.lzma）合入仓库；次日 5.6.0 发布，两周后 5.6.1 发布；2024年3月：Andres Freund 发现异常并公开披露。
+
+【攻击原理】整条攻击链分八个层级：①投递层——后门入口 m4/build-to-host.m4 仅存在于 release tarball 而不在 git 仓库（利用 autotools 惯例掩护），通过 grep 匹配 ####Hello####/####World#### 标记定位伪装成损坏测试文件的 bad-3-corrupt_lzma2.xz，标记既是定界符也是定位锚点；②解密层——用 tr 做两组字节交换（0x09↔0x20、0x2D↔0x5F）将损坏文件修复为合法 xz 文件，解压得到 Stage 1 bash 脚本；③雕刻层——Stage 1 用 head 命令管道链从 good-large_compressed.lzma（payload 碎片与 0x41 填充交替排列以降低熵特征、规避可疑度）中交替跳过与提取固定长度块拼接出完整 payload；④解密层——sed 逐字节拆行后，用 AWK 实现的 RC4 变种解密（密钥调度改为确定性公式 ((i*7)+5)%256 实现硬编码密钥、以加法模 256 代替 XOR 以绕过 AWK 无位运算的限制、丢弃前 8192 字节密钥流），再经 LZMA 解压得到约 88KB 的 ELF 可重定位目标文件 liblzma_la-crc64-fast.o；⑤植入层——Stage 2 修改 Makefile 与 libtool（-fno-lto 防止编译器优化掉后门、-ffunction-sections -fdata-sections 防止 linker GC 裁剪后门代码段），将恶意 .o 链接进 liblzma.so，并把 crc64_fast.c 中的 is_arch_extension_supported() 改名并调用恶意 _get_cpuid()，源码 diff 极难察觉；⑥触发层——利用 sshd→libsystemd→liblzma 的间接依赖链（发行版 systemd 通知补丁所致）进入 sshd 地址空间，借助 glibc IFUNC 机制在 full RELRO 的 GOT 锁定前的时间窗口执行 _get_cpuid()，经两次调用计数器激活后门；⑦劫持层——遍历 link_map、解析 sshd 符号表与字符串表、向 _rtld_global_ro._dl_naudit 安装动态链接器审计钩子，在 RSA_public_decrypt 符号绑定时替换 GOT 条目，随后卸载钩子销毁痕迹；⑧利用层——检查客户端 RSA 公钥模数 N 中编码的 payload，验证 Ed448 签名（硬编码攻击者公钥且绑定目标主机 SSH host key 防重放），ChaCha20 解密得到 shell 命令，setresuid() 确保 root 权限后经 system() 执行，实现 pre-auth RCE。
+
+【攻击详情】社会工程方面：以两年高质量贡献建立信任，配合傀儡账号对精力透支的独人维护者施压夺取 commit 权限；反调试方面：检查 argv[0] 必须为 /usr/sbin/sshd、TERM/LD_DEBUG/LD_PROFILE 必须未设置、LANG 必须已设置，并校验关键函数入口 endbr64 指令完整性以检测 int3 软件断点（GDB 设断点会用 0xCC 覆盖 0xf3 首字节），任一条件不满足则静默放行；符号隐藏方面：劫持 liblzma 自身的 lzma_alloc() API 构造假 lzma_allocator，将 alloc 指针指向自定义符号解析函数，以看似正常的内存分配调用（如 lzma_alloc(0xAB8,...) 实际解析 setresuid 地址）规避 nm/readelf 静态检测；日志伪造方面：触发成功后向 syslog 写入与 sshd 认证失败格式完全一致的假消息，并调用 setlogmask(0xFF) 操控日志级别过滤；密码学方面：采用冷门的 Ed448（而非更常见的 Ed25519）签名、ChaCha20 对称加密与 RC4 变种混淆的多层组合；未解之谜：Jia Tan 身份至今未归因（GitHub 账号已封禁、邮箱指向 ProtonMail）、Ed448 私钥持有者未知（最有价值的取证线索）、5.6.1 的 Stage 2 还预留了可搜索特定字节签名文件的扩展 payload 投递通道。
+
+【攻击特征】APT 特征：两年以上潜伏期、疑似国家级背景（对 autotools 构建系统、glibc 动态链接器内部结构、发行版打包生态的深度掌握非个人能力所能及）、多账号协同社工、无公开归因；LotL 特征：攻击链构建仅依赖 grep/tr/head/sed/awk/xz 等所有 Unix 系统自带工具，无需任何自定义二进制程序，代码审查时不会触发安全告警；防御规避特征：多层环境检查、基于 endbr64 的反调试、假内存分配器符号隐藏、审计钩子用后即焚、payload 伪装成故意损坏的测试文件、假日志掩盖成功入侵；持久化特征：通过供应链将后门永久编译进系统基础库 liblzma.so，随发行版包管理机制分发，sshd 每次启动即经 IFUNC resolver 自动激活，GOT 锁定后劫持长期生效，且对正常用户连接（签名验证失败时原样转发给真实 RSA_public_decrypt）完全无感知，隐蔽性极强。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T21:07:40</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">2024 年 3 月的某个深夜，微软的 PostgreSQL 工程师 Andres Freund 在跑性能基准测试。他发现 SSH 登录慢了大约半秒——从 0.3 秒变成了 0.8 秒。同时
+sshd
+进程的 CPU 占用也不太对劲。
+半秒钟。大多数人会觉得是网络抖动，关掉终端去睡觉。
+但 Freund 没有。他用 Valgrind 跑了一遍 sshd，发现 liblzma（xz-utils 的压缩库）的代码路径里出现了不该有的错误。顺着这条线往下挖，他揭开了近年来最精密的供应链攻击之一：一个潜伏了两年多的贡献者，通过社会工程学拿到了 xz-utils 的 commit 权限，把恶意二进制 payload 伪装成测试数据文件塞进了代码仓库，在构建时通过层层套娃的 shell 脚本提取、解密、编译成共享库的一部分，最终在运行时劫持 OpenSSH 的 RSA 签名验证函数，实现 pre-auth 远程代码执行。
+一个&#34;热心贡献者&#34;的两年布局
+xz-utils 的维护者只有一个人：Lasse Collin。一个人维护一个被几乎所有 Linux 发行版依赖的基础压缩库，长期处于精力透支的状态。他自己在邮件列表里提过心理健康问题。
+2021 年 10 月，一个叫 Jia Tan（GitHub ID: JiaT75）的账号提交了第一个 patch。代码质量不错，态度积极，持续贡献。到 2021 年底已经提交了 546 个 commit。
+然后事情开始变味。
+2022 年 4-6 月，两个此前从未在任何开源社区出现过的账号——Jigar Kumar 和 Dennis Ens——开始在邮件列表里施压。Jigar Kumar 写道：
+&#34;With your current rate, I very doubt to see 5.4.0 release this year... Why not pass on maintainership?&#34;
+Dennis Ens 则是另一种风格的施压：
+&#34;I am sorry about your mental health issues, but it&#39;s important to be aware of your own limits.&#34;
+这两个账号在整个互联网上没有任何其他活动痕迹。除了给 Lasse Collin 施压之外，它们不存在。
+2022 年 6 月底，Collin 在邮件里回复说 Jia Tan &#34;may have a bigger role&#34;，&#34;practically a co-maintainer already&#34;。之后 Jia Tan 拿到了 commit 权限，最终成为 release manager。
+从 2021 年到 2024 年初，Jia Tan 的提交记录看起来完全正常——修 bug、加功能、维护 CI。直到 2024 年 2 月 23 日，两个看起来人畜无害的测试数据文件被合入仓库：
+tests/files/bad-3-corrupt_lzma2.xz
+tests/files/good-large_compressed.lzma
+一天后，xz-utils 5.6.0 发布。又两周，5.6.1 发布。
+这两个&#34;测试文件&#34;就是整个后门的弹药库。
+拆第一层：release tarball 里多了个什么东西
+这里有个关键细节：后门的入口文件
+m4/build-to-host.m4
+只存在于 release tarball 中，不在 git 仓库里
+。
+这听起来很诡异，但其实是 autotools 项目的正常操作——release tarball 会包含
+autoreconf
+生成的各种
+.m4
+文件，省得用户自己跑 autoconf。所以一个
+.m4
+文件出现在 tarball 里但不在 git 里，没有人会觉得奇怪。
+build-to-host.m4
+本来是 gnulib 项目里一个合法的宏文件。Jia Tan 的版本里多了几行：
+gl_am_configmake=`grep -aErls &#34;#{4}[[:alnum:]]{5}#{4}$&#34; $srcdir/ 2&gt;/dev/null`
+...
+gl_path_map=&#39;tr &#34;\t \-_&#34; &#34; \t_\-&#34;&#39;
+第一行在源码目录里搜索匹配
+####Hello####
+或
+####World####
+模式的文件。猜猜谁匹配？
+tests/files/bad-3-corrupt_lzma2.xz
+一个
+.xz
+压缩文件里出现 ASCII 文本标记？这本身就不对劲——但这个文件的名字叫
+bad-3-corrupt_lzma2.xz
+，明确告诉你&#34;我是个损坏的测试文件&#34;。谁会去检查一个故意损坏的测试文件的内容呢？
+第二行是关键的解密操作。
+tr &#34;\t \-_&#34; &#34; \t_\-&#34;
+做了两组字节交换：
+0x09 (tab)   &lt;-&gt; 0x20 (空格)
+0x2D (-)     &lt;-&gt; 0x5F (_)
+就这么简单的两组替换，把一个&#34;损坏的&#34; xz 文件变成了一个
+合法的
+xz 文件。然后
+xz -d
+解压，拿到的就是 Stage 1 的 bash 脚本。
+整个过程用一行命令就能模拟：
+（漏洞源代码连接见文末）
+tar xf xz-5.6.1.tar.gz
+cd xz-5.6.1
+找到匹配 ####XXXXX#### 模式的文件
+grep -rls &#39;####&#39; tests/files/
+做字节交换，解压看看里面是什么
+tr &#34;\t \-_&#34; &#34; \t_\-&#34; &lt; tests/files/bad-3-corrupt_lzma2.xz | xz -d 2&gt;/dev/null
+解压出来的脚本以
+####Hello####
+开头、
+####World####
+结尾
+这就是 grep 能匹配到它的原因——这些标记既是脚本的定界符，也是自身被定位的锚点，一箭双雕
+拆第二层：用
+head
+链条从测试文件里雕刻出 payload
+Stage 1 脚本里最骚的操作是一个数据雕刻函数。
+good-large_compressed.lzma
+解压后，内容并不是连续的 payload——它是 payload 碎片和填充数据（大段的
+0x41
+，也就是字母 A）交替排列的。
+为什么要这样？
+因为如果测试文件解压后全是高熵数据（看起来像随机字节），如果解压后大部分是重复的
+AAAA...
+，中间夹着一些&#34;看起来像压缩数据的段&#34;，就不那么扎眼了。
+Stage 1 脚本定义了一个函数
+$i
+，本质上是一长串
+head
+命令的管道链：
+# 简化版，实际的链更长
+i=&#34;head -c 1024 &gt; /dev/null; head -c 2048; head -c 1024 &gt; /dev/null; head -c 2048; ...&#34;
+工作原理很直接：从数据流里交替跳过（
+&gt; /dev/null
+）和提取固定长度的块。跳过的是填充数据，提取的是 payload 碎片。拼起来就是完整的二进制数据。
+这个方法的巧妙之处在于：不需要任何额外工具，不需要自定义二进制程序，
+head
+命令每个 Unix 系统都有。代码审查时看到一堆
+head
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

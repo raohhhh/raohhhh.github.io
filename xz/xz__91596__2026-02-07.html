@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>利用双机调试环境对杀软内核的研究 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>利用双机调试环境对杀软内核的研究</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：利用双机调试环境对杀软内核研究</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-02-07
+ · 作者：用户yeVxymdK4l · <a href="https://xz.aliyun.com/news/91596" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">渗透测试</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、防御规避、恶意进程检测        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【研究背景】
+本文属于主机安全领域的攻防对抗技术研究，而非具体攻击事件报告（原文标签为&#34;渗透测试&#34;）。文章以红队/攻防视角，利用双机内核调试环境（Windows 11 宿主机 + Windows 10 虚拟机目标机，串口管道 \\.\pipe\com_1，bcdedit 配置 SERIAL DEBUGPORT:1 BAUDRATE:115200，新版 WinDbg 连接）对 Windows Defender 杀软内核驱动 WdFilter.sys 进行逆向分析，目的是深入理解 EDR/AV 在内核态的威胁检测与阻断机制，属于典型的&#34;知彼&#34;式防御规避前置研究。
+
+【杀软内核检测原理（防御方机制拆解）】
+文章将杀软内核驱动核心归纳为三个维度：
+1. 监控点&#34;锚定&#34;：通过 PsSetCreateProcessNotifyRoutine(Ex) 注册进程创建回调、ObRegisterCallbacks 监控句柄操作（保护 LSASS 等敏感进程）、Minifilter 框架在文件落盘前拦截扫描（对抗勒索软件与恶意载荷）；
+2. 策略池&#34;匹配与决策&#34;：静态特征匹配（进程名/路径/证书与全局规则链表如 MpBmDocOpenRules 比对）、动态行为评分（API 调用序列启发式评估：申请内存→修改权限→远程注入）、经 FilterCommunicationPort 将复杂判定&#34;外包&#34;给用户态高性能分析服务；
+3. &#34;阻断与放行&#34;：在回调中将 CreationStatus 改写为 STATUS_ACCESS_DENIED 从内核底层撤销动作合法性，或通过抹除内存映射/强制结束线程池实现无感阻断。
+
+【分析详情（WinDbg 对 MpCreateProcessNotifyRoutineEx 的逆向）】
+1. 文件名检查：调用 MpGetImageNormalizedName 规范化镜像路径而非直接信任原始路径，防止符号链接、长路径名等路径欺骗绕过检测（针对红队钓鱼手法的防护）；
+2. 恶意文件处理：在 PS_CREATE_NOTIFY_INFO 结构偏移 0x40 处写入 0xC0000022（STATUS_ACCESS_DENIED）实现进程创建阻断；
+3. 父进程上下文检测：MpGetProcessContextById 回溯父进程上下文并置位标志（bts dword ptr [rcx+34h], 0Fh）；
+4. 文档检测：MpSetProcessDocOpenRule 回溯父进程是否为文档编辑器（msaccess.exe、powerpoint.exe、acrord32.exe 均为检测对象），防御宏病毒/钓鱼文档唤起 cmd/powershell；
+5. 传回用户层：MpSendProcessMessage 将判定任务传回用户态进行云端查杀与启发式分析；
+6. 特殊进程：MpSetProcessExempt（系统关键进程豁免）、MpSetProcessHardening（进程强化策略，如禁止加载非微软签名 DLL）；
+7. 调用者检测：IoThreadToProcess 判断创建进程的调用者，防止远程进程创建；
+8. 白名单逻辑：FltParseFileName 解析全路径后，经 RtlEqualUnicodeString（白文件精确比对）与 RtlPrefixUnicodeString（白目录前缀比对）实现放行；
+9. 扫描超时：Defender 默认扫描超时为 60 秒（0xEA60）。
+
+【攻防对抗特征与潜在规避面】
+该研究揭示了多个经典对抗点：路径规范化对抗路径欺骗；白名单逻辑（白文件/白目录）存在被&#34;白加黑&#34;滥用的空间；豁免进程与强化策略构成可被伪装利用的信任边界；60 秒扫描超时是已知的时间竞争规避向量；文末（截断部分）进一步分析线程创建回调，指出在现代红队攻防中传统 CreateRemoteThread/QueueUserAPC 等 Ring3 注入手法已被内核回调&#34;锁死&#34;，迫使攻击者转向更底层注入方式。
+
+【结论】
+文章本质是通过内核调试逆向杀软检测逻辑，既是对主机威胁检测（EDR/AV 内核检测架构）与恶意进程检测（进程创建回调全链路判定）机制的深度技术剖析，也因红队视角与对白名单、豁免、超时等检测盲区的关注而具备明确的防御规避研究属性，与标签库中主机安全类目高度匹配。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T23:11:44</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>利用双机调试环境对杀软内核研究</p>
+    <div class="analysis" style="white-space:pre-wrap;">前言
+在 Windows 架构中，杀软内核驱动通常扮演着“超级裁判”的角色。它通过在内核中植入一系列通知回调（Notification Routines）和微过滤监听器（Minifilter Callbacks），将自己强行插入到系统处理关键动作（如进程启动、文件读写、内存映射）的路径上。
+分析这些驱动的概念核心可以归纳为以下三个维度：
+监控点的“锚定”与“劫持”
+杀软并不生成系统动作，它只“订阅”动作。分析的首要目标是确认它在内核中注册了哪些眼线。
+注册回调：利用 PsSetCreateProcessNotifyRoutine 等标准接口，确保任何新进程的诞生都必须先经过它的逻辑判断。
+对象过滤：通过 ObRegisterCallbacks 监控句柄操作，防止恶意程序尝试打开 LSASS 等敏感进程的句柄。
+文件过滤：利用 Minifilter 框架，在文件到达磁盘前进行扫描，这是拦截勒索软件或恶意载荷（Payload）落地的核心战场。
+策略池的“匹配”与“决策”
+当一个动作被拦截下来后，驱动内部会进入逻辑决策阶段。
+静态特征匹配：将当前进程名、路径或证书信息与内存中的全局规则链表（如你之前看到的 MpBmDocOpenRules）进行快速比对。
+动态行为评分：根据进程短时间内的 API 调用序列（如：申请内存 -&gt; 修改权限 -&gt; 远程注入）进行启发式评估。
+内核态与用户态的通信：内核驱动（EDR Driver）通过 FilterCommunicationPort 将复杂的判定任务“外包”给用户态的高性能分析服务，并根据返回的结果决定是否给该动作判“死刑”。
+“阻断”与“放行”的终极对抗
+分析的终点在于理解杀软如何下达指令。
+状态码注入：在回调中将 CreationStatus 修改为 STATUS_ACCESS_DENIED，从内核底层撤销该动作的合法性。
+上下文擦除：在恶意代码执行前，通过抹除其内存映射或强制结束其线程池来实现无感阻断。
+接下来我们要通过调试内核对杀软进行初步分析
+搭建双机调试环境
+我的主机是window11 目标是vm的window10
+打开虚拟机 移除掉打印机 这一步是必须的 不然打印机会占用位置
+添加一个串行端口 注意这里必须和图里一样
+然后加串口管道 和图一样就行
+.
+\pipe\com_1
+打开虚拟机用管理员启动
+bcdedit /set “{current}” bootmenupolicy Legacy
+bcdedit /dbgsettings SERIAL DEBUGPORT:1 BAUDRATE:115200
+bcdedit /copy “{current}” /d “Debug”
+bcdedit /debug “{&lt;上一步返回的复杂到这里&gt;}” on
+win+r 运行 msconfig
+windbg这样写 记住调试的window10 windbg必须用新版的
+后续开机启动选择刚刚创建的 windbg有connect就是成功了
+创建进程回调
+在内核中，杀软通过 PsSetCreateProcessNotifyRoutineEx 注册回调。每当一个新的 EPROCESS 被分配并准备运行时，内核会暂停进程，并挨个询问杀软进程的安全性,杀软会对多个角度进行检查,在后续我们也提到了
+我们在windbg查看进程创建回调
+1: kd&gt; u WdFilter!MpCreateProcessNotifyRoutineEx L50
+WdFilter!MpCreateProcessNotifyRoutineEx:
+fffff80a`83ab8cf0 48895c2420      mov     qword ptr [rsp+20h],rbx
+fffff80a`83ab8cf5 55              push    rbp
+fffff80a`83ab8cf6 56              push    rsi
+fffff80a`83ab8cf7 57              push    rdi
+fffff80a`83ab8cf8 4154            push    r12
+fffff80a`83ab8cfa 4155            push    r13
+fffff80a`83ab8cfc 4156            push    r14
+fffff80a`83ab8cfe 4157            push    r15
+fffff80a`83ab8d00 488bec          mov     rbp,rsp
+fffff80a`83ab8d03 4883ec70        sub     rsp,70h
+fffff80a`83ab8d07 488b0532e3fbff  mov     rax,qword ptr [WdFilter!_security_cookie (fffff80a`83a77040)]
+fffff80a`83ab8d0e 4833c4          xor     rax,rsp
+fffff80a`83ab8d11 488945f8        mov     qword ptr [rbp-8],rax
+fffff80a`83ab8d15 4533c9          xor     r9d,r9d
+fffff80a`83ab8d18 488d0539e3fbff  lea     rax,[WdFilter!WPP_GLOBAL_Control (fffff80a`83a77058)]
+fffff80a`83ab8d1f 4c894de8        mov     qword ptr [rbp-18h],r9
+fffff80a`83ab8d23 418bd9          mov     ebx,r9d
+fffff80a`83ab8d26 48895de0        mov     qword ptr [rbp-20h],rbx
+fffff80a`83ab8d2a 498bf8          mov     rdi,r8
+fffff80a`83ab8d2d 4c8be2          mov     r12,rdx
+fffff80a`83ab8d30 4c8be9          mov     r13,rcx
+fffff80a`83ab8d33 458bf9          mov     r15d,r9d
+fffff80a`83ab8d36 418af1          mov     sil,r9b
+fffff80a`83ab8d39 458af1          mov     r14b,r9b
+fffff80a`83ab8d3c 4d85c0          test    r8,r8
+fffff80a`83ab8d3f 0f848e000000    je      WdFilter!MpCreateProcessNotifyRoutineEx+0xe3 (fffff80a`83ab8dd3)
+fffff80a`83ab8d4
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

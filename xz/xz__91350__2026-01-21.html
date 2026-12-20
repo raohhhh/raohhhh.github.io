@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>内网渗透-ADCS环境搭建与漏洞利用分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>内网渗透-ADCS环境搭建与漏洞利用分析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-21
+ · 作者：vghost · <a href="https://xz.aliyun.com/news/91350" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">WEB安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：横向移动、权限提升        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：本文为内网渗透技术分析文章（非真实攻击事件报道，无事件时间线），聚焦 Windows 域环境中 ADCS（Active Directory 证书服务）的攻击面。ADCS 作为微软生态的 PKI 实现，其证书模板错误配置与 Web 注册接口的 NTLM 认证缺陷已成为域内权限提升的经典路径，ESC 系列攻击面由 SpecterOps 在 2021 年 Black Hat &#39;Certified Pre-Owned&#39; 议题中系统化披露。文章原始标签为 WEB安全，但实际内容核心是域内主机攻防中的权限提升与横向移动技术。
+
+攻击原理：
+1. ESC1（证书模板提权）：当证书模板同时满足三个条件——普通域用户具备注册权限、开启 CT_FLAG_ENROLLEE_SUPPLIES_SUBJECT（在请求中提供使用者名称）、EKU 包含客户端认证/PKINIT 认证——攻击者可在证书请求中伪造主题备用名称（AltName）为域管账户，CA 签发的证书即绑定域管身份，随后通过 Rubeus 以该证书走 PKINIT 流程申请 Kerberos TGT 并注入内存，实现普通域用户到域管的权限提升。
+2. ESC8（PetitPotam 中继攻击）：ADCS 的 IIS Web 注册接口（certfnsh.asp）支持 NTLM 认证且缺乏 EPA 保护，攻击者利用 PetitPotam（MS-EFSRPC 强制认证）诱导辅域控向攻击机发起 NTLM 认证，ntlmrelayx 将认证流量中继至 ADCS 证书注册页面，以域控计算机账户（STEVEN$）身份申请 Domain Controller 模板证书，随后注入 TGT 并通过 mimikatz 执行 DCSync 导出全域哈希。
+
+攻击详情：
+- ESC1 利用链：Certify find /vulnerable 检测易受攻击模板 → Certify request /template:MATRIX /altname:administrator 申请伪造证书 → openssl 转换为 PFX 格式 → Rubeus asktgt /ptt 注入域管票据 → 访问域控 c$ 共享完成提权验证。
+- ESC8 利用链：ntlmrelayx.py -t certfnsh.asp --adcs --template Domain Controller 开启中继 → PetitPotam.py 强制辅域控发起认证 → 获取 Base64 域控证书 → Rubeus 注入 TGT → mimikatz lsadump::dcsync 导出全域哈希。
+
+攻击特征：
+- 权限提升特征显著：ESC1 实现普通域用户到域管的直接提权；ESC8 实现从域客户端到域控计算机账户的提权，最终通过 DCSync 获得全域控制权，两条路径均以夺取域控级权限为终点。
+- 横向移动特征：攻击者立足域内客户端后，通过 NTLM 强制认证与中继技术跨主机攻击辅域控与 ADCS 服务器，将攻击影响从单机扩展至整个域。
+- 工具链特征：Certify（模板审计与证书申请）、Rubeus（Kerberos 票据申请与注入）、mimikatz（DCSync 凭据导出）、Impacket ntlmrelayx（NTLM 中继）、PetitPotam（强制认证）、PSPKIAudit（PKI 配置审计）。
+- 检测与防御要点：监控异常证书模板发布（Domain Users 注册权限叠加 ENROLLEE_SUPPLIES_SUBJECT 标志）、certfnsh.asp 的跨主机异常认证请求、MS-EFSRPC 协议异常调用、证书 SAN 与请求者身份不一致等；防御上应启用 EPA、限制 Web 注册接口、审计证书模板配置、避免 ADCS 与域控混部。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T00:05:09</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">在生产环境中严禁将证书服务（ADCS）安装在域控制器（DC）上，强烈建议单独部署专用服务器承载证书服务。原因在于证书服务存在特殊特性——部署后无法修改服务器的计算机名称及网络参数，会严重限制DC的维护与扩展。
+一、环境搭建
+1. 环境清单
+主机角色
+操作系统
+账户信息
+备注
+父域控（
+DC
+）
+Windows Server 2016
+管理员：
+SUN\Administrator
+，密码：
+Qaz123.
+；普通用户：
+SUN\user1
+，密码：
+Wsx123.
+部署
+ADCS
+服务
+辅域控
+Windows Server 2016
+继承域账户
+从父域复制配置
+域内客户端
+Windows 10
+SUN\user1
+（普通域用户）
+用于漏洞利用实操
+2、 辅域控搭建
+1.
+完成操作系统安装后，将辅域控加入现有域环境（
+SUN.com
+）；
+2.
+安装
+Active Directory
+域服务角色，配置时选择
+“
+从父域复制
+”
+，同步父域的用户、组策略及域信息；
+3.
+等待复制完成，验证辅域控与父域控的同步状态，确保域环境正常运行。
+二、 ADCS环境搭建
+安装ADCS角色
+1.
+登录父域控（
+DC
+），打开
+“
+服务器管理器
+”
+，选择
+“
+添加角色和功能
+”
+；
+2.
+在角色列表中勾选
+“Active Directory
+证书服务
+”
+，点击下一步；
+3.
+角色服务中勾选
+“
+证书颁发机构
+”“
+证书注册
+Web
+服务
+”“
+证书颁发机构
+Web
+注册
+”
+，完成组件选择；
+4.
+确认配置无误后，点击
+“
+安装
+”
+，等待安装程序执行完成。
+配置ADCS服务
+1.
+安装完成后，启动
+“
+证书服务配置向导
+”
+，因仅部署基础证书服务，仅选择
+“
+配置证书颁发机构
+”
+；
+2.
+选择证书颁发机构类型（默认企业
+CA
+，与
+AD
+集成），证书有效期保持默认
+5
+年；
+3.
+选择证书数据库及日志存储位置（默认路径即可，建议单独挂载存储）；
+4.
+完成配置向导，验证服务状态：打开
+“
+控制面板
+→
+管理工具
+→
+证书颁发机构
+”
+，确认服务正常运行。
+5.
+配置证书颁发机构
+Web
+注册：通过
+IIS
+管理器验证
+Web
+服务可用性，访问
+http://
+本地
+IP/certsrv
+可正常打开页面即配置成功。
+三、PKI与ADCS核心理论
+PKI公钥基础结构
+PKI
+（公钥基础结构）是一套用于证书生成、管理、存储、分发及撤销的完整解决方案，核心作用是通过公钥加密技术实现身份认证、数据加密与完整性验证。
+Microsoft
+的
+ADCS
+（
+Active Directory
+证书服务）是集成于
+Windows
+生态的
+PKI
+实现，提供公钥加密、身份管理、证书全生命周期管理等功能，可自动识别域内证书注册用户，支持身份验证与证书撤销。
+ADCS关键术语
+•
+根证书颁发机构（
+Root CA
+）
+：信任链的起始节点，为整个
+PKI
+体系提供基础信任，通常需离线部署或网络隔离，避免被攻击导致整个信任体系崩溃。
+•
+从属
+CA
+（
+Subordinate CA
+）
+：信任链中的子节点，依赖根
+CA
+颁发证书，可分为颁发
+CA
+（面向终端颁发证书）和非颁发
+CA
+（仅用于信任传递）。
+•
+企业
+CA/
+独立
+CA
+：企业
+CA
+加入域并与
+AD
+集成，支持自动证书注册；独立
+CA
+不加入域，适用于非域环境。
+•
+电子证书（
+Digital Certificate
+）
+：遵循
+X.509
+标准的身份电子证明，由
+CA
+颁发，关联公钥与所有者身份。
+•
+AIA/CDP/CRL
+：
+AIA
+（权威信息访问）指向证书颁发者位置，用于验证证书有效性；
+CDP
+（
+CRL
+分发点）存储证书吊销列表（
+CRL
+）位置；
+CRL
+记录已吊销证书信息，客户端通过
+CRL
+验证证书是否有效。
+​
+ADCS服务架构
+典型
+ADCS
+架构分为两级
+CA
+部署：
+1.
+离线根
+CA
+（
+ORCA1
+）：本地管理员部署单机离线根
+CA
+，配置
+AIA
+及
+CRL
+，导出根
+CA
+证书和
+CRL
+文件，仅在添加从属
+CA
+、更新
+CRL
+时启用，最大限度保障安全。
+2.
+从属颁发
+CA
+（
+APP1
+）：面向终端提供证书注册服务，将根
+CA
+证书导入
+AD
+配置容器，使域客户端自动信任根
+CA
+；部署
+Web
+服务器托管证书和
+CRL
+，配置
+CDP
+及
+AIA
+，确保终端可访问验证资源。
+证书模板核心配置
+证书模板是
+ADCS
+漏洞利用的核心，存储路径为：
+CN=Certification Authorities,CN=Public Key Services,CN=Services,CN=Configuration,DC=sun,DC=com
+，其
+objectClass
+为
+pKICertificateTemplate
+，关键配置项包括：
+​
+常规设置：证书有效期、模板名称；
+​
+请求处理：证书用途、是否允许导出私钥；
+​
+扩展设置：X509v3扩展（含EKU属性，指定证书用途OID）；
+​
+使用者名称：指定证书主题名称来源，开启“在请求中提供”（CT_FLAG_ENROLLEE_SUPPLIES_SUBJECT）是多数漏洞利用的关键前提；
+​
+安全描述符：控制用户/组的证书注册权限。
+关键
+EKU OID
+（用于
+Kerberos
+身份认证）：
+描述
+OID
+Client Authentication
+（客户端认证）
+1.3.6.1.5.5.7.3.2
+PKINIT Client Authentication
+（
+PKINIT
+认证）
+1.3.6.1.5.2.3.4
+Smart Card Logon
+（智能卡登录）
+1.3.6.1.4.1.311.20.2.2
+证书注册流程
+1. 客户端通过AD的Enrollment Services容器定位企业CA，生成公钥/私钥对；
+2.
+客户端构建证书签名请求（
+CSR
+），包含公钥、证书主题、模板名称等信息，用私钥签名后发送至
+CA
+；
+3.
+CA
+验证请求合法性：检查用户注册权限、证书模板是否存在、请求内容是否符合模板配置；
+4.
+验证通过后，
+CA
+基于模板设置生成证书（含客户端公钥），用自身私钥签名；
+5. 客户端接收并安装证书，用于身份认证、数据加密等场景。
+四、ADCS漏洞实操利用
+ESC1漏洞（普通域用户提权至域管）
+漏洞原理
+证书模板错误配置导致提权：普通域用户具备证书注册权限，模板开启
+CT_FLAG_ENROLLEE_SUPPLIES_SUBJECT
+，且支持客户端认证
+/EKU
+，可通过伪造证书主题
+AltName
+为域管账户，获取域管权限。
+环境配置（漏洞触发条件）
+1. 创建并授权普通域用户：
+net user /add user1 Wsx123. /domain  # 创建普通域用户
+net localgroup &#34;Account Operators&#34; user1 /add  # 加入有权限组（Account Operators/Administrators等）
+2. 配置恶意证书模板：
+￮
+打开
+“
+证书颁发机构
+→
+证书模板
+→
+管理
+”
+（
+certtmpl.
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

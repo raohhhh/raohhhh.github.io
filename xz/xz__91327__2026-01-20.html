@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CVE-2025-51482：Letta AI 组件代码注入导致远程命令执行漏洞详细分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>CVE-2025-51482：Letta AI 组件代码注入导致远程命令执行漏洞详细分析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-20
+ · 作者：fastcoll111 · <a href="https://xz.aliyun.com/news/91327" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+Letta（前身为 MemGPT 项目）是一个开源的 AI Agent 框架，提供持久化记忆、多 Agent 编排与工具调用能力。CVE-2025-51482 是影响 Letta 0.7.12 版本的高危远程代码执行（RCE）漏洞，位于 REST API 端点 /v1/tools/run（对应函数 letta.server.rest_api.routers.v1.tools.run_tool_from_source）。该端点是 AI Agent 执行外部工具的核心能力入口，允许客户端提交任意 Python 源码由系统动态构造工具对象并执行。漏洞允许远程攻击者通过精心构造的载荷绕过预期的沙箱限制，在服务端执行任意 Python 代码和系统命令。
+
+二、时间线
+- 漏洞影响版本：Letta 0.7.12
+- CVE 编号：CVE-2025-51482
+- 分析文章发布日期：2026-01-20
+
+三、攻击原理
+1. 输入无校验透传：/v1/tools/run 端点直接接收用户提交的 source_code（任意 Python 源码字符串）和 env_vars（任意环境变量字典），全程无语法/语义安全校验与内容过滤，原始字符串直接透传至 server.run_tool_from_source。
+2. 认证/权限缺陷：代码中 actor = server.user_manager.get_user_or_default(user_id=actor_id) 存在变量未声明问题（可能抛出 NameError 或由全局上下文隐式注入）；更关键的是 get_user_or_default() 在无有效用户时返回默认系统用户，该用户通常拥有完整工具执行权限，导致未认证攻击者可能直接调用此高危接口。
+3. 沙箱回退机制缺陷：ToolExecutionSandbox 的路由逻辑为——若配置了 E2B API 密钥且工具非特权，则使用远程 E2B 沙箱（安全）；否则回退到本地沙箱。而默认部署通常未配置 E2B 密钥，系统自动回退到不安全的本地直接执行模式 run_local_dir_sandbox_directly。
+4. 主进程 exec() 执行：本地直接模式将用户代码写入临时 .py 文件后，在 Letta 服务主进程上下文中通过 compile() + exec() 直接执行，全局命名空间包含完整 __builtins__、__main__ 属性及用户可控的环境变量，未做任何模块访问与全局变量限制，完全信任并执行输入代码。
+5. 环境变量注入：环境变量合并优先级为 additional_env_vars &gt; agent_state &gt; 沙箱配置 &gt; 系统环境，攻击者提交的 env_vars 优先级最高，可覆盖 PYTHONPATH、LD_PRELOAD 等敏感变量进一步扩大攻击面。
+
+四、攻击详情
+完整攻击链为：HTTP POST /v1/tools/run → run_tool_from_source API 层（tools.py，无校验透传）→ server.run_tool_from_source（server.py，创建临时 Tool 对象）→ ToolExecutionSandbox.run()（沙箱路由，回退本地）→ run_local_dir_sandbox()（写入临时文件、合并环境变量）→ run_local_dir_sandbox_directly()（exec() 执行任意代码）。漏洞涉及文件：letta/server/rest_api/routers/v1/tools.py 与 letta/services/tool_executor/tool_execution_sandbox.py。文章给出的 POC 通过 POST 请求提交包含 os.popen(&#39;whoami&#39;).read() 的 Python 函数体，并注入 PYTHONPATH 环境变量，即可在服务端执行系统命令并回显结果。此外，异常处理逻辑将完整堆栈信息（含文件路径、行号、变量值）通过 HTTP 400/500 响应返回给客户端，造成额外信息泄露，便于攻击者侦察。
+
+五、攻击特征
+1. 典型的 AI Agent 工具执行安全缺陷：漏洞本质是 AI Agent 框架在&#39;安全执行 LLM/用户生成代码&#39;这一核心安全命题上的失败，属于 AI Agent 沙箱逃逸/沙箱失效类问题。
+2. 依赖不安全默认配置：利用默认部署未配置 E2B 远程沙箱密钥而回退到本地主进程执行的设计缺陷。
+3. 代码注入型 RCE：通过 exec() 在主进程上下文执行任意代码，权限等同于服务进程权限。
+4. 环境变量劫持：可覆盖 PYTHONPATH、LD_PRELOAD 等实现持久化或进一步提权。
+5. 潜在未授权访问：默认系统用户具备完整工具执行权限，攻击门槛低。
+6. 信息泄露辅助：错误响应回传完整堆栈，降低攻击者探测成本。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T00:11:33</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">漏洞来源
+影响版本
+Letta 0.7.12
+漏洞描述
+letta-ai Letta 0.7.12 中的 letta.server.rest_api.routers.v1.tools.run_tool_from_source 存在远程代码执行漏洞，允许远程攻击者通过精心构造的有效载荷向 /v1/tools/run 端点执行任意 Python 代码和系统命令，从而绕过预期的沙箱限制。
+漏洞成因
+位于
+/v1/tools/run
+的 REST API 端点（定义于
+letta/server/rest_api/routers/v1/tools.py
+）允许客户端提交任意 Python 源码（
+source_code
+）和环境变量（
+env_vars
+），系统在未进行任何安全校验的情况下，动态构造工具对象并交由本地沙箱执行。
+由于默认部署通常未配置 E2B 沙箱密钥，系统会自动回退到不安全的 本地直接执行模式（
+run_local_dir_sandbox_directly
+）。该模式在 Letta 服务主进程上下文中通过
+exec()
+直接运行用户提供的代码，且全局命名空间包含完整的
+__builtins__
+和用户可控的环境变量，导致攻击者可执行任意系统命令
+漏洞分析
+漏洞文件在letta/server/rest_api/routers/v1/tools.py中
+@router.post(&#34;/run&#34;, response_model=ToolReturnMessage, operation_id=&#34;run_tool_from_source&#34;)
+def run_tool_from_source(
+    server: SyncServer = Depends(get_letta_server),
+    request: ToolRunFromSource = Body(...),
+):
+    &#34;&#34;&#34;
+    Attempt to build a tool from source, then run it on the provided arguments
+    &#34;&#34;&#34;
+    actor = server.user_manager.get_user_or_default(user_id=actor_id)
+
+    try:
+        return server.run_tool_from_source(
+            tool_source=request.source_code,
+            tool_source_type=request.source_type,
+            tool_args=request.args,
+            tool_env_vars=request.env_vars,
+            tool_name=request.name,
+            tool_args_json_schema=request.args_json_schema,
+            tool_json_schema=request.json_schema,
+            actor=actor,
+        )
+    except LettaToolCreateError as e:
+        # HTTP 400 == Bad Request
+        print(f&#34;Error occurred during tool creation: {e}&#34;)
+        # print the full stack trace
+        import traceback
+
+        print(traceback.format_exc())
+        raise HTTPException(status_code=400, detail=str(e))
+
+    except Exception as e:
+        # Catch other unexpected errors and raise an internal server error
+        print(f&#34;Unexpected error occurred: {e}&#34;)
+        raise HTTPException(status_code=500, detail=f&#34;An unexpected error occurred: {str(e)}&#34;)
+处理请求函数：
+def run_tool_from_source(
+    server: SyncServer = Depends(get_letta_server),
+    request: ToolRunFromSource = Body(...),
+):
+server
+：通过依赖注入获取全局服务实例。
+request
+：从请求体解析为
+ToolRunFromSource
+模型，包含以下关键字段：
+source_code: str
+env_vars: dict
+args: dict
+、
+name: str
+、
+source_type: str
+等
+权限绕过代码
+actor = server.user_manager.get_user_or_default(user_id=actor_id)
+
+return server.run_tool_from_source(
+    tool_source=request.source_code,
+    tool_source_type=request.source_type,
+    tool_args=request.args,
+    tool_env_vars=request.env_vars,
+    tool_name=request.name,
+    actor=actor,
+)
+变量
+actor_id
+在函数作用域中未声明，实际运行会抛出
+NameError
+。但在某些 Letta 版本中，可能通过全局上下文或中间件隐式注入。更常见的是：
+get_user_or_default()
+在无有效用户时返回默认系统用户，该用户通常拥有完整工具执行权限。导致未认证用户可调用此高危接口。直接传递危险参数：
+tool_source=request.source_code
+：原始字符串透传；
+tool_env_vars=request.env_vars
+：任意字典透传；
+这些参数将被送入
+server.run_tool_from_source
+，不做任何过滤。
+异常处理
+工具创建错误
+except LettaToolCreateError as e:
+    print(traceback.format_exc())
+    raise HTTPException(status_code=400, detail=str(e))
+打印完整堆栈（含文件路径、行号、变量值）；错误信息返回给客户端
+其他意外错误
+except Exception as e:
+        # Ca
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>【CVE-2026-28451】OpenClaw SSRF漏洞代码层面原理分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>【CVE-2026-28451】OpenClaw SSRF漏洞代码层面原理分析</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：【CVE-2026-28451】OpenClaw存在的SSRF 漏洞代码层面原理分析</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-03-11
+ · 作者：云逸 · <a href="https://xz.aliyun.com/news/91714" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：提示词注入、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+OpenClaw是一款广泛应用于企业办公与协作场景的智能自动化AI Agent工具，与飞书平台深度集成。其低于2026.2.14版本的飞书（Feishu）扩展中存在服务端请求伪造（SSRF）漏洞（CVE-2026-28451）。攻击者可通过sendMediaFeishu函数和Markdown图片处理功能，在无SSRF防护的情况下让服务端请求攻击者控制的远程URL，并将响应重新上传为飞书媒体文件。
+
+时间线：
+- 受影响版本：&lt; 2026.2.14
+- 修复版本：&gt;= 2026.2.14（引入带SSRF防护的loadWebMedia()与fetchRemoteMedia()安全函数）
+- 文章发布日期：2026-03-11，属于漏洞修复后的代码层面复盘分析
+
+攻击原理：
+1. SSRF漏洞成因（两处）：
+（1）extensions/feishu/src/media.ts中的sendMediaFeishu函数将参数mediaUrl直接传入fetch()，既未验证URL是否指向内网地址，也无大小限制（可能导致资源耗尽）；
+（2）extensions/feishu/src/docx.ts中的processImages/downloadImage在处理Markdown图片时，接收到url参数后直接fetch()发起请求，无任何过滤。
+2. 提示词注入触发机制：文章详细解析了AI工具调用的完整链路——用户输入提示词→LLM意图理解与语义分析→工具选择与匹配→参数提取与验证→工具函数执行。攻击者需构造恶意提示词，诱导LLM在语义匹配、参数匹配、上下文一致性判断中选择调用sendMediaFeishu函数，从而触发SSRF漏洞。这正是典型的提示词注入攻击：通过恶意构造的提示词让模型执行攻击者想要达到的效果。
+
+攻击详情：
+- 攻击者可在Markdown内容中嵌入内网URL，利用服务端直接fetch实现SSRF攻击，探测并访问内网资源，且响应会被重新上传为飞书媒体文件，形成数据外带通道。
+- 文章归纳了AI Agent安全的三层防御缺失场景：AI决策层（缺少执行前的安全检查）、工具定义层（工具描述过于宽泛、无安全边界）、函数实现层（直接fetch、无SSRF防护），本漏洞即属于函数实现层缺失。
+
+攻击特征：
+- 该漏洞呈现出&#39;提示词注入+SSRF&#39;的组合利用链特征：以AI Agent的工具调用机制作为漏洞触发入口，将传统Web安全漏洞（SSRF）嫁接到AI自动化流程中，攻击面从纯网络层扩展到语义层。
+- 修复方案体现纵深防御思想：使用内置SSRF防护的loadWebMedia()替代直接fetch；将不受控的原生网络请求交给飞书官方受控的安全媒体接口处理，由平台层统一拦截SSRF、大小溢出、文件类型等风险。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T22:53:55</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>【CVE-2026-28451】OpenClaw存在的SSRF 漏洞代码层面原理分析</p>
+    <div class="analysis" style="white-space:pre-wrap;">文章前言：
+随着 AI 技术在日常办公与企业协作中的广泛普及，以 OpenClaw 为代表的智能自动化工具凭借高效、灵活的扩展能力，迅速成为提升工作效率的重要支撑。其与飞书等平台的深度集成，极大简化了流程操作，让 AI 能力真正走进业务场景，为用户带来切实便利。然而，在工具快速迭代与广泛应用的背后，安全问题同样不容忽视。 本文将结合关键代码，对 OpenClaw 低于 2026.2.14 版本中 Feishu 扩展存在的
+服务端请求伪造（SSRF）漏洞
+成因与官方修复方案进行简要分析，为相关开发者及安全从业人员提供参考。
+一、漏洞基础信息
+项目
+内容
+CVE编号
+CVE-2026-28451
+漏洞简介
+OpenClaw版本 &lt; 2026.2.14 的Feishu扩展存在服务端请求伪造(SSRF)漏洞，攻击者可通过sendMediaFeishu函数和markdown图片处理功能，在没有SSRF防护的情况下获取攻击者控制的远程URL，并将响应重新上传为Feishu媒体文件
+影响版本
+&lt; 2026.2.14
+修复版本
+&gt;= 2026.2.14
+二、源码获取与定位
+2.1 源码下载地址
+https://codeload.github.com/openclaw/openclaw/zip/refs/tags/v2026.2.13
+三、漏洞成因分析
+前置知识：
+fetch 方法介绍:
+fetch 是现代浏览器和 Node.js 提供的HTTP 请求 API，用于异步获取网络资源。
+3.1 漏洞代码逻辑缺陷
+ssrf1: sendMediaFeishu函数的URL直接获取
+漏洞代码(受影响版本):
+定位sendMediaFeishu函数
+extensions/feishu/src/media.ts#sendMediaFeishu()
+将获取到的参数mediaUrl的值直接传入fetch方法
+export async function sendMediaFeishu(params: {
+
+  // 漏洞核心: 直接使用fetch()获取mediaUrl,无SSRF防护
+  if (mediaUrl) {
+    // 问题1: 没有验证URL是否指向内网地址
+    // 问题2: 没有大小限制,可能导致资源耗尽
+    const response = await fetch(mediaUrl);  // 直接fetch!
+    const buffer = Buffer.from(await response.arrayBuffer());
+  }
+}
+疑问？？？
+漏洞利用的时候怎么确保触发sendMediaFeishu 这个方法呢？
+要解决这个疑问，首先我们要明白AI 工具调用的核心原理是什么？
+在 OpenClaw 系统中,从用户输入到工具执行的完整流程如下:
+用户输入提示词
+        ↓
+[1] 意图理解与语义分析 (LLM)
+        ↓
+[2] 工具选择与匹配 (Tool Registry)
+        ↓
+[3] 参数提取与验证 (Parameter Parsing)
+        ↓
+[4] 工具函数执行 (sendMediaFeishu)
+        ↓
+[5] 结果返回与展示
+可以看到，我们在发送提示词后LLM会先根据我们的语义分析去理解我们的意图，其中包括
+语义匹配/参数匹配/上下文一致性
+，然后根据我们的意图去选择相应的工具来处理，所以我们就需要在输入的问题中构造我们的提示词从而让LLM相应得调用sendMediaFeishu，也就是我们希望它调用得方法，从而触发漏洞利用，这就是网上常说得提示词注入攻击，通过恶意构造得提示词来让模型执行攻击者想要达到的效果
+当然，前提是模型没有做相对应的防御措施，这里我简单列举一下三种情况：
+AI 决策层:
+缺少执行前的安全检查
+工具定义层:
+工具描述过于宽泛,没有安全边界
+函数实现层:
+就如我们现在分析的这个，就是直接 fetch,没有 SSRF 防护
+我们看一下修复后的代码（2026.2.14）
+修复后的代码:
+使用加固的loadWebMedia()替代直接fetch
+loadWebMedia - 内置 SSRF 防护
+ssrf2: DocX Markdown图片处理
+漏洞代码:
+extensions/feishu/src/docx.ts#processImages
+processImages 函数用于处理 Markdown 中的图片并上传到飞书文档
+截至到downloadImage都没有发现任何过滤方法，跟进downloadImage查看实现
+可以看到downloadImage接受到url参数后直接将值传到了fetch()发起请求，没有丝毫过滤，导致了ssrf漏洞的出现
+漏洞原理:
+处理用户提供的markdown内容时,提取图片URL
+直接使用
+fetch(imageUrl)
+获取图片,同样缺少SSRF防护
+攻击者可在markdown中嵌入内网URL,实现SSRF攻击
+​
+代码修复:
+使用安全的fetchRemoteMedia()
+把不受控的原生网络请求，交给飞书官方受控的安全媒体接口处理，让平台层拦截所有 SSRF、大小溢出、文件类型风险。
+参考链接
+https://nvd.nist.gov/vuln/detail/CVE-2026-28451</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

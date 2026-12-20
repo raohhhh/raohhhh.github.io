@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI辅助下的银狐样本分析实战（一） - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>AI辅助下的银狐样本分析实战（一）</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-06-02
+ · 作者：Wandering · <a href="https://xz.aliyun.com/news/92229" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、防御规避、恶意进程检测、权限提升、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+本文是针对国内知名黑产远控木马家族&#34;银狐&#34;的一次实战应急响应与样本逆向分析记录。受害者电脑被黑客控制，用于向微信群群发广告，发完后被远程关机。作者受托进行主机排查、后门清除，并对样本开展深度逆向分析，全程借助AI大模型（Claude、Gemini）辅助解读，属于典型的主机侧威胁检测与恶意样本分析案例。
+
+二、时间线
+- 2026.4.6 12:53：受害者发现电脑被黑（微信群发广告后被远程关机）；
+- 4.6：作者通过系统日志（事件ID 1074）定位关机时间，任务管理器发现伪装为JCEF Helper的恶意进程pcRFjwAb.exe（SYSTEM权限，PID 8872/20020），落地于C:\Users\Public\Videos\5933Xnen；
+- 4.6：借助Autoruns定位银狐创建的系统服务，sc delete删除后门，attrib -s -a -h取消文件隐藏，完成应急处置；
+- 其后某日：受害者重启后木马再次上线，证明存在持久化维权机制；
+- 2026-06-02：文章发布，静态逆向、AI辅助分析与沙箱比对已完成。
+
+三、攻击原理
+1. DLL侧加载（白加黑）：合法签名白文件pcRFjwAb.exe（伪装Java Chromium Embedded Framework Helper）作为宿主，Windows加载器从同目录加载恶意libcef.dll；
+2. 导出表伪造：恶意DLL伪造与真实CEF组件完全一致的38个导出函数，其中11个关键函数（如cef_execute_process）为仅含retn指令的空壳，满足exe导入表要求避免加载失败；
+3. 执行链：TLS回调（DllMain之前）初始化 → DllMain（CFF混淆）→ exe调用cef_api_hash时触发真正恶意逻辑 → VirtualProtect修改内存权限（只读→可执行）→ 解密执行Shellcode → 读取View.conf（C2配置）与README.md（加密载荷）→ 连接C2建立远控通道；
+4. 自清理机制：exe通过CreateToolhelp32Snapshot枚举进程找到父进程PID，创建监控线程以WaitForSingleObject死锁监听，父进程退出即ExitProcess(0)自终止，避免孤儿进程暴露；
+5. 持久化：利用已获取的管理员权限注册Windows服务，开机由SCM以SYSTEM权限拉起（Session 0，用户登录前即连接C2）。
+
+四、攻击详情
+- 样本组成：pcRFjwAb.exe（604KB，MD5 c9f234656cc0854941d94464a097353b，合法CEF Helper侧加载宿主）、libcef.dll（512MB，MD5 ee8848acb44a986f4b0450a75e413d4b，恶意DLL，MinGW-w64编译）、View.conf（510B，加密C2配置）、README.md（280KB，多段加密载荷容器，含[85 21]magic头、[FF FF]段分隔符及6个独立加密段）；
+- 落地路径C:\Users\Public\Videos为全用户默认可读写目录，规避写入敏感目录触发的UAC弹窗实现静默落地，并设置+s+a+h系统级隐藏属性在资源管理器中隐形；
+- 沙箱与真机行为差异：沙箱中落地temp目录，释放的libcef.dll仅102MB且MD5不同（e093b64fac5ebd1fe1a89ab54a2bb09b），捕获到sleep 1898秒的反沙箱行为，而真机记录sleep为1秒；
+- IOC：域名subduedcurvy.yachts。
+
+五、攻击特征（防御规避为主）
+1. 白加黑信任链：高信誉签名白程序带起恶意DLL，绕过杀软签名校验；
+2. 文件膨胀：.text段填充垃圾数据至512MB（实际有效代码仅约31KB），超出沙箱/杀软文件大小扫描上限（多数沙箱不处理超100MB文件）；
+3. CFF控制流平坦化：67个有效函数全部混淆，cef_api_hash达1551字节/106个基本块的魔数驱动状态机，极大拉长蓝队逆向响应时间；
+4. 非主流编译器：使用MinGW-w64（GCC）而非MSVC，绕过针对MSVC训练的PE结构启发式检测规则；
+5. TLS回调前置：在OEP/DllMain之前执行恶意逻辑，绕过无法正确模拟TLS回调的沙箱与初级调试器；
+6. 载荷分离与强加密：DLL内无敏感字符串，配置与载荷以独立加密文件存放，规避静态特征扫描；
+7. 反沙箱：异常sleep时长、沙箱与真机的文件体积/MD5/落地路径均存在差异；
+8. 持久化与权限跃迁：以Windows服务实现开机SYSTEM权限驻留（服务注册兼具持久化与admin→SYSTEM权限提升双重属性），并伴随注册表操作记录。
+
+六、AI辅助分析的价值与局限
+作者分别咨询Claude与Gemini解读README.md多窗口弹出之谜：Claude推测其为多段加密容器（部分段为注册表操作日志、部分为二进制payload），Gemini则指出其&#34;minifilter透明加解密+主动弹窗&#34;推论在驱动层I/O逻辑与黑客OpSec（不会主动自首暴露作案记录）两方面均不成立。两模型结论相左，MCP连接提取解密密钥亦失败，明文还原搁置。该案例展示了AI辅助逆向的潜力（快速生成结构化假设）与局限（存在幻觉与逻辑漏洞，需人工验证）。
+
+七、标签匹配说明
+文章核心内容为主机侧威胁检测与应急响应（事件日志1074定位、Autoruns排查、后门清除）、恶意进程检测（识别伪装JCEF Helper且以SYSTEM运行的异常进程）、大量防御规避手法剖析（侧加载、文件膨胀、CFF混淆、TLS回调、反沙箱、隐藏属性等）、持久化（服务驻留、注册表维权）及权限提升（服务注册实现SYSTEM权限跃迁）。需说明：虽标题含&#34;AI辅助&#34;且原始标签为AI专栏，但文中AI仅作为逆向分析辅助工具，未涉及AI系统自身安全（AI攻击、提示词注入、AI Agent安全），故不匹配AI安全类标签；银狐属黑产牟利团伙，文章亦未呈现APT式长期定向渗透特征，故不匹配APT攻击。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T21:32:26</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">一、起因
+2026.4.6 12:53，朋友告诉我说他的电脑被黑了，黑客用他的电脑给微信群里面群发广告，发完之后就给他电脑关机了
+二、初步排查
+第一次很漫无目的的检查，无果，想了一会想到一个关键点：“发完之后就给他电脑关机了”
+我突然想到关机行为必然会在系统日志中留下记录
+Win + R，输入eventvwr.msc打开系统日志，搜索事件ID为1074，按照时间定位
+任务管理器搜索pcRFjwAb.exe，有两个进程，描述是Java Chromium Embedded Framework (JCEF) Helper，启动用户名是system，pid是8872，20020，文件目录是C:\Users\Public\Videos\5933Xnen，到这里已经是十拿九稳了，因为这里有几个关键点：
+C:\Users\Public是Windows中所有用户都拥有读写权限的目录，这里是木马落地的热门地点，就像/tmp一样。更离谱的是exe居然在Videos目录里。
+随机生成的8位字母名，通常是CS、MSF或者某些免杀加载器随机生成的混淆名
+名字是pcRFjwAb.exe，描述却是Java Chromium Embedded Framework (JCEF) Helper
+真正的JCEF Helper只是一个图形界面渲染辅助进程，它只会以当前登录的普通用户身份运行，不会是system。
+打开文件所在位置，可以看到一个包含如下文件的文件夹
+dll文件有500MB，而exe相比之下很小，只有604KB
+定位到这里就可以去看一下外联IP了
+威胁情报
+三、后门清除
+4.6是第一次中毒，今天是第二次了，我问朋友这段时间里有没有关机，他说关过，关过机器还能再上线说明做了维权，记事本打开readme.md同一时间蹦出了好几个txt的窗口，这里不知道是什么原因，记事本的内容是对注册表的操作记录，还有一些乱码，既然动了注册表意味着可能做了维权，所以排查一下后门
+这里借助Autoruns工具进行排查，定位到后门路径后就很容易筛查了，很快就定位到银狐创建的一项服务
+禁用
+sc delete删除服务
+到这里应急就结束了，不过在我打算打包样本的时候发现这个文件夹做了隐藏
+attrib -s -a -h取消隐藏
+四、样本分析（AI）
+4.1 样本概览
+文件
+大小
+MD5
+说明
+pcRFjwAb.exe
+604KB
+c9f234656cc0854941d94464a097353b
+合法CEF Helper，DLL侧加载宿主
+libcef.dll
+512MB
+ee8848acb44a986f4b0450a75e413d4b
+恶意DLL，体积膨胀+CFF混淆
+View.conf
+510B
+-
+加密配置文件（二进制数据）
+README.md
+280KB
+-
+加密载荷/Shellcode（二进制数据）
+4.2 pcRFjwAb.exe 分析
+pcRFjwAb.exe 是一个合法的 CEF（Chromium Embedded Framework）辅助进程，使用 MSVC/C++ 编译，导入了38个
+libcef.dll
+的导出函数。它本身不包含任何恶意代码，攻击者利用它作为
+DLL侧加载（DLL Sideloading）
+的宿主。
+启动流程：
+1. **进程监控线程**：启动后第一步不是执行CEF逻辑，而是调用 `CreateToolhelp32Snapshot` + `Process32FirstW/NextW`遍历进程快照，找到自身的父进程PID，然后以 `SYNCHRONIZE`（0x100000）权限 `OpenProcess` 打开父进程句柄。随后用`_beginthreadex` 创建监控线程，该线程执行 `WaitForSingleObject(父进程句柄, INFINITE)`，一旦父进程退出就调用`ExitProcess(0)` 自我终止。这是一种**自清理机制**——父进程结束后木马进程不会残留。
+
+2. **DLL验证**：调用 `cef_api_hash(0)` 获取DLL返回的API哈希字符串，与硬编码值`504dbb53deeebd11a16ea01533c5d9ecfa6be555` 比对，确认加载的是&#34;正确&#34;的DLL。
+3. **执行CEF流程**：验证通过后调用 `cef_execute_process()`。但实际上恶意DLL中这个函数是一个空壳（只有一条 `retn`指令），真正的恶意逻辑在 `cef_api_hash` 被调用时已经触发。
+4.3 恶意DLL分析
+这个DLL是整个攻击的核心，使用
+MinGW-w64（GCC）
+编译，与exe的MSVC编译风格形成鲜明对比。
+体积膨胀：
+DLL的
+.text
+代码段大小为512MB（0x20008000），但实际有效代码仅67个函数。绝大部分空间被无意义的填充数据占据，这是典型的
+文件膨胀（File Inflation/Pumping）
+手法，目的是：
+超出杀软/沙箱的文件大小扫描上限（很多沙箱默认不处理超过100MB的文件）
+增加上传到在线分析平台的难度
+减慢逆向分析工具的加载速度
+导出函数伪装：
+DLL导出了与真正
+libcef.dll
+完全一致的38个函数名，但其中
+11个关键函数（包括
+cef_execute_process
+、
+cef_get_path
+、
+cef_log
+等）全部指向同一个地址
+0x180003B40
+，该地址只有一条
+retn
+指令——纯粹的空壳函数。这样做是为了满足exe的导入表要求，避免加载失败。
+CFF控制流平坦化：
+DLL中所有有实际逻辑的函数均采用了
+控制流平坦化（Control Flow Flattening）
+混淆：
+cef_api_hash
+：1551字节，
+106个基本块
+，通过大量 switch-case和魔数（如3689580290、-605387006等）构建状态机，将原始逻辑打散
+DllMain
+：同样被CFF混淆，使用嵌套switch和数值比较隐藏真实控制流
+底层函数
+sub_180001BC0
+（2413字节，98个基本块）和
+sub_180002530
+（1501字节，58个基本块）也全部采用CFF
+TLS回调：
+DLL注册了两个TLS回调函数，在
+DllMain
+之前执行：
+TlsCallback_0
+：DLL_PROCESS_ATTACH 时调用初始化函数
+TlsCallback_1
+：DLL_PROCESS_DETACH / DLL_THREAD_DETACH 时清理资源
+关键API调用：
+VirtualProtect
+：修改内存页属性（将只读/不可执行内存改为可执行），用于内存中解密和执行Shellcode
+Sleep(0x3E8)
+：循环等待1秒，用于线程同步，也有一定反沙箱效果
+VirtualQuery
+：查询内存页信息，配合 VirtualProtect 使用
+_InterlockedCompareExchange64
+：原子操作实现线程安全的DLL初始化锁
+推测执行流程：
+加载DLL → TLS回调初始化 → DllMain（CFF混淆）→ exe调用
+cef_api_hash
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

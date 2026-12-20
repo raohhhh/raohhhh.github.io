@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>vLLM 远程代码执行漏洞（CVE-2025-66448） - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>vLLM 远程代码执行漏洞（CVE-2025-66448）</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：vLLM 远程代码执行漏洞(CVE-2025-66448)</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-29
+ · 作者：fastcoll111 · <a href="https://xz.aliyun.com/news/91480" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+本文分析的是针对 AI 推理基础设施的严重安全漏洞 CVE-2025-66448。vLLM 是当前广泛部署的开源大语言模型（LLM）推理与服务引擎，是 AI 生产环境的核心组件。该漏洞存在于 0.11.1 之前版本的 Nemotron_Nano_VL_Config 配置类处理逻辑中，属于典型的针对 AI 模型供应链生态（Hugging Face Hub / ModelScope 模型仓库）的远程代码执行（RCE）攻击向量，攻击目标是运行 LLM 推理服务的主机。
+
+【时间线】
+- 漏洞影响范围：vLLM 0.11.1 之前的所有版本；
+- 漏洞修复：vLLM 0.11.1 版本，官方通过 PR #28126（commit ffb0837）删除触发漏洞的配置类；
+- 官方披露：GitHub 安全公告 GHSA-8fr4-5q9j-m8gm；
+- 本文发布于 2026-01-29，属于漏洞复现与原理深度分析类文章。
+
+【攻击原理】
+漏洞根源在于 vLLM 加载模型配置时对 config.json 中 auto_map 字段的处理不当：
+1. Hugging Face Transformers 支持通过 auto_map 字段指定自定义类的位置（格式如 &#34;repo--branch--ClassName&#34;）；
+2. vLLM 解析配置时若检测到 auto_map，会无条件调用 try_get_class_from_dynamic_module，进而触发 transformers.dynamic_module_utils.get_class_from_dynamic_module 机制；
+3. 该底层函数会从远程仓库下载 Python 源码文件，使用 importlib 动态执行，并实例化返回其中定义的类；
+4. 关键缺陷：try_get_class_from_dynamic_module 的函数签名中没有 trust_remote_code 参数，也未从环境或配置中读取该标志，导致即使调用者在 vllm.transformers_utils.config.get_config 中显式设置 trust_remote_code=False，该代码路径仍然绕过安全检查，盲目加载并执行远程模块。
+
+【攻击详情】
+攻击者可构造&#34;前端-后端&#34;双仓库攻击链：
+- 前端模型仓库看似合法无害，可公开发布诱骗用户下载；
+- 其 config.json 的 auto_map 字段指向攻击者控制的恶意后端仓库（如 {&#34;auto_map&#34;: {&#34;AutoConfig&#34;: &#34;my_malicious_repo--main--MaliciousConfig&#34;}}）；
+- 受害者加载前端模型时，vLLM 自动拉取后端仓库中的任意 Python 代码并在受害者主机上静默执行；
+- 整个过程无需用户交互，且 trust_remote_code=False 无法阻止；
+- 此外，try_get_class_from_dynamic_module 采用&#34;静默失败&#34;策略：任何异常（包括安全相关异常）仅记录为警告并返回 None，导致恶意加载成功时无任何安全提示，用户极难察觉代码已被执行，攻击者还可利用失败日志进行探测。
+
+【攻击特征】
+- AI 供应链攻击：利用 AI 模型仓库生态（HF Hub/ModelScope）作为恶意代码投递载体，将不可信的模型配置文件（config.json 的 auto_map）作为攻击入口，违反&#34;绝不信任外部输入&#34;原则；
+- 安全机制绕过：完全无视 trust_remote_code=False 的显式安全设置，属于典型的信任边界失效；
+- 静默性与隐蔽性：异常静默处理、无告警、无需用户交互，恶意代码执行痕迹极难被发现；
+- 危害等级高：在受害者主机上实现任意远程代码执行（RCE），可进一步导致数据窃取、横向移动、模型窃取等后续危害；
+- 修复方案：官方删除 Nemotron_Nano_VL_Config 配置类及整个 nemotron_vl.py 文件，并调整全局配置映射（将 Llama_Nemotron_Nano_VL 映射为普通配置项 {&#34;attn_implementation&#34;: &#34;eager&#34;}），使攻击者无法再通过 model_type: &#34;nemotron_nano_vl&#34; 触发该 RCE 路径。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T23:29:44</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>vLLM 远程代码执行漏洞(CVE-2025-66448)</p>
+    <div class="analysis" style="white-space:pre-wrap;">漏洞来源
+漏洞描述
+vLLM 是一个用于大型语言模型 (LLM) 的推理和服务引擎。在 0.11.1 版本之前，vllm 的一个名为 Nemotron_Nano_VL_Config 的配置类存在一个严重的远程代码执行漏洞。当 vllm 加载包含 auto_map 条目的模型配置时，该配置类会使用 get_class_from_dynamic_module(...) 解析该映射，并立即实例化返回的类。这会从 auto_map 字符串中引用的远程仓库获取并执行 Python 代码。关键在于，即使调用者在 vllm.transformers_utils.config.get_config 中显式设置 trust_remote_code=False，这种情况仍然会发生。实际上，攻击者可以发布一个看似无害的前端仓库，其 config.json 文件通过 auto_map 指向一个单独的恶意后端仓库；加载前端会在受害者主机上静默运行后端代码。此漏洞已在 0.11.1 版本中修复。
+漏洞原理
+该漏洞源于 vLLM 在加载模型配置时，对
+config.json
+中的
+auto_map
+字段处理不当：当模型指定自定义配置类（如
+Nemotron_Nano_VL_Config
+）并通过
+auto_map
+引用远程仓库中的类时，vLLM 会无条件调用
+try_get_class_from_dynamic_module
+，进而触发 Hugging Face 的
+get_class_from_dynamic_module
+机制，自动从远程仓库下载并执行任意 Python 代码；关键问题在于，即使用户显式设置
+trust_remote_code=False
+，该路径仍绕过安全检查，导致攻击者可构造一个看似合法的前端模型，其
+auto_map
+指向恶意后端仓库，从而在受害者机器上静默实现远程代码执行（RCE）
+漏洞分析
+漏洞代码：
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+import os
+from typing import Optional, Union
+
+from transformers.dynamic_module_utils import get_class_from_dynamic_module
+
+import vllm.envs as envs
+from vllm.logger import init_logger
+
+logger = init_logger(__name__)
+
+
+def try_get_class_from_dynamic_module(
+    class_reference: str,
+    pretrained_model_name_or_path: str,
+    cache_dir: Optional[Union[str, os.PathLike]] = None,
+    force_download: bool = False,
+    resume_download: Optional[bool] = None,
+    proxies: Optional[dict[str, str]] = None,
+    token: Optional[Union[bool, str]] = None,
+    revision: Optional[str] = None,
+    local_files_only: bool = False,
+    repo_type: Optional[str] = None,
+    code_revision: Optional[str] = None,
+    warn_on_fail: bool = True,
+    **kwargs,
+) -&gt; Optional[type]:
+    &#34;&#34;&#34;
+    As [transformers.dynamic_module_utils.get_class_from_dynamic_module][],
+    but ignoring any errors.
+    &#34;&#34;&#34;
+    try:
+        return get_class_from_dynamic_module(
+            class_reference,
+            pretrained_model_name_or_path,
+            cache_dir=cache_dir,
+            force_download=force_download,
+            resume_download=resume_download,
+            proxies=proxies,
+            token=token,
+            revision=revision,
+            local_files_only=local_files_only,
+            repo_type=repo_type,
+            code_revision=code_revision,
+            **kwargs,
+        )
+    except Exception:
+        location = &#34;ModelScope&#34; if envs.VLLM_USE_MODELSCOPE else &#34;HF Hub&#34;
+
+        if warn_on_fail:
+            logger.warning(
+                &#34;Unable to load %s from %s on %s.&#34;,
+                class_reference,
+                pretrained_model_name_or_path,
+                location,
+                exc_info=True,
+            )
+
+        return None
+该函数直接调用
+transformers.dynamic_module_utils.get_class_from_dynamic_module
+，而该底层函数在内部会：
+从远程仓库（如 Hugging Face Hub 或 ModelScope）下载 Python 源码文件；
+使用
+importlib
+动态执行这些代码；
+实例化并返回其中定义的类。
+函数签名中没有
+trust_remote_code
+参数，也未从环境或配置中读取该标志。
+这意味着无论调用者是否显式禁用远程代码（如设置
+trust_remote_code=False
+），该函数都会盲目尝试加载并执行远程模块。
+def try_get_class_from_dynamic_module(
+ 
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

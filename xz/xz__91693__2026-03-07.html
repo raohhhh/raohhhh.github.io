@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI辅助下的多层混淆VBE样本分析实战 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>AI辅助下的多层混淆VBE样本分析实战</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-03-07
+ · 作者：云*3 · <a href="https://xz.aliyun.com/news/91693" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、无文件攻击、防御规避、恶意进程检测        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+本文是一篇主机侧恶意样本分析实战文章，分析对象为伪装成电汇转账文档的VBE恶意脚本样本（WIRE TRANSFER.vbe，SHA256: 13f242af42d4c52578984b8ebd74fabdc6d302332b93863b7bf6264c68add1eb）。该样本采用VBS→PowerShell→.NET三层嵌套混淆结构，结合AES-256-CBC加密与进程挖空内存注入技术，最终在内存中释放Remcos RAT商业远控木马。文章同时展示了AI辅助分析在多层混淆恶意代码检测中的应用价值。
+
+二、攻击链时间线（执行流程）
+1. 第一层（VBE脚本）：主程序入口调用ExecuteCommand(inputCommand)，利用MSXML2.DOMDocument.6.0与ADODB.Stream组件将inputCommand参数Base64解码还原为PowerShell脚本，静默写入C:\Temp\script_随机名.ps1执行；
+2. 第二层（PowerShell脚本）：解码后的脚本包含$CipherMatrix加密数据矩阵、$KeyCipher密钥密文与$VectorCipher向量密文，通过AES-256-CBC（PKCS7填充、256位密钥、128位块）解密出第三层脚本，并经Invoke-StealthExecution多种执行向量（脚本块执行、临时文件执行、powershell -EncodedCommand）运行；
+3. 第三层（.NET注入）：解密后的脚本指定.NET Framework内置合法工具Aspnet_compiler.exe作为宿主进程，通过反射动态加载.NET程序集$moduleBytes，调用MAFFIA.ProcessHollowing.Execute方法完成注入；
+4. 进程挖空执行链：Execute()入口→EicrYCkt0()创建挂起进程→vJ9qKNdyP()核心注入（VirtualAllocEx，12288U=MEM_COMMIT|MEM_RESERVE）→ASt0c7rNC()通过ResumeThread恢复执行；
+5. 最终载荷：Remcos RAT在Aspnet_compiler.exe进程内存中运行，同时落地C:\ProgramData\lalas\polizoci.exe。
+
+三、攻击原理
+- 多层嵌套混淆：VBE→PowerShell→.NET逐层封装，每层通过Base64编码与AES加密隐藏下一层载荷，静态特征极难直接提取；
+- 进程挖空：将合法系统进程挂起后掏空其内存映像，注入恶意代码后恢复线程执行，进程外观完全合法；
+- 无文件攻击特性：恶意代码仅在内存中执行，落地的polizoci.exe与Aspnet_compiler.exe文件本身不含恶意特征，沙箱与杀软均不报毒，动态沙箱亦未见明显外联行为。
+
+四、攻击详情（Remcos RAT能力）
+- 木马识别：Remcos v7.2.0 Pro（BreakingSecurity.net出品），以管理员权限运行，具备看门狗模块自动重启；
+- 键盘记录：离线键盘记录器（记录至本地文件）与在线键盘记录器（实时回传C2），并监控剪贴板复制粘贴内容；
+- 凭证窃取：窃取Chrome、Firefox、IE浏览器保存的密码与Cookie，并具备清除痕迹功能；
+- 网络功能：Socket通信、反向连接、端口转发、文件上传下载；
+- 隐藏手段：使用非常规NT路径格式\??\C:\ProgramData\lalas\polizoci.exe，藏匿于ProgramData目录。
+
+五、攻击特征与检测方法
+- 混淆特征：三层嵌套+多层Base64+AES-256-CBC加密，方法名随机化混淆（如tNX6NKYFE、vJ9qKNdyP）；
+- 防御规避特征：进程挖空注入合法签名工具Aspnet_compiler.exe实现伪装、落地文件无恶意特征、静默失败退出；
+- 恶意进程检测方法：因内存注入特性，需使用procdump提前监听并dump进程内存（procdump -ma -t -w aspnet_compiler.exe），再经strings提取字符串确认木马家族与行为指标；对$moduleBytes经dnSpy反编译后可定位进程挖空API调用特征。
+
+六、AI辅助分析价值
+AI在本次主机威胁检测中发挥了关键作用：从内存dump字符串中快速定位病毒特征、结合间接特征（API常量、错误信息）分析混淆代码、指导反编译与内存dump等分析路径。文章同时建议将AI注释与人工总结相互验证，且分析者需具备病毒分析流程基础，避免被AI误导。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T22:58:02</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">一、样本概况
+文件名称：WIRE TRANSFER.vbe
+文件类型：VBE脚本
+SHA256:13f242af42d4c52578984b8ebd74fabdc6d302332b93863b7bf6264c68add1eb
+MD5:02b6c70e4ecf6d5a5e934e318af99011
+SHA1:8bb0d7a404548309c452e530319d8889ce195453
+二、代码分析
+分为2步
+a：直接使用AI分析：对整个代码执行逻辑有个大概的印象
+b：让AI对每句代码加上注释后分析：通过注释后得代码，无论是人工还是Ai都会分析得更加准确，下面是根据注释后的代码分析结果
+1、初始vbe样本分析（第一层）
+1-1、静态分析
+查看代码末尾的主程序入口，发现核心代码为ExecuteCommand(inputCommand)
+&#39; 主程序入口：若 inputCommand 非空则调用 ExecuteCommand 执行
+If inputCommand &lt;&gt; &#34;&#34; Then
+    execStatus = ExecuteCommand(inputCommand)
+    If execStatus Then
+        &#39; 静默成功退出，返回码 0
+        WScript.Quit 0
+    Else
+        &#39; 静默失败退出，返回码 1
+        WScript.Quit 1
+    End If
+Else
+    &#39; inputCommand 为空，静默失败退出
+    WScript.Quit 1
+End If
+ExecuteCommand将inputCommand参数进行base64解码，并输出powershell脚本，得知病毒代码核心逻辑在inputCommand中，以下为代码分析
+ExecuteCommand函数内存代码片段：将传入得参数进行base64解码
+#ExecuteCommand函数内存代码片段
+ &#39; 声明 MSXML2.DOMDocument.6.0 对象 xmlDoc 用于 Base64 解码
+    Dim xmlDoc, dataNode, stream, decodedContent
+    Set xmlDoc = CreateObject(&#34;MSXML2.DOMDocument.6.0&#34;)
+    &#39; 创建一个名为 base64 的节点，用于存放 Base64 数据
+    Set dataNode = xmlDoc.createElement(&#34;base64&#34;)
+    &#39; 设置节点数据类型为 bin.base64，表示二进制 Base64
+    dataNode.DataType = &#34;bin.base64&#34;
+    &#39; 将清理后的命令作为 Base64 文本写入节点
+    dataNode.Text = cleanCmd
+    
+    &#39; 创建 ADODB.Stream 对象用于流式读写
+    Set stream = CreateObject(&#34;ADODB.Stream&#34;)
+    &#39; 设置流类型为二进制（1）
+    stream.Type = 1
+    &#39; 打开流
+    stream.Open
+    &#39; 将 Base64 节点解码后的二进制数据写入流
+    stream.Write dataNode.NodeTypedValue
+    &#39; 将流位置重置到开头
+    stream.Position = 0
+    &#39; 切换流类型为文本（2）
+    stream.Type = 2
+    &#39; 设置字符集为 UTF-8，确保正确解码
+    stream.Charset = &#34;utf-8&#34;
+    &#39; 读取流中全部文本内容到 decodedContent
+    decodedContent = stream.ReadText
+    &#39; 关闭流
+    stream.Close
+    
+    &#39; 如果解码后内容为空，则返回 False 表示失败
+    If decodedContent = &#34;&#34; Then
+        ExecuteCommand = False
+        Exit Function
+    End If
+ExecuteCommand函数内存代码片段：解码后传入，C:Tempscript_随机名字XXps1中
+#ExecuteCommand函数内存代码片段
+ workDir = &#34;C:\Temp\&#34;
+    &#39; 如果该目录不存在，则尝试创建
+    If Not fso.FolderExists(workDir) Then
+        On Error Resume Next
+        &#39; 静默创建目录，忽略错误
+        fso.CreateFolder workDir
+        On Error GoTo 0
+    End If        
+    &#39; 拼接完整的脚本文件路径，扩展名为 .ps1
+    scriptFile = workDir &amp; &#34;script_&#34; &amp; randomName &amp; &#34;.ps1&#34;
+1-2、动态沙箱分析
+未见明显外联行为
+2、inputCommand参数分析（第二层）
+从前文已知恶意代码核心逻辑在inputCommand中，故对inputCommand参数进行base64解码还原成powershell脚本分析
+2-1、base64解码
+由于inputCommand参数过大，使用CyberChef直接解码怕出现遗漏，于是利用trea构造一个python base64脚本，让它把解码结果输出到1.txt
+python base64脚本如下
+2-2、静态代码分析
+通过AI打注释后，让它进行分析
+- LAYER 1: Data Reconstruction - 包含一个加密的数据矩阵（$CipherMatrix），这是一个Base64编码的加密数据数组
+- LAYER 2: Encryption Material Extraction - 包含密钥密文（$KeyCipher）和IV密文（$VectorCipher）
+- LAYER 3: Decryption Logic - 包含解密逻辑，使用AES-256-CBC解密
+- LAYER 4: Main Orchestration Sequence - 主解密序列
+- LAYER 5: Execution Framework - 执行框架
+通过代码逻辑可知：该脚本将$CipherMatrix 参数进行AES解密之后当作powershell脚本执行
+AES解密代码如下：填充模式、密钥和向量均以给出
+function Process-CipherBlock {
+
+    param(
+        [byte[]]$DataStream,
+        [byte[]]$CipherKey,
+        [byte[]]$InitVector
+    )
+
+    # 创建AES加密提供者
+    $AesEngine = [System.Secur
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

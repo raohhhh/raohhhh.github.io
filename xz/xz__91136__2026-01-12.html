@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ollama 模板注入漏洞分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>Ollama 模板注入漏洞分析</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：Ollama Template Injection 漏洞分析</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-12
+ · 作者：真爱和自由 · <a href="https://xz.aliyun.com/news/91136" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+Ollama 是当前广泛使用的本地大语言模型（LLM）部署与推理框架。该漏洞存在于 Ollama v0.9.5 及更早版本的 /api/generate 和 /api/chat 端点，属于典型的服务端模板注入（SSTI）漏洞。由于服务端将用户提供的 template 参数直接传递给 Go 的 text/template 引擎解析执行且未做任何安全验证，攻击者可越权读取 AI 服务中的对话历史、系统提示词、工具配置等敏感数据。漏洞报告者获得了官方赏金，本文为漏洞复现与代码级分析。
+
+时间线：
+- Ollama v0.9.5 及更早版本均受此漏洞影响
+- 文章发布于 2026-01-12，分析时官方尚未发布针对该漏洞的修复版本
+
+攻击原理：
+1. 用户向 /api/generate 或 /api/chat 发送 POST 请求时，若携带 template 参数，GenerateHandler（server/routes.go:229-238）会直接调用 template.Parse(req.Template)，模板内容完全由用户控制
+2. Parse 函数（template/template.go:126-141）使用 Go 的 text/template 引擎解析并执行用户输入的模板字符串，无任何白名单或安全校验
+3. 模板执行时可访问 Values 结构体（template/template.go:165-177）中的 Prompt、System、Messages（完整对话历史）、Tools、Suffix 等变量
+4. 攻击者构造恶意模板表达式即可读取这些敏感数据，模板输出还会被拼接为发送给 LLM 的最终 prompt，造成数据泄露
+
+攻击详情：
+- 漏洞触发链路：POST /api/generate → GenerateHandler 处理请求 → 提取 req.Template → template.Parse() 直接解析用户输入 → Go text/template 引擎执行 → 访问 Values 结构体 → 敏感数据泄露
+- 复现环境：Ollama v0.9.5（源码编译）+ qwen2.5:0.5b 模型，服务运行于本地 11434 端口
+- 复现一（Prompt 变量回显）：请求中设置 &#34;template&#34;: &#34;LEAKED:{{.Prompt}}&#34;，输入的 prompt 内容（SECRET_DATA_12345）被成功解析并注入模型响应，证明模板注入生效
+- 复现二（系统提示词泄露）：设置 &#34;template&#34;: &#34;{{.System}}&#34; 可直接读取系统提示词
+- 复现三（对话历史遍历）：设置 &#34;template&#34;: &#34;{{range .Messages}}Role:{{.Role}} Content:{{.Content}}|{{end}}&#34; 可遍历完整对话历史，结合正则匹配或 HAE 插件可批量提取对话中的 API key 等关键敏感信息
+
+攻击特征：
+- 漏洞类型为 CWE-94 代码注入，具体为服务端模板注入（SSTI），利用的是 Go text/template 引擎的模板语法而非 LLM 提示词注入
+- 攻击门槛极低：仅需向 API 发送携带恶意 template 参数的 JSON 请求，无需复杂前置条件
+- 危害聚焦 AI 数据泄露：对话历史（作者指出其中常包含完整 API key 等敏感信息）、系统提示词、工具/插件配置均可被越权读取
+- 结合 Ollama 服务普遍存在的未授权访问问题，任意用户可获取其他用户的对话历史，属于针对 AI 基础设施（LLM 推理服务）的直接攻击
+- 修复方向：对 template 参数进行白名单校验或禁止终端用户自定义模板，同时收紧 API 访问认证</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T00:46:21</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>Ollama Template Injection 漏洞分析</p>
+    <div class="analysis" style="white-space:pre-wrap;">Ollama Template Injection 漏洞分析
+前言
+看到 ollama 的一个漏洞很有意思，模版注入，之前都不知道 ollama 还有这个漏洞
+最后看到还给了赏金，看到了漏洞报告也比较有意思，于是来分析分析
+一、漏洞描述
+Ollama 在 v0.9.5 及更早版本中，
+/api/generate
+和
+/api/chat
+端点存在服务端模板注入漏洞。当用户发送请求时，如果提供了
+template
+参数，系统直接将其传递给
+template.Parse()
+函数，使用 Go 的
+text/template
+引擎进行解析和执行，未进行任何安全验证。
+二、环境搭建
+我的环境
+软件版本
+: Ollama v0.9.5 (漏洞版本)
+Go 版本
+: go1.25.3 darwin/arm64
+测试模型
+: qwen2.5:0.5b
+因为需要 go 编译，ollama 是 go 编写的
+部署步骤
+# 1. 下载漏洞版本源码
+cd /Users/xxxxxx/Desktop/漏洞分析/Ollama
+git clone --depth 1 --branch v0.9.5 https://github.com/ollama/ollama.git
+cd ollama
+
+# 2. 使用国内代理编译，因为我不挂代理老是失败
+export GOPROXY=https://goproxy.cn,direct
+go build -o ollama .
+
+# 3. 启动 Ollama 服务
+nohup ./ollama serve &gt; ../logs/ollama.log 2&gt;&amp;1 &amp;
+验证
+搭建成功
+三、漏洞分析/代码分析
+漏洞触发链路
+老规矩，先看链路，先懂整体流程后，然后再去分析代码，就会方便很多了
+用户发送 POST 请求到 /api/generate
+    ↓
+GenerateHandler 处理请求 (server/routes.go:126)
+    ↓
+从请求中提取 template 参数 (req.Template)
+    ↓
+【漏洞点】template.Parse(req.Template) 直接解析用户输入
+    ↓
+Go text/template 引擎执行模板
+    ↓
+模板可访问 Values 结构体 (Prompt, System, Messages, Tools 等)
+    ↓
+敏感数据泄露
+代码分析
+写在代码注释里面了，重点用
+🔴
+标注了，这样更清晰
+模板解析函数
+文件位置
+:
+template/template.go:126-141
+// Parse 函数直接解析用户输入的模板字符串
+func Parse(s string) (*Template, error) {
+    // 创建新的模板实例，并注入自定义函数（包括 json 函数）
+    tmpl := template.New(&#34;&#34;).Option(&#34;missingkey=zero&#34;).Funcs(funcs)
+
+    // 🔴 直接解析用户输入的字符串 s
+    tmpl, err := tmpl.Parse(s)
+    if err != nil {
+        return nil, err
+    }
+
+    t := Template{Template: tmpl, raw: s}
+    // 检查模板是否包含 messages 或 response 变量
+    if vars := t.Vars(); !slices.Contains(vars, &#34;messages&#34;) &amp;&amp; !slices.Contains(vars, &#34;response&#34;) {
+        // touch up the template and append {{ .Response }}
+        tmpl.Tree.Root.Nodes = append(tmpl.Tree.Root.Nodes, &amp;response)
+    }
+
+    return &amp;t, nil
+}
+请求处理入口
+文件位置
+:
+server/routes.go:229-238
+// GenerateHandler 处理 /api/generate 请求
+func (s *Server) GenerateHandler(c *gin.Context) {
+    // ... 省略前面的验证和模型加载代码 ...
+
+    prompt := req.Prompt
+    if !req.Raw {
+        tmpl := m.Template
+        // 🔴 如果用户提供了 template 参数，直接调用 template.Parse()
+        if req.Template != &#34;&#34; {
+            tmpl, err = template.Parse(req.Template)  // ← 完全由用户控制
+            if err != nil {
+                c.JSON(http.StatusInternalServerError, gin.H{&#34;error&#34;: err.Error()})
+                return
+            }
+        }
+
+        // ... 后续使用 tmpl 执行模板 ...
+
+        // 🔴 执行模板时传入 values 结构体
+        var b bytes.Buffer
+        if err := tmpl.Execute(&amp;b, values); err != nil {
+            c.JSON(http.StatusInternalServerError, gin.H{&#34;error&#34;: err.Error()})
+            return
+        }
+
+        // 模板输出变成发送给 LLM 的 prompt
+        prompt = b.String()
+    }
+    // ... 后续将 prompt 发送给 LLM ...
+}
+可访问的数据结构
+文件位置
+:
+template/template.go:165-177
+// Values 结构体定义了模板执行时可访问的所有变量
+type Values struct {
+    Messages []api.Message      // 对话消息历史
+    api.Tools                   // 工具/插件配置 (嵌套结构)
+    Prompt string               // 用户输入的提示词
+    Suffix string               // 后缀内容
+    Think bool                  // 思考模式标志
+    IsThinkSet bool            // 是否设置了思考标志
+
+    // force
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

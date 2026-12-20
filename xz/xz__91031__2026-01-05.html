@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>n8n Python代码节点沙箱绕过导致系统命令执行漏洞(CVE-2025-68668) - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>n8n Python代码节点沙箱绕过导致系统命令执行漏洞(CVE-2025-68668)</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-05
+ · 作者：SecurityPaper · <a href="https://xz.aliyun.com/news/91031" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+CVE-2025-68668 是 n8n 工作流自动化平台（当前被广泛用于 AI Agent 与 LLM 工作流编排）中基于 Pyodide 的 Python 代码节点沙箱绕过漏洞，官方对应安全通告为 GHSA-62r4-hw23-cc8v。n8n 的 Python 代码节点本应将用户/工作流中的 Python 代码限制在受限沙箱内执行，但该漏洞允许突破沙箱边界，在宿主机 Node.js 进程中执行任意系统命令，造成远程代码执行（RCE）。对于以 n8n 为底座构建 AI Agent 的场景，若 Agent 执行 LLM 生成或外部注入的 Python 代码，该沙箱逃逸将直接导致宿主机失陷，属于典型的 AI Agent 执行环境安全问题。
+
+时间线：
+- 漏洞编号 CVE-2025-68668，对应 GitHub Advisory GHSA-62r4-hw23-cc8v；
+- 作者基于本地 n8n 1.116.0 版本完成复现；
+- 文章发布于 2026-01-05，属于漏洞披露后的技术复现与利用分析。
+
+攻击原理：
+- n8n 通过 Pyodide（WebAssembly 版 Python）执行 Python 代码，并采用黑名单方式封禁危险能力：os.system 被替换为 blocked_function，sys.modules[&#39;js&#39;] 被替换为 blocked_module()，同时将 Object.constructor.constructor 置为 blocked_function；
+- 黑名单防护不完备：传入 Pyodide 的 this 对象以及 globals() 中大量上下文对象（如 items 等）仍可通过原型链访问 .constructor.constructor，从而恢复对 JavaScript Function 构造函数的引用；
+- 由于代码节点实际运行于 Node.js 进程，获得 Function 构造函数即等价于可执行任意 JS 代码，进而可调用 Node.js 能力（如 child_process）执行系统命令并回显。
+
+攻击详情：
+1. 创建工作流并添加 Python 代码节点，n8n 根据语言（python/js）选择对应沙箱；
+2. 向节点传入 this 对象并打印，发现可获取 this.constructor.constructor；
+3. 跟踪发现代码最终被构造为一段 JS 并由 pyodide.runPythonAsync 调用，作者对该段 JS 进行格式化以分析内部逻辑；
+4. 注意返回格式约束：nodeMode=runOnceForAllItems 时返回值必须为数组 JSON 格式；
+5. 编写 Python 代码遍历 globals()，打印所有可获取 constructor 的属性，确认黑名单内对象不可用、黑名单外大量对象可绕过限制；
+6. 使用 items 对象测试，借助 constructor 链拿到 Function 构造函数执行任意代码；
+7. 构建最终 payload，成功执行系统命令并获得回显。
+
+攻击特征：
+- 属于典型的沙箱逃逸/黑名单绕过类漏洞，根因是 JavaScript 原型链暴露面过大而黑名单枚举不完备，仅封禁 os.system、sys.modules[&#39;js&#39;]、Object.constructor.constructor 等少数入口；
+- 攻击入口为工作流中的 Python 代码节点，最终影响面为宿主机 Node.js 进程权限下的任意命令执行；
+- 利用过程无需特殊前置条件，只要能创建/编辑含 Python 代码节点的工作流（或诱导 Agent 执行恶意代码）即可触发；
+- 对 AI Agent 安全的启示：Agent 编排平台的代码执行沙箱是关键安全边界，基于黑名单的封禁方案天然存在被原型链/全局对象旁路的风险，应采用进程级隔离或权限最小化设计。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T01:14:53</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">根据漏洞通告，基于Pyodide的python代码执行漏洞
+https://github.com/n8n-io/n8n/security/advisories/GHSA-62r4-hw23-cc8v
+我本地环境为n8n 1.116.0版本
+在Pyodide中，os.system被替换为backed_function，sys.modules[&#39;js&#39;]被替换为blocked_module()，以及Object.constructor.constructor = blocked_function
+调用runPythonAsync执行的代码，都会先执行下面的内容
+创建一个工作流，直接搜python
+先执行最原始的demo
+根据python还是js选择对应的sandbox
+这里传入一个this对象，打印一下，我居然能获取到this.constructor.constructor
+最终都会被构造成下面图中代码被pyodide.runPythonAsync调用
+这里已经进入pyodide的内部了，为了方便，我将这段js代码进行格式化了
+这里对返回格式进行格式化，在nodeMode=runOnceForAllItems时必须为数组json格式
+看看能否通过global获取constructor
+这里编写代码，遍历globals()打印所有能够获取constructor的属性，有很多都能获取到constructor
+在黑名单里面的，不可用的
+可以绕过黑名单限制的
+这里使用items进行测试，在nodejs中我们知道通过获取this.constructor.constructor可以通过Function构造函数来执行任意代码
+构建代码，成功执行命令并回显
+​</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

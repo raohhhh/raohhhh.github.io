@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>基于浏览器恶意插件凭据窃取的零信任内网横向移动应急响应分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>基于浏览器恶意插件凭据窃取的零信任内网横向移动应急响应分析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-11-30
+ · 作者：Godjian · <a href="https://xz.aliyun.com/news/93486" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">渗透测试</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、无文件攻击、防御规避、横向移动、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+2026年11月，某企业业务系统零信任账号被接管。蓝队演练值守期间态势感知告警内网横向移动，回溯定位入口为一组泄露的账号密码：攻击者凭有效凭据直接登录零信任，经OA进入内网。凭据来源经端点取证与外部情报交叉验证，推测为浏览器恶意插件窃取，且在暗网泄露库中命中同一组账号密码。本文为蓝队应急响应复盘，核心回答一个被现场跳过的问题：改完密码之后，攻击者手里还剩什么。
+
+时间线：
+- 凭据泄露时间无法确定（可能早于事件数月，超出操作日志30天、认证日志90天至半年的保留窗口，存在取证窗口错位）；
+- 2026年11月11日上午9点：零信任账号被接管，攻击者完成初始登录；
+- 演练值守第二天：态势感知告警内网横向移动，告警前无任何预兆（无扫描、无爆破、无异常进程），告警出现时攻击动作已完成；
+- 告警后10分钟：靶标下线；
+- 事后：在隔离环境复现三种会话机制、测算五级加固叠加效果、输出检测规则与加固清单。
+
+攻击原理：
+1. 凭据窃取：恶意浏览器插件利用Chromium扩展权限模型——host权限可读取登录框中正在输入的密码与验证码；storage权限可读取浏览器保存的密码、Cookie与令牌；webRequest可截获登录请求体与接口返回；background支持常驻按需外传；自动更新可在某次更新后改变行为。前两条同时具备即同时拿到『这一刻的输入』与『以后的免密登录』，这也解释了日志中无爆破的原因。
+2. 凭据流转：窃取的凭据进入暗网泄露库形成批量供给，攻击者将『拿到凭据』变成可采购的前置条件。
+3. 初始访问：零信任认证四要素（身份、设备、上下文、策略）全部通过——账号密码正确、终端已注册、境外IP因外贸业务被放行、策略允许访问OA；缺失第五要素『是否本人发起』（二次认证），前四格结论均建立在『密码等于本人』的假设上。
+4. 横向移动：零信任→OA→内网，全程使用合法会话与正常请求。
+5. 会话持久化：改密仅使旧密码登录失效，旧Cookie（服务端会话需显式踢出）、旧JWT（无状态、签发即生效、是否校验密码代次取决于实现）、刷新令牌（30天有效期、需调用撤销接口）三条路径仍然畅通。
+
+攻击详情：
+- 被接管账号使用强密码（自定义格式，字典无法命中），验证了强密码只解决『防猜』不解决『防拿走』——密码存于浏览器即可被具备storage权限的插件一次读走；
+- 登录后操作日志干净（无下载、无配置修改、无横向访问记录），按常规写法会被判为疑似误报；
+- 隔离环境复现结果：改密后旧Cookie仍可用、不校验代次的旧JWT仍可用、刷新令牌可成功换取新访问令牌；
+- 五级加固叠加测算：只改密码→仍可访问；+踢会话→仍可访问；+撤销刷新令牌→仍可访问；+JWT校验密码代次→被挡住；+二次认证→防的是下一次登录而非本次止血；正确处置顺序应为踢会话→撤销刷新令牌→校验代次→改密→二次认证；
+- 检测覆盖矩阵显示『凭据获取』为唯一全空行：认证日志、EDR、出口流量、业务审计均无实时覆盖，威胁情报仅滞后命中；出口流量0/4的原因是外传的仅是数百字节凭据而非大流量数据包，流量设备无法识别TLS中装的是密码；
+- 爆炸半径测算：40个应用中8个含敏感数据，财务角色仅7个应用但6个为敏感应用，凸显按角色最小化授权的必要性；
+- 提出五条基于现有认证日志即可落地的登录侧检测规则（登录后访问组织目录、失败3次后成功、非工作时段登录等），建议先跑两周基线再转告警；
+- 会话能力核查：零信任缺JWT代次校验、OA缺撤销接口、邮件系统三项全缺。
+
+攻击特征：
+- 无文件落地（免杀）：全程无恶意进程、无可疑文件，EDR无告警；
+- 无漏洞利用：不需要0day，仅凭有效凭据即可完成整条链；
+- 无社工成本：无需钓鱼，凭据可从暗网批量采购；
+- 防御规避：利用浏览器正常权限与合法账号操作，EDR看到的是『浏览器读了自己的存储』（设计上允许），操作日志干净，五类信号源中四类对凭据获取阶段零覆盖；
+- 借用合法功能（LotL式）特征：攻击链完全建立在合法能力之上（浏览器扩展权限、有效会话、正常API请求）；
+- 低流量外传：仅数百字节凭据，流量检测与DLP均无法覆盖；
+- 二次认证失效场景：对已持有会话的攻击者不起作用，因其请求直接携带Cookie/令牌而不经过登录环节；
+- 插件产业链化：可购买现成安装量（数万用户工具售价数万美元），『干净插件变脏』已成常规操作，插件清单需按资产管理并建立版本基线，重点检测『不常更新的插件突然更新』。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T18:29:19</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">蓝队应急-对一次信息泄露引起的思考
+事件：2026 年 11 月 11 日上午 9 点，某业务系统零信任账号被接管
+处置：威胁清除、取证、账号处置、加固建议
+说明：客户名称、域名、IP、账号已脱敏；文中的会话复现与策略测算在隔离环境完成
+摘要
+演练值守第二天，态势感知告警内网横向，十分钟后靶标下线。回溯发现入口是一组账号密码：攻击者直接登录零信任，跳进 OA，再进内网。密码是强密码，没有被爆破。
+复盘时把这条链拆成四段逐段验证，重点回答一个当时被跳过的问题：改完密码之后，攻击者手里还剩什么。
+结论是：改密码只让旧密码登录失效，旧 Cookie、旧 JWT、刷新令牌三条路仍然通。要止血需要四步——踢会话、撤销刷新令牌、JWT 校验密码代次、二次认证，缺一步就留一条路。二次认证对已经持有会话的攻击者不起作用，它挡的是下一次登录。
+一、十分钟
+演练值守第二天，态势感知直接告警内网横向，随后甲方接到通知，说系统靶标已经下线。从告警到下线，十分钟。
+这个告警之前没有任何预兆：没有扫描、没有爆破、没有异常进程，直接就接管了服务器。进场之后从零信任那条线往回查，最后定位到的口子是：攻击者用一组账号密码直接登录零信任，跳进 OA，再进内网。
+值得记下来的不是“十分钟很快”，是告警出现时动作已经做完了三次。
+二、复盘：这次只回答了“谁进来了”
+事后看日志，能确认的事实有三条：账号是真实的、密码是正确的、登录来自一个不常见的 IP。
+登录之后的操作日志很干净：没有下载、没有改配置、没有横向访问。按常规写法，报告到这里可以收尾——疑似误报，建议核实。
+但这次的问题不在“他做了什么”，在“他的密码是怎么出去的”。前者靠日志，后者靠外部情报。
+问题
+依赖的证据
+这次有没有
+谁进来了
+认证日志
+有
+进来后做了什么
+操作日志
+有
+密码从哪来
+端点取证 + 外部情报
+部分
+出去的数据有没有
+出口流量 / DLP
+无
+四行里只有前两行是实时可查的，后两行决定事件性质，却都在视野之外。
+操作日志之所以“干净”，还有一层原因：取证窗口。多数系统的操作日志保留 30 天、认证日志 90 天到半年，而凭据泄露可能发生在几个月前。等事件被发现，能证明“他进来过”的日志还在，能证明“密码什么时候出去的”日志早滚没了。
+登录那一刻
+把登录拆开看，零信任在认证环节判断四件事：身份是不是这个账号，设备是不是注册过的终端，上下文（时间、地点、行为）是否异常，策略上这个账号能不能访问这个应用。
+这次四件事都过了：账号密码正确、终端已注册、境外 IP 因为外贸业务被放行、策略允许访问 OA。
+缺的是第五件事：这次操作是不是本人发起。二次认证补的正是这一格。没有它，前四格的结论都建立在“密码等于本人”这个假设上。
+这个假设在多数时候成立，所以系统按设计工作，告警也没有响。问题在于假设被打破时，没有任何一层能察觉。
+三、密码不是猜出来的：插件那一排
+端点排查时发现这台机器上装了多个浏览器插件。用户自述近期换过一个代理插件，因为原来的不好用。
+插件能读到什么，由权限决定。按 Chromium 的扩展权限模型，对应关系是这样的：
+权限
+正常用途
+越界后能拿到
+读页面内容（host 权限）
+截图、识图、翻译
+登录框里正在输入的密码、验证码
+读扩展存储（storage）
+同步偏好设置
+保存的密码、Cookie、令牌
+改请求与响应（webRequest）
+代理、去广告
+登录请求体、接口返回
+后台常驻（background）
+定时同步
+长期驻留，按需外传
+自动更新
+正常分发
+某次更新后行为改变
+前两条同时具备，等于同时拿到“这一刻的输入”和“以后的免密登录”。这也解释了为什么日志里看不到爆破——根本没有爆破。
+四、强密码的边界
+当时最困惑的一点：密码是强密码，自定义格式，字典撞不上。
+12dwdqwdq3123123.XWDWdqwdQQSQqYYYadw..
+强密码解决的是“猜不出来”，不解决“被拿走”。两者的假设不同：防猜假设攻击者不知道密码，只能试；防拿假设密码只存在使用者脑子里。
+第二个假设在“浏览器保存密码”这个习惯下早就不成立。密码存在浏览器里，插件有读存储的权限，读一次就够。
+五、暗网那一步
+前面只能证明“没干坏事”，证明不了“密码已经出去了”。把事件从疑似变成确认的，是互联网信息收集：在泄露库里查到了同一组账号和密码。
+输入域名、账号、密码，整家公司的泄露情况一次全出来了。到这一步，报告才能写“已确认凭据泄露”，而不是“疑似密码泄露，建议改密”。
+暗网命中不等于根因确定。库里出现这组凭据，只能证明它泄露过，证明不了什么时候、通过什么渠道。要落到插件，还得靠端点证据：装了什么、版本怎么变、有没有异常外联。所以报告里写的是“推测是浏览器插件导致”，事实与推测分开。
+六、改密之后，旧凭据还活着
+这是本次事件里最值得写的一段。现场做完改密之后，我们在隔离环境用三种会话机制复现了一遍：攻击者还能不能用。
+先看账号与密码代次：改密时把代次加一，签发令牌时把代次写进载荷。
+class User:
+    def __init__(self, name, pwd):
+        self.name = name
+        self.pwd_hash = self.h(pwd)
+        self.gen = 0                      # 密码代次，改密时 +1
+​
+    def change_password(self, new):
+        self.pwd_hash = self.h(new)
+        self.gen += 1
+服务端会话：状态在服务端，可吊销，但要显式踢。
+class CookieStore:
+    def __init__(self):
+        self.db = {}
+​
+    def issue(self, user):
+        sid = hashlib.md5((user.name + str(time.time())).encode()).hexdigest()[:16]
+        self.db[sid] = {&#34;user&#34;: user.name, &#34;exp&#34;: time.time() + 8 * 3600}
+        return sid
+​
+    def check(self, sid):
+        s = self.db.get(sid)
+        return bool(s and s[&#34;exp&#34;] &gt; time.time())
+​
+    def revoke_all(self, name):
+        for k in [k for k, v in self.db.items() if v[&#34;user&#34;] == name]:
+            del self.db[k]
+JWT 是无状态的，签发后在有效期内都算数，是否校验密码代次取决于实现：
+def jwt_issue(user, with_gen=True):
+    payload = {&#34;sub&#34;: user.name, &#34;exp&#34;: int(
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

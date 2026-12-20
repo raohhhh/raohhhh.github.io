@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>一次关于ToDesk版本升级后密码继承问题的发现 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>一次关于ToDesk版本升级后密码继承问题的发现</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-06-28
+ · 作者：B0rry · <a href="https://xz.aliyun.com/news/92392" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">渗透测试</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：横向移动、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】ToDesk是国内广泛使用的远程控制软件，其4.3.3以下历史版本存在已知漏洞：安装目录下的config.ini配置文件存储了明文设备代码（clientId）与加密临时密码（tempAuthPassEx），且临时密码仅为6位数字。攻击者只需将目标机器的tempAuthPassEx复制到本机配置文件并重启ToDesk，即可使本机临时密码与目标机器一致，配合目标clientId实现远程控制。近期版本通过禁用低版本远程连接、提升密码复杂度（字母数字混合8位）等方式修复了该问题，直接替换配置文件的旧利用方式被认为已失效。作者在Windows Server 2012测试中发现：覆盖升级后旧密码被完整继承，旧漏洞的攻击效果可延续到最新版本。
+
+【时间线】1. 历史漏洞期：ToDesk 4.3.3以下版本存在config.ini密码泄露漏洞，临时密码为6位数字；2. 测试期：作者在Windows Server 2012上静默安装老版本4.3.2.1（todesk1.exe /S），确认临时密码为6位数字并利用历史漏洞获取密码；随后不卸载老版本，直接静默安装最新版4.9.7.1并重启ToDesk；3. 发现期：升级后临时密码仍为与老版本完全一致的6位数字，利用已获取的clientId与密码可成功远程连接；4. 验证期：在Windows Server 2008、Windows 10上均复现成功；5. 文章发布于2026-06-28。
+
+【攻击原理】根本原因在于升级过程中的配置保留机制与版本兼容逻辑。覆盖安装时，安装程序默认保留原有config.ini配置文件；新版ToDesk启动读取到配置文件中Version字段仍为旧版本号（4.3.2.1）时，进入兼容模式，继续沿用旧版本的密码生成与解析逻辑处理该配置文件，而不强制刷新密码格式。因此，即使新版采用了更强的加密算法，只要配置文件中的Version字段为旧值，6位数字临时密码及其弱点便被完整继承，不会因软件版本号更新而自动消除。
+
+【攻击详情】1. 前置条件：攻击者已具备被控机器的代码执行权限；2. 在被控机器上静默安装低版本ToDesk（/S参数，无用户感知），读取config.ini获取clientId与tempAuthPassEx，利用低版本漏洞还原出6位数字临时密码；3. 不卸载老版本，直接静默安装最新版ToDesk，重启后因兼容模式密码与老版本完全一致；4. 使用已获取的clientId与密码进行远程连接，绕过新版ToDesk对低版本远程连接的禁用限制，获得稳定的远程控制通道，并以该主机为跳板进一步横向移动至内网其他机器；5. 该方法在Windows Server 2012/2008、Windows 10环境均验证成功。
+
+【攻击特征】1. 以合法远程控制软件为攻击载体，静默安装参数（/S）使部署过程隐蔽、无用户感知；2. 攻击链组合了历史漏洞利用与升级兼容机制滥用，属于典型的持久化手段：在被控机器上安装远控软件维持访问，且密码继承使访问能力穿透版本升级——攻击者可先获取密码，待目标升级后继续使用同一凭据连接，形成长期稳定的控制通道；3. 获得远程控制后以该主机为跳板横向移动，符合内网渗透中利用合法远控工具与有效凭据进行横向移动的典型模式；4. 目标密码为6位数字，强度低、易于利用；5. 对Windows Server等长期不重装、配置保留时间长的服务器威胁尤为突出；6. 防御建议：升级后手动执行&#39;生成新密码&#39;以脱离兼容模式；完全卸载旧版并清理配置目录后全新安装；为config.ini设置严格的访问权限，防止任意进程读取。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:48:51</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">0x01 ToDesk历史漏洞
+先简单回顾一下已知的利用方式。
+ToDesk每次启动时，都会去安装目录下读取
+config.ini
+配置文件。该文件中存储了设备代码、临时密码、安全密码等关键信息。其中
+clientId
+是明文的设备代码，
+tempAuthPassEx
+是加密后的临时密码。
+利用方式很简单：找到目标机器的
+config.ini
+，将其中的
+tempAuthPassEx
+值复制到攻击者本机的
+config.ini
+中，重启ToDesk后，攻击者本机的临时密码就变成了和目标机器一样的密码。设备代码直接用目标机器的
+clientId
+即可。
+这种方法在
+4.3.3以下版本
+中非常有效，因为这些版本的临时密码为
+6位数字
+。不过很多资料指出，这种直接替换配置文件的方法在ToDesk最近更新的几个版本中已经失效。
+0x02 一个有趣的发现
+笔者在Windows Server 2012上做测试时，发现了一个之前没怎么看到有人提过的现象。
+测试环境：
+操作系统：Windows Server 2012
+老版本：ToDesk 4.3.2.1
+新版本：ToDesk最新版（测试时为4.9.7.1）
+测试步骤：
+第一步
+，在Windows Server 2012上使用静默安装老版本ToDesk 4.3.2.1（todesk1.exe /S）。安装完成后查看
+config.ini
+，可以看到如下内容：
+ConfigInfo
+screen
+img=
+PrivateScreenLockScreen=1
+autoLockScreen=1
+language=936
+Version=4.3.2.1
+clientId=505872802
+tempAuthPassEx=6b4f956a0d97cf096f4ed3c118785cfa449a92399c695714d0618bb0f0e32dc262d37c2657a5f697c688699dd836cf1ba923282788d8
+updatePassTime=20220811
+此时ToDesk的临时密码是6位数字，符合4.3.3以下版本的特征.
+并且此时我们利用其存在的历史漏洞，可以获取到Windows Server 2012上的密码。
+因为todesk禁用了低版本的远程连接，所以我们无法直接利用id和密码远程。
+第二步
+，不卸载老版本，直接下载最新版ToDesk安装包，使用静默安装参数执行：
+ToDesk
+4.9.7.1.exe /S
+静默安装完成后，重启ToDesk。
+第三步
+，打开新版ToDesk查看临时密码——
+竟然还是6位数字，和老版本完全一致
+。
+第四步
+：利用config.ini中的clientId，以及利用todesk低版本漏洞获取的密码，即可进行远程连接。
+0x03 新型攻击方式
+首先在被控机器中使用静默安装低版本的todesk，获取密码之后，之后再静默安装新版本，利用之前得到的clientId和密码即可进行远程连接，从而进一步横向移动。
+在winserver2008，win10机器中均验证成功，并且可以进行远程连接。
+下图为winserver2008的演示图片：
+0x04 问题出在哪？
+这个现象笔者一开始也觉得奇怪。按理说新版ToDesk采用了更强的加密算法，临时密码也应该是更复杂的格式（字母数字混合，通常8位）。为什么升级后密码还是老样子？
+经过分析，笔者认为根本原因在于
+升级过程中的配置保留机制
+。
+ToDesk升级时，安装程序默认会保留原有的
+config.ini
+配置文件。当新版ToDesk启动并读取到这个来自旧版本的配置文件时，发现其中的
+Version
+字段仍然是
+4.3.2.1
+，于是
+进入了兼容模式
+——继续使用旧版本的密码生成与解析逻辑来处理这个配置文件。
+换句话说：
+新版ToDesk并没有强制刷新所有从旧版本升级上来的密码格式
+。只要配置文件中的
+Version
+还是老版本号，软件就会沿用老版本的密码算法。
+这就是为什么升级到最新版后，临时密码依然是6位数字——因为它本质上还是在用老版本的逻辑在工作。
+0x05 总结与建议
+这个现象带来的核心风险在于：
+即使企业要求全员更新到最新版ToDesk，如果只是覆盖安装，那配置文件里的
+Version
+还是旧的，新版软件会老老实实地沿用旧版密码算法，6位数字密码的弱点并不会因为版本号变新而自动消失
+。在Windows Server这类服务器上，这个问题尤其值得关注——服务器通常不常重装，配置保留的时间更长，攻击者完全可能先通过老版本漏洞拿到密码，再等着目标升级，然后继续用那个密码连进去。
+所以笔者的建议很简单：
+升级后务必在设置里手动点一下“生成新密码”，让新版软件重新生成一次密码，彻底脱离兼容模式
+；如果条件允许，完全卸载旧版（删掉配置目录）再全新安装会更干净。另外，给
+config.ini
+设好访问权限，别让随便哪个进程都能读，也能挡住不少读取配置的攻击手段。</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>利用 x86-64 单字节指令重叠构造双重执行流与绕过分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>利用 x86-64 单字节指令重叠构造双重执行流与绕过分析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-07-12
+ · 作者：VoidTrace · <a href="https://xz.aliyun.com/news/92505" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：防御规避        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">该文章属于二进制层面的防御规避（分析规避）技术分析，核心是利用 x86-64 变长指令编码特性构造对静态分析与完整性校验的绕过手段。
+
+【攻击原理】
+x86-64 采用变长指令编码（CISC 架构），指令结构为：可选前缀 → 操作码 → 可选操作数。多字节指令的中间字节可能恰好构成合法的单字节操作码，因此同一段字节序列从不同偏移开始解码会得到完全不同的指令流。文章以 7 字节序列 6A 51 58 48 FF C0 C3 为例：从 offset 0 解码为 push 0x51; pop rax; inc rax; ret（返回 0x52）；从 offset 1 解码为 push rcx; pop rax; inc rax; ret（返回 rcx+1）。关键重叠点在 offset 1 处的 0x51 字节——在执行流 A 中它是 push 指令消耗的立即数操作数，在执行流 B 中它本身就是 push rcx 的操作码，同一字节具有双重语义。
+
+【攻击详情】
+1. 单字节重叠：通过函数指针偏移（如 call *%rax 指向 +1）触发隐藏执行流，两条流从 offset 2 起共享相同指令序列，但 offset 0-1 的差异已产生不同栈效果与返回值。攻击者无需修改任何内存字节，仅改变跳转目标即可切换执行流。
+2. 条件分支扩展：20 字节序列中，jz +14 条件跳转使同一段机器码包含两条完整路径——一条含 syscall（write 调用，入口 +0 且 ZF=0 时执行，内核返回 -EFAULT/-EBADF 错误码），另一条为干净返回路径（入口 +16，xor rax, rax; ret 直接返回 0）。jmp +3 用于跳过干净路径的 xor 指令。
+3. 绕过静态分析：objdump、IDA、Ghidra 等工具默认从函数入口线性扫描，只能看到执行流 A；若存在间接跳转指向 offset +1，CPU 实际执行执行流 B，但 push rcx 在反汇编输出中完全不可见，构成静态分析盲区。
+4. 绕过完整性校验：基于哈希的代码完整性校验对固定字节序列计算摘要，两条执行流共享同一字节序列，哈希完全相同——校验通过并不代表实际执行的指令序列符合预期。
+
+【攻击特征】
+- 同一段内存字节产生两种不同执行行为与返回值（0x52 vs rcx+1；syscall 错误码 vs 0）
+- 隐藏指令序列在标准线性反汇编输出中不可见
+- 无需修改内存字节，仅通过控制函数指针/间接跳转目标即可激活隐藏执行流，隐蔽性强
+- 代码哈希校验（md5sum 等）无法发现异常
+- 属于典型的二进制混淆与分析规避技术，常见于恶意 shellcode、多态病毒与高级威胁样本中用于隐藏恶意行为
+
+【防御措施】
+文章给出四类对策：CFI（控制流完整性）在间接跳转/调用处校验目标是否为合法函数入口，拦截偏移入口；函数入口对齐（GCC -falign-functions、-fcf-protection）在入口间填充 nop/int3，使偏移地址触发异常；运行时校验通过 ptrace 单步或硬件断点验证实际执行指令序列与预期一致；硬件机制如 ARMv8.5 BTI 与 x86 CET（shadow stack）限制间接跳转目标，使偏移入口无法通过硬件检查。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:35:37</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">重叠原理
+x86-64 指令结构：可选前缀 → 操作码 → 可选操作数。多字节指令的中间字节可能恰好是合法的单字节操作码。
+字节序列
+6A  51  58  48 FF C0  C3
+共 7 字节，各字节含义取决于解码起点。
+用 od 查看原始字节
+python3 -c &#34;import sys; sys.stdout.buffer.write(bytes([
+    0x6A, 0x51, 0x58, 0x48, 0xFF, 0xC0, 0xC3]))&#34; &gt; overlap.bin
+
+od -A x -t x1 overlap.bin
+字节逐条解析
+offset 0: 0x6A  → push imm8 操作码（需要 1 字节立即数）
+offset 1: 0x51  → 作为立即数被 push 消耗
+offset 2: 0x58  → pop rax 操作码
+offset 3: 0x48  → REX.W 前缀
+offset 4: 0xFF  → inc/dec 操作码组
+offset 5: 0xC0  → ModRM: mod=11, reg=000(/0), rm=000 → inc rax
+offset 6: 0xC3  → ret 操作码
+从 offset 0 解码（执行流 A）
+CPU 从 offset 0 开始读取：
+offset
+字节
+解码结果
+0-1
+6A 51
+push 0x51
+— 操作码 6A + 立即数 51
+2
+58
+pop rax
+3-5
+48 FF C0
+inc rax
+— REX.W + inc /0
+6
+C3
+ret
+从 offset 1 解码（执行流 B）
+CPU 从 offset 1 开始读取：
+offset
+字节
+解码结果
+1
+51
+push rcx
+— 51 本身是 push rcx 的操作码
+2
+58
+pop rax
+3-5
+48 FF C0
+inc rax
+6
+C3
+ret
+重叠点
+offset 1 的字节
+0x51
+同时是两个不同含义：
+执行流 A: 0x6A 是操作码, 0x51 是被消耗的操作数（立即数）
+执行流 B: 0x51 自身就是操作码（push rcx）
+从 offset 2 起两条流共享相同的指令序列（
+pop rax; inc rax; ret
+），但 offset 0-1 的差异已经产生了不同的栈效果和不同的返回值。
+objdump 反编译验证
+生成二进制文件并反汇编：
+python3 -c &#34;import sys; sys.stdout.buffer.write(bytes([
+    0x6A, 0x51, 0x58, 0x48, 0xFF, 0xC0, 0xC3]))&#34; &gt; overlap.bin
+
+echo &#34;--- 执行流 A（入口 +0）---&#34;
+objdump -D -b binary -m i386:x86-64 --start-address=0 overlap.bin
+
+echo &#34;--- 执行流 B（入口 +1）---&#34;
+objdump -D -b binary -m i386:x86-64 --start-address=1 overlap.bin
+从 +0 开始，
+6A 51
+被解码为
+push $0x51
+，字节
+0x51
+是立即数。从 +1 开始，
+51
+被独立解码为
+push %rcx
+，它是操作码。同一段内存，两种解码结果。
+Python 手动解码验证
+创建decode.py
+​
+code = bytes([0x6A, 0x51, 0x58, 0x48, 0xFF, 0xC0, 0xC3])
+
+print(&#34;Stream A decode (entry +0):&#34;)
+print(&#34;  offset 0: 0x6A = push imm8 opcode&#34;)
+print(&#34;  offset 1: 0x51 = immediate operand (consumed by push)&#34;)
+print(&#34;  offset 2: 0x58 = pop rax&#34;)
+print(&#34;  offset 3-5: 0x48 0xFF 0xC0 = REX.W + inc /0 rax&#34;)
+print(&#34;  offset 6: 0xC3 = ret&#34;)
+print()
+print(&#34;Stream B decode (entry +1):&#34;)
+print(&#34;  offset 1: 0x51 = push rcx opcode&#34;)
+print(&#34;  offset 2: 0x58 = pop rax&#34;)
+print(&#34;  offset 3-5: 0x48 0xFF 0xC0 = REX.W + inc /0 rax&#34;)
+print(&#34;  offset 6: 0xC3 = ret&#34;)
+print()
+print(&#34;Overlap: byte 0x51 at offset 1&#34;)
+print(&#34;  In A: immediate operand of push&#34;)
+print(&#34;  In B: opcode of push rcx&#34;)
+执行行为逐条分析
+执行流 A（入口 +0）
+push 0x51      ; rsp -= 8, 栈顶写入 0x51
+pop rax        ; rax = 0x51, rsp += 8
+inc rax        ; rax = 0x52
+ret            ; 弹出返回地址，正常返回
+栈变化：
+push 0x51
+：rsp 减 8，将 0x51 压入栈
+pop rax
+：从栈顶取出 0x51 放入 rax，rsp 加 8
+push 和 pop 配对，栈完全平衡
+返回值：
+rax = 0x52
+执行流 B（入口 +1）
+push rcx       ; rsp -= 8, 栈顶写入 rcx 的当前值
+pop rax        ; rax = rcx 的当前值, rsp += 8
+inc rax        ; rax = rcx + 1
+ret            ; 弹出返回地址，正常返回
+栈变化：
+push rcx
+：rsp 减 8，将 rcx 压入栈
+pop rax
+：从栈顶取出 rcx 放入 rax，rsp 加 8
+push 和 pop 配对，栈平衡
+返回值：
+rax = rcx + 1
+，取决于调用时 rcx 的值
+两条流执行不同的指令序列（
+push imm8
+vs
+push rcx
+），返回不同的值，但共享同一段 7 字节内存。
+执行测试
+创建run_overlap.c
+​
+#include &lt;stdio.h&gt;
+#include &lt;string.h&gt;
+#include &lt;sys/mman.h&gt;
+
+static const unsigned char code[] = {
+    0x6A, 0x51,             /* push 0x51     */
+    0x58,                   /* pop rax       */
+    0x48, 0xFF, 0xC0,       /* inc rax      
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

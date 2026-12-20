@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>「幻核-8」你的 ELF 文件里藏了个后门，但 file 命令看不出来 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>「幻核-8」你的 ELF 文件里藏了个后门，但 file 命令看不出来</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-06-15
+ · 作者：野指针 · <a href="https://xz.aliyun.com/news/92244" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、防御规避        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+本文并非真实攻击事件报告，而是「幻核」系列第 8 篇二进制安全技术深度剖析文章，系统性演示了一种针对 Linux ELF 可执行文件的隐蔽后门注入手法——PT_NOTE→PT_LOAD 段劫持注入。文章同时覆盖攻击侧（注入实现）与防御侧（检测方案），属于主机安全领域中典型的防御规避与威胁检测技术题材。
+
+【攻击原理】
+核心利用 ELF 文件格式中两套独立&#39;索引&#39;的视图不一致问题：
+1. Section Header Table——供链接器与分析工具（readelf -S、objdump、gdb、strip）使用；
+2. Program Header Table——供内核加载器在 execve() 时使用，内核完全不读取 section header，仅按 program header（segment）进行 mmap。
+攻击者将一个 PT_NOTE 段的 p_type 从 4 改为 1（PT_LOAD），使其指向文件末尾追加的 shellcode，赋予 R+X 权限，并将 ELF header 偏移 24 处的入口点 e_entry 改指向 shellcode。全部改动仅 64 字节（56 字节 program header 条目 + 8 字节 e_entry），文件仅增大 4%（667 字节），file 命令与 readelf -S 输出与原始文件完全一致，实现分析工具层面的隐身。
+
+【攻击详情】
+1. 目标：gcc -no-pie 编译的简单程序（关闭地址随机化便于观察固定地址）；
+2. Shellcode：59 字节 x86_64 汇编，流程为保存寄存器（含 syscall 会破坏的 rcx/r11 及 _start 依赖的 rdx）→ write 系统调用打印 &#39;INFECTED&#39; → 恢复寄存器 → 跳回原始入口点（OEP 占位符 0x4141414141414141 由注入器 patch 为真实地址 0x401040）；
+3. 注入器：纯 Python 脚本（仅依赖 struct），完成五步操作：patch OEP 占位符、定位 program header table 中第一个 PT_NOTE（文件偏移 0x1c8）、追加 shellcode 至文件末尾（处理页对齐，mmap 要求文件偏移与虚拟地址页内偏移一致）、将 PT_NOTE 改写为 PT_LOAD（p_type/p_flags/p_offset/p_vaddr/p_filesz/p_memsz/p_align 共 7 个字段）、改写 e_entry；
+4. 运行时验证：通过打印 /proc/pid/maps 的程序确认 0xc000000 被内核映射为 r-xp 私有段，文件偏移 0x4000，与伪造的 program header 描述完全一致；被注入程序先打印 INFECTED 再正常执行原逻辑，退出码 0，具备高度隐蔽性。
+
+【攻击特征（检测要点）】
+文章总结了四类正常编译器不会产生的痕迹，并给出 detector.py 检测脚本：
+1. Section header 与 program header 数量不匹配：正常 ELF 中 .note.* section 数量与 PT_NOTE 段数量一致，若 section 显示 3 个 NOTE 而 program header 只剩 2 个，即存在劫持；
+2. PT_LOAD 段虚拟地址异常跳变：正常 LOAD 段地址连续分布于 0x400000 附近，突然出现 0xc000000（跳变 187 MB）的孤立 LOAD 段属异常；
+3. 入口点不在 .text 范围内：e_entry 指向一个孤立的微小 LOAD 段，提示加壳或注入；
+4. 异常小的 PT_LOAD 段：59 字节的 LOAD 段（正常代码段至少数百字节）几乎必为 shellcode。
+
+【总结】
+该技术本质上是一种静态二进制层面的防御规避手法（对应 MITRE ATT&amp;CK 防御规避战术下的二进制文件篡改类技术），通过利用分析工具与内核加载器对 ELF 结构消费视图的天然差异，使后门代码绕过常规静态检测；文章末段的痕迹归纳与检测脚本则构成主机侧威胁检测的完整闭环，因此同时匹配&#39;防御规避&#39;与&#39;主机威胁检测&#39;两个子标签。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T21:02:21</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">跑一下
+file
+——&#34;ELF 64-bit LSB executable, x86-64, dynamically linked&#34;，正常。
+readelf -S
+列一下 section——
+.text
+、
+.data
+、
+.note.gnu.build
+，该有的都有，没多没少。
+md5sum
+和原始文件不一样，但文件大小只大了 4%，肉眼看不出问题。
+然后你运行它：
+多了一行
+INFECTED
+。程序还是正常运行，返回值还是 0，但启动的一瞬间，一段你看不见的代码已经执行完了。
+ELF 里有两套地图，加载器只看一套
+搞清楚注入手法之前，得先搞清楚 ELF 文件的一个设计：它里面有两套描述自身结构的&#34;索引&#34;。
+Section Header Table
+——给链接器和调试工具看的。它列出
+.text
+、
+.data
+、
+.rodata
+这些 section 的名字、位置、大小。
+readelf -S
+读的就是这张表。
+objdump
+、
+gdb
+、
+strip
+也依赖它。
+Program Header Table
+——给内核加载器看的。内核在
+execve()
+里加载 ELF 的时候，完全不碰 section header。它只看 program header（也叫 segment），里面写着：哪段文件内容要 mmap 到哪个虚拟地址、权限是什么（可读/可写/可执行）、对齐要求是什么。
+这两套索引指向同一片文件数据，但消费者不同。分析工具查 section header，加载器查 program header，互不干扰。
+​
+先随手编译一个最简单的程序，然后把它的 section header table 整个抹掉，看还能不能跑：
+cat &gt; hello.c &lt;&lt; &#39;EOF&#39;
+#include &lt;stdio.h&gt;
+int main() {
+    puts(&#34;hello world&#34;);
+    return 0;
+}
+EOF
+
+gcc -o hello -no-pie hello.c
+把 ELF header 里的 e_shoff（偏移 40）和 e_shnum（偏移 60）清零
+cp hello hello_nosec
+python3 -c &#34;
+import struct
+d = bytearray(open(&#39;hello_nosec&#39;,&#39;rb&#39;).read())
+struct.pack_into(&#39;&lt;Q&#39;, d, 40, 0)   # e_shoff = 0
+struct.pack_into(&#39;&lt;H&#39;, d, 60, 0)   # e_shnum = 0
+open(&#39;hello_nosec&#39;,&#39;wb&#39;).write(d)
+&#34;
+chmod +x hello_nosec
+./hello_nosec
+readelf -S hello_nosec
+section header 没了，程序该跑还是跑。
+那反过来——如果我们只改 program header，不动 section header，所有基于 section 的分析工具看到的都是&#34;正常的&#34;。加载器执行的，却是我们改过的东西。
+PT_NOTE——加载器信任但从不校验的角落
+Program header 里每个 segment 有一个类型字段
+p_type
+，告诉加载器怎么处理：
+p_type 值
+含义
+加载器怎么处理
+1 (PT_LOAD)
+需要映射到内存的段
+mmap 到指定虚拟地址，设置 RWX 权限
+2 (PT_DYNAMIC)
+动态链接信息
+交给 ld-linux 解析
+4 (PT_NOTE)
+辅助元信息（ABI 标识、Build ID）
+读取但不强制要求
+6 (PT_PHDR)
+program header 自身
+内部定位用
+PT_NOTE 里存的是编译器版本、ABI 标识、Build ID 之类的元信息。这些东西对程序运行没有任何影响——你把 PT_NOTE 的内容全部清零，程序该怎么跑还怎么跑。内核只是从里面读点信息，不会因为缺了 NOTE 而拒绝加载。
+手法就很直接了：
+把 PT_NOTE 的
+p_type
+从
+4
+改成
+1
+（PT_LOAD），内核就会把它当一个新的代码段来 mmap。我们可以让这个&#34;伪造的 LOAD 段&#34;指向文件末尾追加的 shellcode，给它一个不和现有段冲突的虚拟地址，权限设成 R+X，再把 ELF 入口点改过去。
+一共改多少东西？56 字节（一个 program header 条目）加 8 字节（ELF header 里的
+e_entry
+），总共 64 字节。
+动手术：从摸清结构到注入完成
+确认靶机程序
+前面编译的
+hello
+就是我们的目标（如果你跳过了上一节的实验，回去先编译它：
+gcc -o hello -no-pie hello.c
+）。
+-no-pie
+关掉了地址随机化，方便观察固定地址。先记住几个基本信息：
+./hello
+file hello
+wc -c &lt; hello
+记住
+file
+输出、文件大小、正常运行结果——后面全都要拿来对比。
+摸清目标结构
+看看 program header 里有什么：
+readelf -l hello
+14 个 program header，其中三个 NOTE：
+第 8 个（索引 7）：
+0x400350
+，大小
+0x20
+——
+.note.gnu.property
+第 9 个（索引 8）：
+0x400370
+，大小
+0x24
+——
+.note.gnu.build-id
+第 10 个（索引 9）：
+0x4020e4
+，大小
+0x20
+——
+.note.ABI-tag
+我们劫持第一个。它在 program header table 里的文件偏移是
+64 + 7 × 56 = 456
+，十六进制
+0x1c8
+。
+看一眼这 56 字节长什么样：
+od -A x -t x1z -v -j 0x1c8 -N 56 hello
+hex dump 的第一行前 4 字节 &#34;04 00 00 00&#34;——这就是 p_type=4（PT_NOTE）。我们要把它改成 01
+拆一下这 56 字节的 Elf64_Phdr 结构：
+偏移 0x1c8: 04 00 00 00              p_type  = 4 (PT_NOTE)
+偏移 0x1cc: 04 00 00 00              p_flags = 4 (PF_R，只读)
+偏移 0x1d0: 50 03 00 00 00 00 00 00  p_offset = 0x350
+偏移 0x1d8: 50 03 40 00 00 00 00 00  p_vaddr  = 0x400350
+偏移 0x1e0: 50 03 40 00 00 00 00 00  p_paddr  = 0x400350
+偏移 0x1e8: 20 00 00 00 00 00 00 00  p_filesz = 0x20 (32 字节)
+偏移 0x1f0: 20 00 00 00 00 00 00 00  p_memsz  = 0x20
+偏移 0x1f8: 08 00 00 00 00 00 00 00  p_align 
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

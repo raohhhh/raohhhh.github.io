@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Defender与svchost - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>Defender与svchost</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-05-11
+ · 作者：本*v · <a href="https://xz.aliyun.com/news/92112" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：防御规避、恶意进程检测        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">- 攻击事件背景
+本文并非针对特定攻击事件的分析，而是对Windows Defender反Rootkit机制的深度逆向研究。作者从异常现象切入：正常情况下svchost.exe应由services.exe（SCM）启动且必须携带-k参数指定服务组，但发现MsMpEng.exe（Defender引擎进程）会创建一个不带-k参数的svchost.exe。通过完整逆向Defender调用链（MsMpEng.exe → mpsvc.dll → mpengine.dll → ksld.sys驱动），揭示了该进程的真实用途——作为物理内存扫描的地址空间宿主。文章结尾点出潜在安全风险：若安全产品将此类无参数svchost进程加入白名单而不做进一步验证，攻击者可能模仿该行为实现绕过。
+
+- 攻击原理
+1. Defender反Rootkit扫描触发：当引擎判断需进行反Rootkit扫描时，ArScanTask::CompletionCallback回调被任务调度系统触发，进入ArScanTask::Scan总控函数，根据系统位数（32/64位）调用ScanHelperWin3264。
+2. 辅助进程创建：AntiRootkit::PlatformInputWin64Ksl::CreateCraProcessHelper()通过CreateProcessW以CREATE_SUSPENDED标志创建挂起的svchost.exe（命令行为&#34;C:\Windows\System32\svchost.exe&#34;，无-k参数），主线程直接挂起、不执行任何代码，仅为驱动提供纯净的进程地址空间。
+3. 驱动注册：用户态通过DeviceIoControl向KSL驱动（ksld.sys）发送IOCTL 0x222044、操作码0x8，将挂起进程PID注册给驱动。
+4. 物理内存映射：驱动端kslIoctlGetPhysicalMemory通过KeStackAttachProcess将当前线程切换至svchost地址空间，ZwOpenSection打开\device\physicalmemory设备对象，ZwMapViewOfSection将物理内存映射至svchost地址空间，memmove复制数据至IOCTL输出缓冲区供用户态分析，随后解除映射并KeUnstackDetachProcess恢复上下文。
+5. 进程选择逻辑：选用svchost因其系统可信度高、启动快；且ZwMapViewOfSection必须在某进程地址空间中完成映射，System进程地址空间可能冲突、任意用户进程状态不可控，故使用专门的空壳宿主进程，扫描完成后终止销毁。
+
+- 攻击详情
+逆向路径：MsMpEng.exe入口HrExeMain（加载验证DLL、控制权限）→ MpCheckPlatforUpdate加载核心DLL → LoadMpSvcFrom构造并加载mpsvc.dll（路径形如C:\ProgramData\...\Platform\4.18.xxxxx.x-0\mpsvc.dll）→ 在mpengine.dll导入表中定位CreateProcessW。关键函数链：ArScanTask::CompletionCallback → ArScanTask::Scan → ArScan::ScanHelperWin3264 → PlatformInputWin64Ksl构造/Init（含KSL驱动版本查询op=0、能力查询op=0xB、WrapperK32EnumPageFilesW枚举页面文件、EnumerateDeviceMemoryRanges枚举设备映射内存范围如显卡内存/DMA区域）→ CreateCraProcessHelper。驱动侧：CDeviceKsl::DeviceControl提取输入输出缓冲区 → OpDeviceControl分发（仅接受IOCTL 0x222044，以input[0]操作码区分功能）→ CCommand::Handle路由：0x0查询KSL接口版本、0x1读取物理内存、0x2读取CPU寄存器状态、0x7用MmGetSystemRoutineAddress解析内核例程地址、0x8注册暂停辅助进程PID、0xB/0xC为基于MmCopyMemory的复制路径。
+
+- 攻击特征
+1. 异常进程特征（合法异常）：svchost.exe无-k参数（不托管任何服务）、父进程为MsMpEng.exe而非services.exe、以CREATE_SUSPENDED挂起状态存在、扫描完成后被终止销毁。
+2. 恶意进程检测价值：正常svchost.exe必须由services.exe启动且携带-k参数（如svchost.exe -k netsvcs -p -s Schedule）；父进程异常或-k参数缺失是恶意程序伪装svchost的经典检测指标。但Defender自身创建的无参数svchost属于合法异常，检测规则需显式排除该场景（父进程为MsMpEng.exe且处于挂起态）以避免误报，这是蓝队构建svchost检测规则时必须掌握的例外知识。
+3. 防御规避风险：文章明确提示利用点——此类由可信安全产品创建的无参数svchost进程若被其他安全产品加入白名单（如基于父进程签名或进程名信任），攻击者可模仿相同行为（创建挂起的无参数svchost.exe）混入白名单信任链，实现进程伪装与验证绕过，属于典型的可信进程滥用型防御规避思路。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T21:50:49</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">1.svchost简介
+前段时间无意中发现一个奇怪的地方也是和题目说的Defender和svchost,众所周知svchost.exe 是微软 Windows 操作系统中的一个重要系统进程。它的全称是 Service Host，用于托管和管理运行在 Windows 系统上的众多服务。这些服务包括网络连接、自动更新、系统安全等后台任务,在任务管理器当中可以看到多个svhost.exe进程在运行,正常情况下svhost.exe是services.exe启动,也就是说他的父进程是services.exe,不正常就是在于MsMpEng.exe他会创建一个没-k的svhost。
+如图所示
+1.1svhost工作原理
+1.SCM(service.exe)启动 svchost.exe -k 组名
+2.svchost.exe读取注册表HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Svchost\&lt;组名&gt;获取该组包含的服务列表
+3.加载每个服务的对于的dll
+svchost.exe -k netsvcs -p -s Schedule
+正常的启动流程-k是核心参数为制定要加载的service Groip,
+-p 为process Mitigation Policy -&gt;win10新增
+-s Schedule 制定具体托管的服务名 我这个是计划任务
+有了上面这些说法大家也知道应该知道了我这个文章的研究目的
+​
+2.思考
+2.1MsMpEng.exe
+我最思维是MsMpEng.exe创建svchost.exe那么我就去寻找CreateProcess这类的API如果没找到那就要考虑DLL加载,切入点为MsMpEng.exe开始应为是svchost.exe的父进程,
+那么开始逆向(没发现的地方我不放出来了没价值影响阅读体验)这就之说一下这个程序的大概流程如下:
+流程图如上
+main入口调用HrExeMain.
+HrExeMain:defender服务的主函数两个事情加载验证dll,控制权限给dll
+MpCheckPlatforUpdate(&amp;hModule):加载核心dll
+LoadMpSvcFrom(..., &#34;%ls\\mpsvc.dll&#34;, ...):构造mpsvc.dll的路径然后加载
+拼接 一般为下面这种形式
+C:\ProgramData\...\Platform\4.18.xxxxx.x-0\mpsvc.dll
+​
+2.2MpSvc.dll
+这个dll的大概流程如上没啥发现和我预期的不相关那么就没有必要太多言语来解释这个dll的作用,既然没用找到那么我们就去看导入表来找这个CreateProcessW函数在mpengine.dll这个dll当中我找到了这个函数
+2.3mpengine.dll
+罪魁祸首找到了这个defender的反rootkit的工具流程分析一下这个dll的
+ArScanTask::CompletionCallback():这是一个回调函数，不是主动调用的——而是当 Defender 引擎判断需要进行反 Rootkit 扫描时，由任务调度系统触发.
+​
+ArScanTask::Scan():反 Rootkit 扫描的总控函数,从回调进入后，正式开始扫描流程这个函数负责协调整个反 Rootkit 扫描的各个阶段它需要决定用哪种扫描方式——根据当前系统是 32 位还是 64 位，调用不同的 Helper 函数在 64 位系统上，进入 ScanHelperWin3264
+ArScan::ScanHelperWin3264():创建平台相关的扫描器对象,Win3264 表示这个函数同时处理 32 位和 64 位 Windows 的逻辑
+​
+AntiRootkit::PlatformInputWin64Ksl::PlatformInputWin64Ksl:作用PlatformInputWin64Ksl 类的构造函数,C++ 中创建对象时自动调用的初始化函数分配内存、初始化成员变量保存传入的参数（比如 KSL 驱动句柄、扫描配置等)
+​
+AntiRootkit::PlatformInputWin64Ksl::Init()
+作用：初始化 KSL 驱动通信，为物理内存扫描做准备
+内部流程：
+DeviceIoControl(KSL, 0x222044, op = 0)     → 查询 KSL 驱动版本
+DeviceIoControl(KSL, 0x222044, op = 0xB)   → 查询驱动能力（是否支持 MmCopyMemory）
+WrapperK32EnumPageFilesW(...)                → 枚举系统页面文件
+EnumerateDeviceMemoryRanges()                → 枚举设备内存范围
+CreateCraProcessHelper()                     → 创建辅助进程
+AntiRootkit::PlatformInputWin64Ksl::EnumerateDeviceMemoryRanges()
+作用：枚举系统中所有设备映射的物理内存范围
+Rootkit 可能隐藏在设备映射的内存区域中（比如显卡内存、DMA 区域）
+这个函数收集所有需要扫描的物理地址范围
+收集完成后，引擎就知道&#34;待会创建辅助进程后，要读取哪些物理地址&#34;
+这些地址范围会在后续通过 KSL 驱动逐块读取并分析
+​
+AntiRootkit::PlatformInputWin64Ksl::CreateCraProcessHelper():这个就是答案
+作用：创建挂起的 svchost.exe 进程——整篇文章要找的答案就在这里
+this-&gt;GetSystemDirectoryW(systemDir);
+cmd = L&#34;\&#34;&#34;;
+cmd += systemDir;
+cmd += L&#34;\\svchost.exe\&#34;&#34;;
+CreateProcessW(
+    NULL,
+    L&#34;\&#34;C:\\Windows\\System32\\svchost.exe\&#34;&#34;,
+    NULL,
+    NULL,
+    FALSE,
+    CREATE_SUSPENDED,
+    NULL,
+    NULL,
+    &amp;StartupInfo,
+    &amp;ProcessInformation
+);
+创建进程不执行任何代码主线程直接挂起就是一个空壳没有-k因为不需要托管人恶化服务只需要一个进程地址空间
+input[0] = 8;
+input[1] = ProcessInformation.dwProcessId;
+
+DeviceIoControl(
+    ksl_handle,
+    0x222044,
+    input, 8,
+    NULL, 0,
+    &amp;bytes_returned,
+    NULL
+);
+这个是告诉驱动ksld.sys用来映射物理内存.被驱动用来当作物理内存映射的宿主,扫描完成之后被终止销毁.
+继续逆向svchost被使用的方案.
+​
+​
+svchost利用
+驱动
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

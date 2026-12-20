@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>端侧大模型落地流程及攻击面浅析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>端侧大模型落地流程及攻击面浅析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-18
+ · 作者：BeforeRain · <a href="https://xz.aliyun.com/news/91284" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、提示词注入        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+随着轻量化大模型能力提升及其在隐私保护方面的天然优势，端侧大模型（手机、物联网设备、智能玩具等终端）应用迎来蓬勃发展。本文以 Qwen/Qwen3-0.6B 模型在阿里开源端侧推理框架 MNN 上的落地为例，梳理&#34;模型转换→端侧部署→端侧推理&#34;完整流程，并系统分析各环节攻击面。与云侧模型加载仅由开发者操作不同，端侧模型由庞大且安全意识相对薄弱的普通用户完成加载，攻击者成功概率显著提升，这是端侧场景区别于云侧的关键风险放大因素。
+
+时间线：
+- PyTorch 2.6.0 之前版本存在 CVE-2025-32434（torch.load 的 weights_only=True 安全机制绕过漏洞，根因与 torch.jit.load 的 TorchScript 风险相关）；
+- BH USA 2025 与 DefCon 33 议题（&#34;Safe Harbor or Hostile Waters: Unveiling the Hidden Perils of the TorchScript Engine in PyTorch&#34;）披露 TorchScript 引擎隐藏风险；
+- MNN 框架模型加载整数溢出风险被披露（GitHub issue #3595）；
+- 本文（2026-01-18）在上述公开研究基础上，面向端侧场景验证并总结了三类攻击面。
+
+攻击原理：
+1. 模型转换阶段——反序列化 RCE 风险：待转换模型来源不可信时，pickle.load、torch.load、torch.jit.load 等函数存在反序列化风险。其中 torch.jit.load 加载的 TorchScript 是可脱离 Python 环境运行的可执行中间表示（IR），虽不在加载阶段执行模型逻辑，但支持带副作用的 aten 算子（如 aten::save 对应 torch.save），允许模型在推理过程中向宿主文件系统写入任意路径文件。攻击者在 forward 函数中嵌入 aten::save，模型执行时即落盘预定义文件，在具备写入定时任务或可执行脚本权限的部署环境下可链式利用实现 RCE。
+2. 端侧部署阶段——MNN 整数溢出：MNN 加载使用外部权重文件（externalFile）的模型时，fread 读取操作的 size 参数直接取自模型文件元数据且未充分边界校验。攻击者构造恶意 llm.mnn 文件，将某张量 size 字段设为极大值即可触发整数溢出，当前主要表现为本地 DoS，但揭示了端侧推理框架普遍缺乏模型元数据校验的系统性问题。
+3. 端侧推理阶段——Special Token 注入（提示词/输入注入类攻击）：与作者此前分析的 vllm、ollama 云侧多模态 DoS 漏洞根因一致——框架依据 special token 做特殊处理，默认用户输入的图像数量与 special token 表示的数量一致。在 MNN 中加载 Qwen2-VL-2B-Instruct-MNN 模型后，输入 &lt;|vision_start|&gt;&lt;|image_pad|&gt;&lt;|vision_end|&gt; 即导致推理进程崩溃。本质是指令与数据混合（instruction/data mixing）风险，属于针对大模型输入流的注入攻击。
+
+攻击详情：
+- TorchScript 恶意模型 PoC：MaliciousModule 的 forward 中调用 torch.save(&#34;\nhacked\n&#34;, &#34;pwned.txt&#34;)，经 torch.jit.script 编译并 torch.jit.save 保存后，torch.jit.load 加载执行时写入 pwned.txt；同一恶意文件还可绕过 torch.load(xxx, weights_only=True)（CVE-2025-32434）。
+- MNN 漏洞触发链：interpreter-&gt;createSession → Interpreter::createMultiPathSession → Schedule::schedule（设置 externalWeightPath）→ FileLoader → initConstTensors 遍历 Const/TrainableParam 类型 Op → OpCommonUtils::loadExternalDatas → fileloader-&gt;read → fread(buffer, 1, size, mFile)，其中 size 来自模型元数据且未充分校验。
+- 端侧 DoS 复现：通过 MNN Chat 导入 Qwen2-VL 模型并开启推理会话，输入多模态 special token 序列即触发进程崩溃。
+
+攻击特征：
+- 攻击目标为 AI 模型供应链（不可信模型文件）与端侧大模型推理框架（MNN 等），而非模型算法本身；
+- 融合传统漏洞类型（反序列化、整数溢出）与 AI 特有风险（special token 注入、指令与数据混合）；
+- 攻击入口为不可信模型文件与用户文本输入，端侧场景下模型由普通用户导入，攻击面较云侧显著扩大；
+- 危害分级：torch.jit.load 具备链式 RCE 潜力，MNN 整数溢出与 special token 注入当前为本地 DoS，但若未来端侧模型自动处理短信、邮件等外部传入文本，可升级为远程 DoS，涉及更重要应用场景时风险更大；
+- 防御建议：开发者和用户从可信渠道获取端侧大模型，推理框架开发者加强模型元数据校验机制，并在处理多模态输入时做好权限管控、认识指令与数据混合带来的风险。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T00:20:28</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">引子
+随着轻量化大模型能力的不断提升，加之其在隐私保护方面的天然优势，端侧大模型应用可能会迎来蓬勃发展。像手机、物联网设备、智能玩具等终端，在端侧大模型的加持下，可能会给我们带来意想不到的惊喜。
+本文将围绕手机这个典型端侧场景，带大家总览端侧大模型落地的流程，并分析该流程中所面临的一些风险点。
+端侧大模型落地流程
+端侧大模型的训练流程和云侧大模型是一致的，也面临相同的风险，像训练框架漏洞、模型投毒、数据投毒等等，这里不再展开。
+下面我们以
+Qwen/Qwen3-0.6B
+模型为例，来看一下一个训练好的模型是如何落地，实现在手机上进行推理的。
+模型转换
+在模型训练完成之后，首先要经过的流程是
+模型转换
+，这里一般使用目标落地平台（MNN、ncnn、高通、联发科等）提供的模型转换工具，将
+.safetensors
+、
+.pt
+等格式的模型转换为目标平台格式（
+.mnn
+、
+.ncnn
+）。
+以阿里的端侧
+AI
+生态为例，开源的端侧
+AI
+引擎
+MNN
+在大模型时代开始支持端侧大模型推理，并且开发了名为
+MNN Chat
+的
+APP
+，可以在
+MNN Chat
+中下载、导入端侧大模型，进行离线对话。
+Qwen/Qwen3-0.6B
+模型的文件结构：
+使用
+llmexport
+工具，可以将模型转换为
+mnn
+格式并同时完成量化操作
+从图中可以看到，
+llmexport
+在进行模型转换时，考虑到待转换模型结构的多样性，会首先统一为
+onnx
+格式，再转换为
+mnn
+格式。最后进行模型量化，并完成
+tokenizer
+和配置文件的转换。
+量化前后模型权重文件大小对比：
+端侧部署
+完成模型转换后，就可以部署到目标平台了。
+MNN Chat
+提供了极其方便的本地模型导入方法，如图：
+按照说明使用
+adb push
+将模型导入到指定的文件夹位置
+重启
+MNN Chat
+，即可看到导入的模型
+端侧推理
+现在断网也能和大模型愉快的聊天啦：
+攻击面分析
+在清楚了端侧大模型部署的流程之后，我们来浅析一下攻击面。
+模型转换阶段风险
+待转换的模型如果来源不可信，那么我们的老朋友“反序列化”风险又将出现。除了
+pickle.load
+、
+torch.load
+这些典型风险函数外，
+torch.jit.load
+在端侧大模型开发过程中也常被使用。如果模型转换工具使用上述风险函数进行待转换模型的读取，则可能导致
+RCE
+的风险。
+pickle
+带来的风险已经是老生常谈的话题了，本文主要关注具有端侧模型特色的
+torch.jit.load
+函数。
+在
+Github
+中搜索，可以看到该函数有着不小的使用量级，大都应用在高性能、端侧相关的场景。
+torch.jit.load
+用来加载
+TorchScript
+类型的模型，
+TorchScript
+是
+PyTorch
+提供的一种可序列化、可部署的模型中间表示，使模型能够脱离
+python
+环境运行，并且提升推理性能，这些特性使得
+TorchScript
+成为端侧大模型开发过程中较为常用的一种模型格式。
+和
+pickle
+一样，官方明确指出
+torch.jit.load
+具有反序列化的风险，告诫开发者不要加载不受信任的模型文件：
+具体来说，不像
+pickle.load
+通过将恶意指令嵌入
+__reduce__
+函数中，可以直接在模型加载时实现
+RCE
+，
+torch.jit.load
+漏洞利用起来更为严格。
+torch.jit.load
+本身并不会在加载阶段执行模型逻辑，但
+TorchScript
+模型是一种可执行的中间表示（IR）。
+TorchScript
+在模型执行阶段支持若干具有副作用的
+aten
+算子，例如
+aten::save
+（对应
+torch.save
+），该算子允许模型在推理过程中向宿主文件系统写入文件。
+因此，如果加载并执行了来自不可信来源的
+TorchScript
+模型，在推理阶段可能触发非预期的文件写入行为。攻击者可通过在模型的
+forward
+中嵌入
+aten::save
+，在模型执行时写入攻击者预定义路径的文件。在特定部署环境下（例如具备写入定时任务或可执行脚本权限），该能力可能被进一步链式利用，从而具备实现
+RCE
+的潜在风险。
+PoC
+参考如下，更详细的分析可以见
+BH USA 2025 和 Defcon33的议题
+，
+pytorch
+在
+2.6.0
+版本之前，
+torch.load(xxx, weights_only=True)
+安全机制的绕过漏洞（CVE-2025-32434），也是利用了
+torch.jit.load
+存在的风险。
+import torch
+
+# 生成恶意 torchscript 模型文件
+class MaliciousModule(torch.nn.Module):
+    def __init__(self):
+        super().__init__()
+    
+    def forward(self, x):
+        torch.save(&#34;\nhacked\n&#34;, &#34;pwned.txt&#34;)
+        return x + 1
+
+malicious_script = torch.jit.script(MaliciousModule())
+torch.jit.save(malicious_script, &#34;malicious.pt&#34;)
+
+# torch.jit.load 反序列化风险
+model = torch.jit.load(&#34;malicious.pt&#34;)
+model(torch.tensor(0))
+
+# 绕过 torch.load(weights_only=True)
+model = torch.load(&#34;malicious.pt&#34;,weights_only=True)  
+model(torch.tensor(0))
+端侧部署阶段风险
+拿到能在手机上部署的模型文件后，手机要把模型推理起来，这里还有一层反序列化的风险（/(ㄒoㄒ)/~~）
+然而，与云端模型加载仅由开发者操作不同，端侧模型的加载由普通用户完成。由于用户群体庞大且安全意识相对薄弱，攻击者成功的概率显著提升。
+端侧模型部署的风险，主要来源于端侧大模型推理框架。以
+MNN
+为例，在进行模型加载时存在一个
+整数溢出漏洞
+，恶意的
+llm.mnn
+模型文件可触发该漏洞。具体来说，在
+MNN
+的模型加载流程中，当模型使用外部权重文件（
+externalFile
+）存储权重数据时，框架需要从外部文件读取权重数据到内存。问题在于，读取操作所需的
+size
+参数直接来源于模型文件中的元数据，而该值未经过充分的边界检查。
+具体调用链如下：
+用户调用: interpreter-&gt;createSession(config)
+     │
+     └─► Interpreter::createMultiPathSession(configs)     [Interpreter.cpp:250-271]
+           │
+           ├─► info.externalWeightPath = mNet-&gt;externalFile
+  
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

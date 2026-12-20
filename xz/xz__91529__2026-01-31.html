@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>免杀—零行为反沙盒，一招鲜吃遍天 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>免杀—零行为反沙盒，一招鲜吃遍天</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：免杀—0行为反沙盒，一招鲜吃遍天</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-31
+ · 作者：Bat-Hibara · <a href="https://xz.aliyun.com/news/91529" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">渗透测试</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：防御规避        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+本文是一篇红队/免杀技术分享文章，主题为恶意软件的沙箱检测对抗技术（反沙盒）。作者指出传统反沙盒思路（调用函数查询系统时区、内存、CPU等配置）已被安全厂商标记为高敏感度行为，写入恶意样本反而会提高检出率。因此作者提出一种基于&#34;视觉环境键控&#34;的零可疑行为反沙盒方案，并以微步云沙箱为实际测试案例，附带了微步云沙箱分析报告链接作为免杀效果验证。
+
+二、攻击原理
+核心技术为&#34;视觉环境键控&#34;：沙箱与自动化分析环境（如Cuckoo、Any.Run、微步云沙箱）通常使用标准、纯净的Windows虚拟机，其桌面壁纸具有高度可预测的视觉特征（Windows默认蓝色壁纸、无杂乱图标）。恶意样本通过截取屏幕图像并进行像素级特征匹配，判断自身是否运行在沙箱环境中：若检测到沙箱特征环境，则不执行真实恶意载荷（或仅弹出MessageBox伪装为无害程序），从而规避沙箱的动态行为分析。
+
+三、攻击详情
+1. 截图实现：完全使用windows.h中的GDI接口（GetDC、CreateCompatibleDC、CreateCompatibleBitmap、BitBlt、GetDIBits），这些是Windows 95时代即存在的底层绘图API，截图工具、远程桌面、录屏软件均广泛使用，杀毒软件难以仅凭调用这些API判定为恶意。
+2. 像素分析：不依赖OpenCV等大型图像库（体积大、易暴露特征），而是手写C++指针级RGB判断逻辑（IsTargetBlue/IsWhite函数），仅通过简单的数值比较（如b&gt;140且r&lt;100）区分特定蓝色与白色。
+3. 分区检测策略：不做全屏扫描（耗时且易受干扰），而是针对性采样——扫描屏幕顶部20%区域检测蓝色背景占比（避开任务栏干扰），扫描屏幕正中心区域（30%-70%宽度、45%-55%高度）检测白色文字/LOGO特征。
+4. 统计学验证：采用占比阈值而非精确匹配——蓝色像素占比超过80%判定背景匹配，白色像素占比在1%-20%之间判定中心特征匹配，容错性优于传统模板匹配。
+5. 体积优势：仅使用Windows内置库，无需OpenCV或OCR，二进制体积小，适配多种环境。
+
+四、攻击特征
+1. 行为伪装性：截图行为本身是常见合法行为（聊天工具、录屏软件均使用），不属于高敏感度API调用类别，实现&#34;零可疑行为&#34;检测。
+2. 环境敏感性：依赖沙箱默认壁纸的视觉指纹，属于环境键控类防御规避技术，与传统的虚拟机文件、注册表、CPU指令检测路径完全不同。
+3. 反检测对抗性：针对商业沙箱产品（微步云）的默认配置进行定制化特征匹配，作者提供了沙箱检测报告链接证明样本未被标记为恶意。
+4. 可扩展性：作者指出更换其他沙箱平台只需调整颜色特征匹配参数，&#34;一招鲜吃遍天&#34;。
+
+五、总结
+该文章属于典型的主机安全领域防御规避技术分享，核心是通过视觉环境键控实现反沙箱检测，规避安全厂商的动态行为分析。该技术可被用于恶意软件在真实主机上执行载荷而在分析环境中隐藏恶意行为，是免杀技术体系中环境感知类对抗手段的新变体。文章不涉及信令安全、通信安全、密码学或AI安全领域内容。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T23:22:35</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>免杀—0行为反沙盒，一招鲜吃遍天</p>
+    <div class="analysis" style="white-space:pre-wrap;">思路
+众所周知传统的反沙盒思路是调用函数查询系统的一些配置，如时区、内存、CPU等，但是这种行为是被标记为高敏感度行为，如果写入反沙盒会适得其反。所以我们需要一种没有任何威胁的行为去把这事办了，截图是很正常的一个行为，如果我对桌面进行局部截图，检查特征进行匹配，那么就可以完成0行为的反沙盒了。
+CODE
+#include &lt;windows.h&gt;
+#include &lt;vector&gt;
+#include &lt;string&gt;
+#include &lt;cmath&gt;
+
+struct Color {
+    unsigned char b;
+    unsigned char g;
+    unsigned char r;
+    unsigned char a;
+};
+
+void DebugLog(const std::string&amp; message) {
+    OutputDebugStringA((message + &#34;\n&#34;).c_str());
+}
+
+bool IsTargetBlue(const Color&amp; c) {
+    if (c.b &lt; c.r + 50) return false;
+    if (c.b &lt; c.g + 20) return false;
+    if (c.b &lt; 140) return false;
+    if (c.r &gt; 100) return false;
+
+    return true;
+}
+
+bool IsWhite(const Color&amp; c) {
+    return (c.r &gt; 200 &amp;&amp; c.g &gt; 200 &amp;&amp; c.b &gt; 200);
+}
+
+bool CaptureScreen(int&amp; width, int&amp; height, std::vector&lt;Color&gt;&amp; pixels) {
+    width = GetSystemMetrics(SM_CXSCREEN);
+    height = GetSystemMetrics(SM_CYSCREEN);
+
+    HDC hScreenDC = GetDC(NULL);
+    HDC hMemoryDC = CreateCompatibleDC(hScreenDC);
+
+    HBITMAP hBitmap = CreateCompatibleBitmap(hScreenDC, width, height);
+    SelectObject(hMemoryDC, hBitmap);
+
+    if (!BitBlt(hMemoryDC, 0, 0, width, height, hScreenDC, 0, 0, SRCCOPY)) {
+        DeleteObject(hBitmap);
+        DeleteDC(hMemoryDC);
+        ReleaseDC(NULL, hScreenDC);
+        return false;
+    }
+
+    BITMAPINFOHEADER bi = { 0 };
+    bi.biSize = sizeof(BITMAPINFOHEADER);
+    bi.biWidth = width;
+    bi.biHeight = -height;
+    bi.biPlanes = 1;
+    bi.biBitCount = 32;
+    bi.biCompression = BI_RGB;
+
+    pixels.resize(width * height);
+
+    if (!GetDIBits(hMemoryDC, hBitmap, 0, height, pixels.data(), (BITMAPINFO*)&amp;bi, DIB_RGB_COLORS)) {
+        DeleteObject(hBitmap);
+        DeleteDC(hMemoryDC);
+        ReleaseDC(NULL, hScreenDC);
+        return false;
+    }
+
+    DeleteObject(hBitmap);
+    DeleteDC(hMemoryDC);
+    ReleaseDC(NULL, hScreenDC);
+
+    return true;
+}
+
+int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow) {
+    (void)hInstance;
+    (void)hPrevInstance;
+    (void)lpCmdLine;
+    (void)nCmdShow;
+
+    DebugLog(&#34;Analyzing screen features...&#34;);
+
+    int width = 0;
+    int height = 0;
+    std::vector&lt;Color&gt; pixels;
+
+    if (!CaptureScreen(width, height, pixels)) {
+        DebugLog(&#34;Screen capture failed!&#34;);
+        MessageBoxW(NULL, L&#34;Screen capture failed!&#34;, L&#34;Error&#34;, MB_OK | MB_ICONERROR);
+        return 1;
+    }
+
+    int blueCount = 0;
+    int sampleCount = 0;
+
+    for (int y = 0; y &lt; height * 0.2; ++y) {
+        for (int x = width * 0.5; x &lt; width; ++x) {
+            int index = y * width + x;
+            if (IsTargetBlue(pixels[index])) {
+                blueCount++;
+            }
+            sampleCount++;
+        }
+    }
+
+    double blueRatio = (double)blueCount / sampleCount;
+    DebugLog(&#34;Background Blue Ratio: &#34; + std::to_string(blueRatio * 100) + &#34;%&#34;);
+
+    if (blueRatio &lt; 0.8) {
+        DebugLog(&#34;Detection Failed: Background is not target blue.&#34;);
+
+        std::wstring msg = L&#34;\u68c0\u6d4b\u5931\u8d25\uff1a\u80cc\u666f\u989c\u8272\u4e0d\u5339
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

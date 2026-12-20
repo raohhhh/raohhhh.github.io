@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Linux内核漏洞利用之CVE-2026-64563 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>Linux内核漏洞利用之CVE-2026-64563</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-08-07
+ · 作者：用户662gjNPWLn · <a href="https://xz.aliyun.com/news/92649" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：权限提升        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">- 攻击事件背景
+CVE-2026-64563是Linux内核可调整哈希表（rhashtable）库代码中的UAF（释放后重用）漏洞，影响版本范围为 v4.18 &lt; Linux Kernel &lt; v7.2，利用效果为本地权限提升。文章发布于2026-08-07，属于内核漏洞利用研究类文章。虽然原文标签为二进制安全，但文章核心内容是通过内核漏洞利用实现本地权限提升（LPE），与主机安全类别下的&#34;权限提升&#34;标签高度匹配。
+
+- 时间线
+· 漏洞影响版本范围：v4.18 至 v7.2 之间的多个内核大版本
+· 文章发布日期：2026-08-07
+· 复现验证环境：qemu + linux kernel v6.12.67
+
+- 攻击原理
+漏洞根源位于 rhashtable_walk_start_check() 函数：当哈希表发生扩容后重新开始遍历时（iter-&gt;walker.tbl 为 NULL 的分支），代码仅重置了 iter-&gt;walker.tbl、iter-&gt;slot 和 iter-&gt;skip，但未清空 iter-&gt;p 指针。后续调用 rhashtable_walk_next() 时会对该已失效的 iter-&gt;p 指针执行 rcu_dereference(p-&gt;next) 解引用。由于哈希表扩容后原节点内存已被释放或迁移，iter-&gt;p 成为悬垂指针，形成UAF。攻击者可借助堆布局控制被释放的内存内容，进而劫持内核控制流，最终实现本地权限提升。
+
+- 攻击详情
+1. 触发路径选择：该漏洞源于通用代码库而非特定子系统，需选定调用漏洞代码的功能入口。根据patch提示，常用入口包括 __netlink_diag_dump 和 tipc_nl_sk_walk，作者选择 tipc_nl_sk_walk（TIPC套接字netlink dump遍历路径）。
+2. POC构造方法论：作者分享了利用AI快速生成基础交互程序的通用思路——将目标内核代码段投喂给AI生成netlink交互程序，再人工排查运行时错误，显著降低了对子系统交互知识的依赖。
+3. 触发流程：创建 NETLINK_GENERIC 套接字 → 通过 CTRL_CMD_GETFAMILY 解析 TIPC genl family ID → 发送 TIPC_NL_SOCK_GET 的 NLM_F_DUMP 请求 → 进入 tipc_nl_sk_walk → 触发 rhashtable 遍历逻辑中的UAF。
+4. 调试排错过程：先用 strace 确定错误类型，再通过 ftrace（function_graph tracer 配合 funcgraph-retval 选项）追踪内核函数调用链，快速定位错误返回点（如 genl_rcv_msg 返回 EINVAL），最后用 gdb 断点精确定位；期间发现 TIPC 存在两个 genl 版本（TIPC 与 TIPCv2），需使用支持 dump 操作的 TIPCv2 才能触发。
+5. 验证方式：gdb 在 __sk_destruct 下断点，运行 exp 可观察到成功劫持内核程序流。
+
+- 攻击特征
+· 利用类型：本地权限提升，攻击者需具备本地代码执行能力
+· 漏洞类型：内核UAF（哈希表迭代器悬垂指针解引用）
+· 触发接口：netlink generic + TIPC 子系统的 socket dump 操作，普通用户态权限即可访问，无需特权
+· 影响范围广：横跨 v4.18 至 v7.2 多个内核大版本
+· 攻击面泛化：漏洞位于 rhashtable 通用库代码，所有使用其遍历接口的内核子系统均为潜在攻击面
+· 攻击链特征：用户态 netlink 报文 → 内核 rhashtable 遍历 UAF → 堆内存控制 → 内核控制流劫持 → 本地提权</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:11:06</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">​
+一、漏洞简介
+漏洞编号
+: CVE-2026-64563
+影响版本
+: v4.18 &lt; Linux Kernel &lt; v7.2
+漏洞产品
+: linux kernel
+利用效果
+: 本地权限提升
+​
+二、环境搭建
+复现环境
+：qemu + linux kernel v6.12.67
+环境附件：
+bzImage
+复现流程
+： qemu启动内核后，将exp编译传到vm中（或者编译好重新打包文件系统），gdb下断点到__sk_destruct，运行即可见成功劫持内核程序流
+​
+三、漏洞原理
+该漏洞的原理比较简单，主要是当哈希表扩容时，没有清空iter-&gt;p指针
+int rhashtable_walk_start_check(struct rhashtable_iter *iter)
+	__acquires(RCU)
+{
+	......
+	if (!iter-&gt;walker.tbl) {
+		iter-&gt;walker.tbl = rht_dereference_rcu(ht-&gt;tbl, ht);
+		iter-&gt;slot = 0;
+		iter-&gt;skip = 0;//没有清空iter-&gt;p指针
+		return -EAGAIN;
+	}
+  ......
+}
+导致后续遍历哈希表时对已经失效的iter-&gt;p指针进行解引用造成uaf
+void *rhashtable_walk_next(struct rhashtable_iter *iter)
+{
+	struct rhlist_head *list = iter-&gt;list;
+	struct rhashtable *ht = iter-&gt;ht;
+	struct rhash_head *p = iter-&gt;p;
+	bool rhlist = ht-&gt;rhlist;
+
+	if (p) {
+		if (!rhlist || !(list = rcu_dereference(list-&gt;next))) {
+			p = rcu_dereference(p-&gt;next);
+			list = container_of(p, struct rhlist_head, rhead);
+		}
+		if (!rht_is_a_nulls(p)) {
+			iter-&gt;skip++;
+			iter-&gt;p = p;
+			iter-&gt;list = list;
+			return rht_obj(ht, rhlist ? &amp;list-&gt;rhead : p);
+		}
+
+		/* At the end of this slot, switch to next one and then find
+		 * next entry from that point.
+		 */
+		iter-&gt;skip = 0;
+		iter-&gt;slot++;
+	}
+
+	return __rhashtable_walk_find_next(iter);
+}
+​
+四、POC构造
+首先需要明确的是，该漏洞并不是源于某一个具体的子系统的代码，而是一个代码库出的漏洞。所以要进行分析首先选定调用漏洞代码的功能，而根据该漏洞的patch的提示，常用的有__netlink_diag_dump和tipc_nl_sk_walk
+这里作者选择的是
+tipc_nl_sk_walk
+int tipc_nl_sk_walk(struct sk_buff *skb, struct netlink_callback *cb,
+		    int (*skb_handler)(struct sk_buff *skb,
+				       struct netlink_callback *cb,
+				       struct tipc_sock *tsk))
+{
+	struct rhashtable_iter *iter = (void *)cb-&gt;args[4];
+	struct tipc_sock *tsk;
+	int err;
+
+	rhashtable_walk_start(iter);
+	while ((tsk = rhashtable_walk_next(iter)) != NULL) {
+		if (IS_ERR(tsk)) {
+			if (PTR_ERR(tsk) == -EAGAIN)
+				continue;
+			break;
+		}
+
+		sock_hold(&amp;tsk-&gt;sk);
+		rhashtable_walk_stop(iter);
+		lock_sock(&amp;tsk-&gt;sk);
+		err = skb_handler(skb, cb, tsk);
+		if (err) {
+			release_sock(&amp;tsk-&gt;sk);
+			sock_put(&amp;tsk-&gt;sk);
+			goto out;
+		}
+		release_sock(&amp;tsk-&gt;sk);
+		rhashtable_walk_start(iter);
+		sock_put(&amp;tsk-&gt;sk);
+	}
+	rhashtable_walk_stop(iter);
+out:
+	return skb-&gt;len;
+}
+接下来作者分享一下快速写出一个漏洞的poc的通用思路
+4.1 基本交互程序生成
+首先我们是不太可能对所有的软件、系统的所有功能都了解怎么去交互，这时候ai的优势就很大了，那么第一步就是，将你想访问到的代码段投喂给ai，然后让它生成一个基本交互程序，形如：
+#include &lt;stdio.h&gt;
+#include &lt;stdlib.h&gt;
+#include &lt;string.h&gt;
+#include &lt;unistd.h&gt;
+#include &lt;sys/socket.h&gt;
+#include &lt;linux/netlink.h&gt;
+#include &lt;linux/genetlink.h&gt;
+#include &lt;errno.h&gt;
+#include &lt;stdint.h&gt;
+
+static inline void *attr_data(struct nlattr *attr)
+{
+    return (char *)attr + NLA_HDRLEN;
+}
+
+#define NLA_OK(nla, rem)  ((rem) &gt;= (int)sizeof(struct nlattr) &amp;&amp; \
+                           (nla)-&gt;nla_len &gt;= sizeof(struct nlattr) &amp;&amp; \
+                           (nla)-&gt;nla_len &lt;= (rem))
+
+#define NLA_NEXT(nla, rem) ({ \
+        struct nlattr *__next = (struct nlattr *)(((char *)(nla)) + NLA_ALIGN((nla)-&gt;nla_len)); \
+        rem -= NLA_ALIGN((nla)-&gt;nla_len); \
+        __next; \
+})
+
+enum {
+      
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

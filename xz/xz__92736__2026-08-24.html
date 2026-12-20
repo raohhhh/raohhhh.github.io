@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Linux应急基础排查技巧 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>Linux应急基础排查技巧</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-08-24
+ · 作者：硅安札记 · <a href="https://xz.aliyun.com/news/92736" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">企业安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、恶意进程检测、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">本文是一篇面向安全运营人员、运维人员及应急响应服务交付人员的Linux主机应急响应排查技术指南，属于主机安全领域的方法论文章，与标签库中主机威胁检测、恶意进程检测、持久化三个子标签高度匹配。
+
+一、攻击事件背景：文章以Linux服务器失陷为前提场景，示例环境呈现典型失陷链路——攻击者疑似通过SSH暴力破解（192.168.66.105短时间内多次登录root账户失败）或Web应用漏洞获得初始访问，植入Metasploit反向木马（与192.168.66.104:444端口建立反向连接）实现持续控制，并通过shell配置文件植入后门、计划任务等手法进行权限维持。
+
+二、攻击原理：文章所对抗的典型攻击链为：初始访问（SSH爆破/Web漏洞）→ 恶意程序执行（反向shell外连C2）→ 权限维持（三类手法：登录即执行的.bashrc/.profile/.bash_profile植入、开机自启的systemd/System V init/Upstart/rc.local服务、定时触发的crontab计划任务；此外还包括向.ssh/authorized_keys写入攻击者公钥实现免密长期访问）→ 防御规避（替换或篡改netstat/ps/top等系统命令以隐藏回显信息、在计划任务中植入\r回车符使crontab -l输出被覆盖而不可见）。
+
+三、攻击详情（六大排查维度）：1）网络排查：用ss -natulp state established/netstat排查已建立连接，识别C2反向连接及端口扫描特征（单进程与大量外部IP/端口建连），通过LISTEN状态排查开放端口定位入侵入口（如SSH被爆破或Web服务漏洞）；2）进程排查：top按CPU/内存排序排查资源异常（挖矿病毒场景），通过/proc/[pid]/exe定位进程可执行文件路径，ps -eo pid,comm,args,exe重点关注/tmp及隐藏目录下的进程，利用systemctl status/pstree/自编proc_ancestors脚本遍历/proc还原进程父子树，lsof +L1排查已被删除但仍被运行进程占用的文件，kill -9/killall处置异常进程；3）权限维持排查：遍历所有用户.bashrc/.profile及全局配置文件检索恶意字符串（示例在/home/ops/.bashrc第7行检索到msf_66.104_4444.elf），排查systemd/init自启动服务路径，因\r回车符可导致crontab -l输出不可见，建议用find/cat直接查看/var/spool/cron、/etc/cron.*等计划任务文件；4）文件排查：find -type f -executable -mtime排查近期修改的可执行程序，-newermt按时间范围定位文件，md5sum结合威胁情报平台或rpm -Va校验系统命令完整性以检测被木马化的netstat/ps/top；5）用户排查：排查UID为0的异常超级用户账户、空口令账户、lastb登录失败记录（暴力破解痕迹）、lastlog/last异常时间或陌生IP登录、遍历所有用户authorized_keys排查植入的SSH公钥后门；6）日志排查：在bash_history等shell历史文件中检索wget/curl下载脚本、useradd/userdel等可疑命令，在/var/log/secure（RHEL系）与/var/log/auth.log（Debian系）中检索SSH登录成功/失败及新增用户记录，在/var/log/cron中检索定时下载行为。
+
+四、攻击特征（检测指标）：与外部IP异常端口（如444）建立的反向TCP连接（msf特征）；单进程与大量外部IP/端口建连的端口扫描特征；可执行文件位于/tmp或隐藏目录的进程；文件已被删除但仍被运行进程占用；shell配置文件中出现恶意文件名字符串；计划任务中包含\r回车符导致crontab -l输出不可见；系统命令MD5校验值与官方软件包不一致；存在多个UID为0的账户或空口令账户；单一IP短时间内多次root登录失败（暴力破解特征）；authorized_keys中出现陌生公钥。
+
+五、时间线：本文为方法论指南而非具体攻击事件报告，无真实攻击时间线；文中文件时间排查示例采用2026-08-21 08:00至2026-08-22 17:00时间窗口，文章发布日期为2026-08-24。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T19:50:33</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">Linux应急基础排查技巧
+本文主要面向安全运营人员、运维人员、应急响应服务交付人员，介绍当Linux服务器失陷后如何开展应急响应排查，包括网络、进程、权限维持、文件、用户等、日志方面排查方法。
+01 网络排查
+已建立的网络连接排查
+首先应该排查已建立的网络连接，可能服务器上存在后门程序通过反向连接攻击者C2服务器被攻击者持续控制，推荐优先采用ss命令，部分老版本Linux发行版可采用netstat命令，用法如下：
+# 查看已经建立的TCP连接
+ss -natulp state established
+netstat -natlp | grep ESTA
+如下图，存在和192.168.66.104:444端口创建的网络连接，该连接为msf的反向连接
+下图为端口扫描特征，一个进程和外部大量IP和端口存在建立连接：
+开放端口
+查看开放端口有助于了解服务器存在哪些服务，这些服务可能是攻击者的入口，可以为后续溯源提供排查方向。可以使用ss/netstat查看开放端口，用法如下：
+netstat -nautlp | grep LISTEN
+ss -natulp | grep LISTEN
+如下图为某服务器端口开放情况，从下图信息可知22、80、443、8080、10000端口均对外开放，其中80、443端口为nginx开放端口，其他绑定到本地环回的端口可能被反向代理从而间接开放，服务器可能失陷的原因为ssh被成功暴力破解登录或web应用存在漏洞：
+02 进程排查
+进程异常是最常见的主机被入侵痕迹之一，常见异常现象包括资源占用过高、进程存在异常外连、进程路径异常。
+进程资源占用排查
+可以通过
+top
+命令按 CPU 和内存占用排序排查进程资源占用，并记录进程ID。常用快捷键：
+快捷键
+作用
+M
+按内存占用排序
+P
+按CPU占用排序
+d
+设置刷新时间
+k
+结束进程
+以下为top命令输出实例：
+如果怀疑服务器感染挖矿病毒、卡顿，可以优先排查资源占用情况。
+注：库文件劫持、rootkit可能隐藏或篡改服务器信息，但这两种情况不在本文介绍范围中
+进程路径排查
+根据进程ID排查进程可执行文件路径
+如果通过前期通过网络连接排查到异常进程，并获取到进程ID，可以根据进程ID获取进程可执行文件路径：
+/proc/[pid]/exe
+可以通过以下命令排查进程更多信息，例如执行命令时所在目录：
+ls -al /proc/[pid]
+排查所有进程可执行路径
+通过以下命令列出所有进程ID、命令、参数、文件路径，重点关注异常路径下的进程，比如/tmp、各隐藏目录等：
+ps -eo pid,comm,args,exe
+如下，观察到一个进程在/tmp目录下，高度可疑：
+如果某些版本ps不支持exe参数，使用：
+ps -eo pid,comm,args | while read pid comm args; do
+  case &#34;$pid&#34; in
+    PID|&#39;&#39;|[0-9]*) : ;;
+    *) continue ;;
+  esac
+  exe=$(readlink -f /proc/$pid/exe 2&gt;/dev/null || echo &#39;-&#39;)
+  printf &#39;%s\t%s\t%s\t%s\n&#39; &#34;$pid&#34; &#34;$comm&#34; &#34;$exe&#34; &#34;$args&#34;
+done
+排查进程执行树
+如果该Linux发行版使用systemd，可以通过以下命令查看进程相关信息：
+systemctl status [进程ID]
+如果系统有pstree，也可以通过以下方式获取执行树信息：
+ps -ef
+如果什么都没有，使用以下命令创建脚本，通过遍历/proc目录树获取进程信息：
+cat &gt; ./proc_ancestors &lt;&lt; &#39;EOF&#39;
+#!/bin/bash
+pid=${1:-$$}
+while [ &#34;$pid&#34; -gt 0 ] &amp;&amp; [ -d /proc/$pid ]; do
+  ppid=$(awk -F&#39;\t&#39; &#39;/^PPid:/{print $2}&#39; /proc/$pid/status)
+  exe=$(readlink -f /proc/$pid/exe 2&gt;/dev/null || echo &#39;-&#39;)
+  cmd=$(tr &#39;\0&#39; &#39; &#39; &lt;/proc/$pid/cmdline 2&gt;/dev/null)
+  printf &#39;PID=%-6s PPID=%-6s EXE=%-30s CMD=%s\n&#39; &#34;$pid&#34; &#34;$ppid&#34; &#34;$exe&#34; &#34;$cmd&#34;
+  pid=$ppid
+done
+EOF
+
+chmod +x ./proc_ancestors
+执行：
+./proc_ancestors [pid]
+如下所示，从下往上是进程的树状关系：
+其他进程排查技巧
+# 搜索指定进程pid
+pgrep [进程名一部分]
+# 查看文件被删除但仍在运行的进程
+lsof +L1 | grep &#39; txt &#39; | grep -vE &#39; (mem|DEL)&#39;
+异常进程处置
+# 结束某个进程
+kill -9 [完整进程名]
+
+# 结束某个程序的所有进程
+killall [程序名]
+
+# 批量结束firefox相关进程
+kill -9 $(pgrep firefox)
+03 权限维持排查
+攻击者如果想要长期控制一台服务器，会采用一些权限维持手法来启用后门程序，常见的权限维持手法包括：登录即执行、开机自启、定时触发。
+Shell 环境配置脚本
+攻击者通过在 shell 配置文件中植入后门，实现用户登录时自动执行：
+~/.bashrc
+/etc/bashrc
+/etc/bash.bashrc
+文件名
+作用范围
+主要作用与描述
+~/.bashrc
+用户级
+当前登录用户专属的配置文件，用于定义个人环境变量、别名、Shell函数和自定义脚本提示符等
+/etc/bashrc
+系统级
+为所有用户提供全局的Bash Shell设置，通常包含系统范围的别名和函数，常见于RHEL、CentOS、Fedora等系统
+/etc/bash.bashrc
+系统级
+功能同
+/etc/bashrc
+，为所有用户提供全局设置，常见于Debian、Ubuntu及其衍生版等系统
+通过以下命令可以遍历所有用户.bashrc文件，通过less命令进行查看：
+for user in $(cat /etc/passwd | cut -d: -f1);do echo &#34;###/home/$user/.bashrc###&#34;;sudo cat /home/$user/.bashrc 2&gt;/dev/null ;done | less
+通过以下命令可以查看全局bashrc文件：
+cat /etc/bashrc /etc/bash.bashrc
+通过以下命令可以在所有用户bashrc文件检索特定字符串：
+for user in $(cat /etc/passwd | cut -d: -f1);do echo &#34;========/home/$user/.bashrc========&#34;;sudo grep -rn [要检索的字符串] /home/$user/.bashrc 2&gt;/dev/null 
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ClickHouse 数据库渗透测试指南 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>ClickHouse 数据库渗透测试指南</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-19
+ · 作者：SecurityPaper · <a href="https://xz.aliyun.com/news/91297" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">渗透测试</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：防御规避、横向移动、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：本文并非针对特定攻击事件的分析报告，而是一份系统性的 ClickHouse 数据库渗透测试技术指南。ClickHouse 是 Yandex 开发的开源列式数据库管理系统，广泛部署于企业 OLAP 数据分析场景。其默认开放 HTTP（8123）、TCP（9000）、MySQL 协议（9004）端口，且内置大量高权限表函数（file()、url()、executable() 等），一旦存在弱口令、过度授权或配置不当，攻击者可将其转化为文件读写、RCE、SSRF 及内网横向移动的跳板。
+
+攻击原理：核心原理是滥用 ClickHouse 的原生合法功能构建攻击链：
+1. 文件读取：file() 表函数默认限制在 user_files 目录，低版本可通过路径穿越（../、....//）读取任意文件，或通过软链接绕过目录限制；
+2. 文件写入：INTO OUTFILE 可向任意路径写入文件，直接落地 webshell、SSH 公钥、crontab 定时任务；
+3. 命令执行：通过 UDF 配置文件（executable 类型函数，execute_direct=0 时经 sh -c 执行）、executable() 表函数、Executable 表引擎、Executable 字典等途径实现 RCE；
+4. SSRF：url() 表函数可发起 HTTP 请求，用于探测内网服务与云元数据；
+5. 横向移动：mysql()、postgresql()、remote()、jdbc() 等函数可直接连接内网其他数据库。
+
+攻击详情：
+- 信息收集：利用 system 库（system.users、system.grants、system.settings、system.query_log、system.clusters 等）枚举版本、用户权限、服务器配置、集群拓扑；其中 query_log 查询历史可能包含历史 SQL 中的密码、密钥、令牌等敏感信息；
+- 权限评估：将权限划分为只读、普通、DDL、SOURCES、管理员五级，评估 allow_into_outfile、allow_ddl 等关键配置项；
+- 文件读取利用：file() 函数配合路径穿越读取 /etc/passwd、config.xml、users.xml 等敏感文件；
+- 文件写入利用：写入 PHP webshell 至 /var/www/html/、SSH 公钥至 /root/.ssh/authorized_keys 实现持久化登录、反弹 shell 定时任务至 /etc/cron.d/；
+- 命令执行利用：五种方法实现 RCE，包括修改 UDF 配置文件 /etc/clickhouse-server/cmd_function.xml 注册可执行函数、带参数交互式 Shell、executable() 表函数直接执行命令、Executable 表引擎与 Executable 字典；
+- SSRF 利用：url() 函数探测 Redis（6379）、Elasticsearch（9200）、Docker API（2375）、Kubernetes API（10250）、etcd（2379）等内网服务，并支持 UNION ALL 批量扫描网段；
+- 云环境利用：访问 AWS（169.254.169.254）、阿里云（100.100.100.200）、腾讯云（metadata.tencentyun.com）、GCP（metadata.google.internal）元数据服务，窃取 IAM/RAM/CAM 临时凭证与 User Data 敏感信息；
+- 横向移动：通过 mysql()/postgresql() 连接内网数据库窃取用户表，remote()/cluster() 攻击其他 ClickHouse 节点，jdbc() 桥接可触发 H2 数据库 RCE；
+- 防御绕过：Base64/Hex 编码绕过内容检测（如 unhex() 解码后写入文件）、concat() 字符串拼接拆分敏感命令、WITH 子句变量化 URL，以及 DNS 重绑定绕过 url() 内网限制。
+
+攻击特征：
+1. 全程滥用数据库原生合法功能（表函数、UDF、表引擎、字典），无需植入外部工具，具有典型的借地攻击（LotL）色彩，传统基于恶意文件签名的检测手段难以覆盖；
+2. 持久化手段多样并存：SSH 公钥注入 authorized_keys、crontab 反弹 shell、webshell 落地三类持久化方式；
+3. 横向移动依赖数据库协议（MySQL、PostgreSQL、ClickHouse native、JDBC），攻击流量混杂在正常数据库访问中，隐蔽性强；
+4. 高度关注云环境：覆盖国内外主流云厂商元数据服务，窃取临时凭证实现云身份横向渗透；
+5. 攻击前提依赖配置缺陷与过度授权（SOURCES 权限、INTO OUTFILE 未禁用、user_scripts 可写等），文中列出的托管环境常见限制（禁用 OUTFILE、Executable DDL、路径穿越防护）对应了防御侧的加固方向。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T00:18:09</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">ClickHouse 数据库渗透测试指南
+目录
+概述
+信息收集
+权限评估
+文件读取利用
+文件写入利用
+命令执行利用
+SSRF 利用
+云环境利用
+横向移动
+防御绕过
+常见限制与绕过
+工具与脚本
+概述
+什么是 ClickHouse
+ClickHouse 是由 Yandex 开发的开源列式数据库管理系统，专为在线分析处理（OLAP）场景设计。它能够高效处理大规模数据集，支持快速查询和实时数据分析。
+默认配置
+配置项
+默认值
+HTTP 端口
+8123
+TCP 端口
+9000
+MySQL 协议端口
+9004
+配置目录
+/etc/clickhouse-server/
+数据目录
+/var/lib/clickhouse/
+用户脚本目录
+/var/lib/clickhouse/user_scripts/
+用户文件目录
+/var/lib/clickhouse/user_files/
+渗透测试目标
+信息泄露
+：获取敏感数据、配置信息
+文件读取
+：读取系统敏感文件
+文件写入
+：写入 webshell、脚本、配置文件
+命令执行
+：实现 RCE（远程代码执行）
+横向移动
+：利用 SSRF 或数据库连接攻击内网
+信息收集
+1. 版本信息
+-- 获取版本
+SELECT version();
+
+-- 获取详细版本信息
+SELECT * FROM system.build_options;
+2. 用户与权限
+-- 当前用户
+SELECT currentUser();
+
+-- 查看所有用户
+SELECT * FROM system.users;
+
+-- 查看当前用户权限
+SHOW GRANTS;
+
+-- 查看所有权限授予
+SELECT * FROM system.grants;
+
+-- 查看角色
+SELECT * FROM system.roles;
+SELECT * FROM system.role_grants;
+3. 数据库与表
+-- 查看所有数据库
+SHOW DATABASES;
+
+-- 查看所有表
+SELECT database, name, engine, total_rows, total_bytes 
+FROM system.tables 
+WHERE database NOT IN (&#39;system&#39;, &#39;INFORMATION_SCHEMA&#39;, &#39;information_schema&#39;)
+ORDER BY total_bytes DESC;
+
+-- 查看表结构
+DESCRIBE TABLE database_name.table_name;
+4. 服务器配置
+-- 查看所有设置
+SELECT name, value FROM system.settings;
+
+-- 查看路径相关配置
+SELECT name, value FROM system.settings WHERE name LIKE &#39;%path%&#39;;
+
+-- 查看文件相关配置
+SELECT name, value FROM system.settings WHERE name LIKE &#39;%file%&#39;;
+
+-- 查看可执行相关配置
+SELECT name, value FROM system.settings WHERE name LIKE &#39;%executable%&#39;;
+
+-- 查看磁盘信息
+SELECT * FROM system.disks;
+
+-- 查看存储策略
+SELECT * FROM system.storage_policies;
+5. 集群信息
+-- 查看集群配置
+SELECT * FROM system.clusters;
+
+-- 查看 Zookeeper 配置
+SELECT * FROM system.zookeeper WHERE path = &#39;/&#39;;
+
+-- 查看复制表状态
+SELECT * FROM system.replicas;
+
+-- 查看宏定义
+SELECT * FROM system.macros;
+6. 查询历史（敏感信息）
+-- 查看查询日志（可能包含密码、密钥）
+SELECT 
+    event_time,
+    user,
+    query,
+    client_hostname
+FROM system.query_log 
+WHERE type = &#39;QueryFinish&#39; 
+ORDER BY event_time DESC 
+LIMIT 100;
+
+-- 搜索包含敏感关键词的查询
+SELECT query FROM system.query_log 
+WHERE query LIKE &#39;%password%&#39; 
+   OR query LIKE &#39;%secret%&#39; 
+   OR query LIKE &#39;%key%&#39;
+   OR query LIKE &#39;%token%&#39;;
+7. 可用函数
+-- 查看所有表函数
+SELECT name FROM system.table_functions ORDER BY name;
+
+-- 查看用户定义函数
+SELECT name, origin, create_query FROM system.functions 
+WHERE origin = &#39;ExecutableUserDefined&#39;;
+
+-- 查看所有非系统函数
+SELECT name, origin FROM system.functions WHERE origin != &#39;System&#39;;
+权限评估
+关键权限检查
+-- 检查是否有文件写入权限
+SELECT * FROM system.settings WHERE name = &#39;allow_into_outfile&#39;;
+
+-- 检查是否有 DDL 权限
+SELECT * FROM system.settings WHERE name = &#39;allow_ddl&#39;;
+
+-- 检查 SOURCES 权限（url、mysql、postgresql 等函数）
+SHOW GRANTS;
+-- 查找是否有 SOURCES 权限
+权限等级
+权限级别
+可执行操作
+只读用户
+SELECT 查询
+普通用户
+SELECT、INSERT、部分表函数
+DDL 权限
+CREATE、DROP、ALTER
+SOURCES 权限
+url()、mysql()、postgresql() 等
+管理员
+全部权限
+文件读取利用
+1. file() 函数读取
+-- 基本读取（限制在 user_files 目录）
+SELECT * FROM file(&#39;test.txt&#39;, &#39;RawBLOB&#39;, &#39;data String&#39;);
+
+-- 使用通配符列出文件
+SELECT * FROM file(&#39;*&#39;, &#39;RawBLOB&#39;, &#39;data String&#39;);
+SELECT * FROM file(&#39;*.txt&#39;, &#39;RawBLOB&#39;, &#39;data String&#39;);
+SELECT * FROM file(&#39;*.log&#39;, &#39;RawBLOB&#39;, &#39;data String&#39;);
+2. 路径穿越（低版本可能有效）
+-- 尝试路径穿越
+SELECT * FROM file(&#39;../..
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

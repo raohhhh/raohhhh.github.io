@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>新一轮银狐攻击：管控终端再成控制工具 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>新一轮银狐攻击：管控终端再成控制工具</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：新一轮银狐攻击_管控终端再成控制工具</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">anquanke</span>
+        发布日期：2026-07-30
+ · 作者：安全客 · <a href="https://www.anquanke.com/post/id/315880" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">勒索软件</span>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">勒索攻击</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、防御规避、恶意进程检测        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+&#34;银狐&#34;（Silver Fox）是国内长期活跃的黑产团伙，惯用钓鱼页面传播伪装成常用软件的木马。某企业级&#34;统一终端管理系统&#34;因具备远程控制、软件分发、策略下发等运维能力，此前已多次被银狐团伙当作木马传播载体与隐蔽控制通道。为防范自动化滥用，该系统官方在新版客户端中新增人机验证码（CAPTCHA）校验，试图阻断恶意脚本或自动化工具的静默安装。然而360近期监测发现，攻击者已找到有效绕过手段，该客户端仍在部分攻击链条中被当作隐蔽的远控后门使用。
+
+【时间线】
+1. 前期：银狐团伙已多次利用该统一终端管理系统客户端作为木马传播载体与控制通道；
+2. 官方应对：系统新版客户端新增人机验证码（CAPTCHA）校验，提升自动化入侵门槛；
+3. 近期（2026-07-30报告发布）：360监测发现新一轮银狐攻击，攻击者通过社会工程学诱导真人用户手动输入验证码，成功绕过CAPTCHA机制，客户端继续被武器化为远控后门。
+
+【攻击原理】
+1. 钓鱼传播：攻击者搭建仿冒某音乐播放器的钓鱼页面，诱导用户下载恶意压缩包（内含社会工程学说明文档与木马安装程序）；
+2. 借&#34;人&#34;绕&#34;机&#34;攻破CAPTCHA：说明文档以&#34;音乐最新版本客户端需输入官方证书4位验证码以完成安装&#34;的话术，诱导受害用户亲自输入终端管理系统的人机验证码，使原本用于区分真人与自动化工具的防线被真人受害者替木马完成，安装得以继续；
+3. 防御规避：话术明确要求用户在遭遇杀毒软件拦截时一律选择&#34;允许&#34;，借用户之手放行恶意程序，绕过终端安全防护；
+4. 远控上线：木马安装后将远控上线IP（156.251.16.226）直接写入系统注册表，并复用终端管理系统客户端的完整运维功能集，实现对受害主机的深度控制。
+
+【攻击详情】
+- 远控能力：带屏幕录制的远程桌面接管、文件上传下载、实时语音/视频通话、任意自定义脚本执行、远程关机/重启与磁盘清理等系统操作；
+- 持续监控闭环：客户端在本地生成详尽日志，记录代理与管控端通信链路状态、软件/补丁部署结果、服务与进程启停事件、策略下发与执行情况，为攻击者提供持续的用户行为监控与木马执行反馈闭环；
+- IOC信息：MD5：d5daa5d9445497438c5bcdf8d0bc7688；C2：156.251.16.226；URL：hxxps://web.app-qishui.cn/、hxxps://qishuiyinle.oss-cn-hongkong.aliyuncs.com/qishui_Setup2026.zip。
+
+【攻击特征】
+1. 滥用合法企业运维软件：将正规终端管理系统客户端武器化为远控后门，因软件本身功能正规、行为&#34;合法&#34;而极具隐蔽性，传统基于特征的防护难以识别；
+2. 反向利用人机验证：CAPTCHA本意是阻断自动化静默安装，攻击者却通过话术让真人受害者代为输入验证码，使防线失效，体现&#34;以人绕机&#34;的攻击思路；
+3. 精心伪装与诱导：伪装成音乐播放器正常安装流程，配合构造的说明文档显著降低用户防范意识；
+4. 用户侧防御规避：诱导用户对杀毒软件告警选择&#34;允许&#34;，属于典型的社工型防御规避手法；
+5. 属性判定：银狐为黑产团伙而非APT组织，攻击目标为控制受害主机实施窃密/牟利，文章未涉及横向移动、权限提升、无文件攻击等高级战术。
+
+【标签匹配依据】
+- 主机威胁检测：文章主体是360对银狐木马的终端侧监测发现、样本逆向分析、IOC提取与查杀处置方案（360安全卫士全盘扫描检出清理、360安全大脑事前拦截查杀），属于主机威胁检测范畴；
+- 防御规避：攻击者绕过终端管理系统新增的人机验证码机制，并通过话术诱导用户对杀毒软件拦截选择&#34;允许&#34;，构成典型防御规避行为；
+- 恶意进程检测：文章给出木马样本MD5、C2地址、钓鱼URL等IOC，并介绍安全产品对恶意程序的检出、拦截与查杀能力，涉及恶意进程/程序检测。
+
+【不匹配说明】
+文章不涉及信令攻击、5G/4G/3G/2G/核心网等通信安全话题，不涉及后量子密码与AI安全；银狐属黑产团伙而非APT；木马为文件型攻击（非无文件攻击），也未使用系统自带工具实施LotL攻击，未描述横向移动、权限提升等战术；注册表写入仅为C2配置存储，未构成自启动持久化机制。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T01:57:22</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>新一轮银狐攻击_管控终端再成控制工具</p>
+    <div class="analysis" style="white-space:pre-wrap;">01  终端管理系统被利用已成常态
+近期，360监测发现此前曾被“银狐”（Silver Fox）黑产团伙利用的某“统一终端管理系统”再次遭恶意利用。作为企业级IT运维常用的终端管理平台，该系统此前就因具备远程控制、软件分发等“便利”功能，而多次成为“银狐”家族木马的传播载体与控制通道。针对潜在的被利用风险，该系统官方在新版的客户端中新增了人机验证码（
+CAPTCHA
+）校验，试图提升自动化入侵门槛。然而，根据我们对最新样本所进行的分析，攻击者实际上已找到了绕过人机验证的有效手段。目前，该管理系统的客户端依旧在部分攻击链条中被当作隐蔽的远控后门使用，相关防护仍需进一步加固。
+图1. 银狐木马典型钓鱼页面
+02  木马分析
+我们的安全分析人员从“银狐”钓鱼页面上下载了伪装成某音乐播放器的恶意压缩包，解压后可以看到，该压缩包中包含了一份说明文档和一个木马安装程序。
+图2. 伪装为某音乐播放器的木马安装程序
+钓鱼木马攻击者精心构造了名为“音乐最新版本安装说明.txt”的
+社会工程学
+话术文档，用来诱导用户执行同压缩包内的木马程序。该木马针对被利用的统一终端管理系统客户端新增的人机校验机制，提示用户“**音乐最新版本客户端需输入官方证书4位验证码以完成安装”，并要求用户在遭遇杀毒软件拦截时一律选择“允许”。伪装成正常软件的安装流程提示，不仅显著降低了用户的防范意识，同时也有效引导用户在受控主机上主动运行木马，并绕过了终端管理系统的人机校验机制。
+图3. 精心构造社会工程学话术误导受害用户的“说明文档”
+当用户在执行“音乐最新版本客户端64×2026226.exe”时，会弹出人机验证码。该验证码的作用是确保安装操作是“真人”手动执行，而非由某些恶意脚本、自动化工具或木马病毒在后台静默安装该管理客户端。如果有程序或脚本试图在系统后台安装该终端软件，则会因为无法“看懂”并输入这个不断变化的验证码，导致安装直接中断。
+图4. 用于防范自动静默安装的人机验证码
+当受害用户被诱导完成安装后，木马会将用于远控上线的IP地址，直接写入系统注册表。我们分析的样本写入的IP地址为：156.251.16.226。
+图5. 木马在注册表中写入的上线IP地址及其他配置
+该远控模块沿用了该统一终端管理系统的完整运维功能集。攻击者可借此实现对受害主机的深度控制，典型能力包括：带屏幕录制的远程桌面接管、文件上传下载、实时语音/视频通话、任意自定义脚本执行以及远程关机、重启与磁盘清理等系统操作。此外，客户端会在本地生成详尽的日志文件，日志文件中记录了代理与管控端的通信链路状态、软件/补丁部署结果、服务与进程启停事件、策略下发与执行情况等，为攻击者提供持续的用户行为监控与木马执行反馈闭环。
+图6. 终端管理系统的日志文件
+03  安全防护与建议
+如果用户不幸遭受本轮银狐攻击中的远控木马感染，可以前往360官网下载并安装
+360安全卫士
+进行全盘扫描。360安全卫士会自动检出恶意软件，用户只需根据安全扫描结果进行清理修复，最终重启设备便可解决问题。
+图7. 360终端安全产品查杀银狐木马
+如果在木马攻击前用户已安装360终端安全产品，则不必担心该木马，
+360安全大脑
+可对此类木马进行有效拦截和查杀。
+图8. 360安全大脑可拦截和查杀银狐木马
+IOCs
+1.MD5
+d5daa5d9445497438c5bcdf8d0bc7688
+2.C2
+156.251.16.226
+3.URL
+hxxps://web.app-qishui.cn/
+hxxps://qishuiyinle.oss-cn-hongkong.aliyuncs.com/qishui_Setup2026.zip
+更多AI资讯，请扫码关注Aiker World社区公众号</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：anquanke    </footer>
+</body>
+</html>

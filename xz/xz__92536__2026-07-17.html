@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HTB Fireflow 靶机攻略：从 Langflow 远程代码执行、MCP JWT 伪造到 Kubernetes Root 权限 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>HTB Fireflow 靶机攻略：从 Langflow 远程代码执行、MCP JWT 伪造到 Kubernetes Root 权限</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：HTB Fireflow：从 Langflow RCE、MCP JWT 伪造到 Kubernetes Root摘要</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-07-17
+ · 作者：谁把我灯关了 · <a href="https://xz.aliyun.com/news/92536" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">渗透测试</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+本文是 HackTheBox（HTB）在线靶场 Fireflow 机器的完整渗透测试 Writeup。靶机模拟了一个名为 FireFlow 的情报自动化平台，对外提供名为 Nightfall AI Agent 的智能体服务，其后端基于开源 AI 应用构建框架 Langflow（版本 1.8.2）搭建，支持 MCP（Model Context Protocol）协议，并最终运行于 Kubernetes 环境中。攻击链完整贯穿 AI 全栈基础设施：Langflow 未授权 RCE → MCP JWT 伪造 → Kubernetes 集群 Root 权限，是典型的针对 AI Agent 平台的攻击演示。
+
+【时间线】
+- 2026-07-12 21:49 EDT：nmap TCP 全端口扫描，发现 22（SSH）与 443（HTTPS）端口；
+- 2026-07-12 21:52 EDT：针对开放端口的服务版本与脚本详细扫描；
+- 2026-07-13：Web 指纹识别、目录与虚拟主机枚举、确认 Langflow 1.8.2 版本、锁定并复现 CVE-2026-33017；
+- 2026-07-17：文章发布。
+
+【攻击原理】
+1. CVE-2026-33017（Langflow &lt; 1.9.0 未授权 RCE）：接口 POST /api/v1/build_public_tmp/{flow_id}/flow 设计上允许在无需身份验证的情况下运行公开 Flow，其认证仅检查请求中是否存在 client_id Cookie（任意值即可），形同虚设。Langflow 为满足自定义组件需求允许在 Flow 中编写 Python 代码，其 PythonREPLComponent 通过 importlib 动态导入用户指定的模块（如 os），并在 PythonREPL 环境中执行用户提交的代码。该机制未对系统命令执行做真正限制，导入 os 模块后即可执行任意系统命令，实现未授权 RCE。
+2. MCP JWT 伪造（依据标题与攻击链）：MCP 是 AI 智能体连接工具与数据源的标准协议，攻击者利用 RCE 立足点伪造 MCP 服务的 JWT 凭证，冒充合法智能体客户端访问 MCP 服务，属于 AI Agent 认证与授权层面的攻击。
+3. Kubernetes Root（依据标题）：最终在容器编排层完成权限提升，获取集群最高权限。
+
+【攻击详情】
+1. 信息收集：nmap 发现 22（OpenSSH 9.6p1 Ubuntu）与 443（nginx）端口；SSL 证书 SAN 字段泄露 fireflow.htb 与 flow.fireflow.htb 两个域名并写入 hosts；
+2. Web 侦察：主站为静态介绍页（X-Frame-Options 指向 flow 子域）；flow 子域为 Langflow Playground AI 对话界面，页面底部 Built with Langflow 暴露框架指纹；auto_login 被禁用（403），注册账户需管理员激活，登录接口不泄露用户存在性信息；
+3. 枚举：feroxbuster 发现 /openapi.json（泄露 Langflow 1.8.2 版本号）、/docs（Swagger UI）、/health 等端点；ffuf 虚拟主机枚举无新发现；作者还指出 AI 生成网页易在正文中残留框架版本等上下文信息；
+4. 漏洞路径决策：版本号 + 框架 → 已知 CVE，锁定 CVE-2026-33017；
+5. 本地复现验证：作者本地部署 Langflow，验证公开 Flow 仅需 client_id Cookie 即可访问，并通过 Python Interpreter 组件导入 os 模块成功执行系统命令（输出主机名与用户名）；
+6. 靶机利用：抓包获取 POST /api/v1/build/{flow_id} 请求并构造恶意 Python 代码触发 RCE（正文在此截断，后续阶段为 MCP JWT 伪造与 Kubernetes 提权至 Root）。
+
+【攻击特征】
+- 攻击目标为 AI 基础设施：攻击链围绕 AI 应用框架（Langflow）、AI 智能体协议（MCP）与承载 AI 服务的容器编排平台（Kubernetes）三个层次展开，体现 AI Agent 全栈攻击面；
+- AI 框架功能即漏洞：Langflow 为灵活性提供的自定义 Python 组件与代码执行能力成为未授权 RCE 的直接入口，反映 AI 平台代码执行即服务设计的固有风险；
+- 认证机制薄弱：公开 Flow 的鉴权仅依赖 client_id Cookie 的存在性检查，无有效校验，MCP 层 JWT 亦被伪造，暴露 AI Agent 认证体系缺陷；
+- 信息泄露链条清晰：SSL 证书 SAN → 子域名 → 框架指纹（Built with Langflow）→ openapi.json 版本号 → CVE 匹配，形成完整的侦察到利用路径；
+- 攻击纵深显著：从 Web 层 RCE 到 AI Agent 协议层凭证伪造，再到云原生基础设施层集群提权，虽为靶场演练，但技术路径对真实世界部署 Langflow/MCP 的 AI Agent 生产环境具有直接参考价值。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:32:01</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>HTB Fireflow：从 Langflow RCE、MCP JWT 伪造到 Kubernetes Root摘要</p>
+    <div class="analysis" style="white-space:pre-wrap;">一、nmap
+TCP 全端口扫描：
+$ sudo nmap -sS -p- -Pn -n 10.129.244.214 -T4 --min-rate 5000 -oA tcp-ports
+Starting Nmap 7.95 ( https://nmap.org ) at 2026-07-12 21:49 EDT
+Nmap scan report for 10.129.244.214
+Host is up (0.0082s latency).
+Not shown: 62762 closed tcp ports (reset), 2771 filtered tcp ports (no-response)
+PORT    STATE SERVICE
+22/tcp  open  ssh
+443/tcp open  https
+
+Nmap done: 1 IP address (1 host up) scanned in 8.13 seconds
+针对开放端口进行详细扫描：
+$ sudo nmap -sV -sC -p 22,443 --reason -Pn -n 10.129.244.214 -oA tcp-ports-detail
+Starting Nmap 7.95 ( https://nmap.org ) at 2026-07-12 21:52 EDT
+Nmap scan report for 10.129.244.214
+Host is up, received user-set (0.0072s latency).
+
+PORT    STATE SERVICE  REASON         VERSION
+22/tcp  open  ssh      syn-ack ttl 63 OpenSSH 9.6p1 Ubuntu 3ubuntu13.16 (Ubuntu Linux; protocol 2.0)
+| ssh-hostkey: 
+|   256 0c:4b:d2:76:ab:10:06:92:05:dc:f7:55:94:7f:18:df (ECDSA)
+|_  256 2d:6d:4a:4c:ee:2e:11:b6:c8:90:e6:83:e9:df:38:b0 (ED25519)
+443/tcp open  ssl/http syn-ack ttl 63 nginx
+| ssl-cert: Subject: commonName=fireflow.htb/organizationName=Task Force Nightfall/countryName=US
+| Subject Alternative Name: DNS:fireflow.htb, DNS:*.fireflow.htb
+| Not valid before: 2026-04-14T16:35:31
+|_Not valid after:  2028-07-17T16:35:31
+| tls-alpn: 
+|   http/1.1
+|   http/1.0
+|_  http/0.9
+|_ssl-date: TLS randomness does not represent time
+|_http-title: Did not follow redirect to https://fireflow.htb/
+Service Info: OS: Linux; CPE: cpe:/o:linux:linux_kernel
+
+Service detection performed. Please report any incorrect results at https://nmap.org/submit/ .
+Nmap done: 1 IP address (1 host up) scanned in 14.11 seconds
+SSL 证书中的 SAN（Subject Alternative Name）字段暴露了两个域名：
+fireflow.htb
+flow.fireflow.htb
+将它们添加到本地
+hosts
+文件中：
+echo &#39;10.129.244.214 fireflow.htb flow.fireflow.htb&#39; | sudo tee -a /etc/hosts
+10.129.244.214 fireflow.htb flow.fireflow.htb
+
+tail -n 1 /etc/hosts
+10.129.244.214 fireflow.htb flow.fireflow.htb
+直接访问
+https://10.129.244.214
+应该会得到一个重定向响应，目的地址：
+https://fireflow.htb/
+依据是扫描结果中的：
+http-title: Did not follow redirect to https://fireflow.htb/
+nmap 之所以没有跟随重定向，是因为脚本中写明，当遇到 30x 的响应码的时候，若“重定向目的地址”并不和扫描指定地址（我指定的是 IP）同源，则中断跳转，并给出提示：
+http-title: Did not follow redirect to ……
+验证一下：
+curl https://10.129.244.214 -I -k
+HTTP/1.1 301 Moved Permanently
+Server: nginx
+Date: Mon, 13 Jul 2026 02:27:36 GMT
+Content-Type: text/html
+Content-Length: 162
+Connection: keep-alive
+Location: https://fireflow.htb/
+确实是重定向操作，目的地址也没错。
+二、fireflow.htb
+curl https://fireflow.htb -I -k
+HTTP/1.1 200 OK
+Server: nginx
+Date: Mon, 13 Jul 2026 02:23:36 GMT
+Content-Type: text/html
+Content-Length: 12913
+Last-Modified: Thu, 30 Apr 2026 09:55:55 GMT
+Connection: keep-alive
+ETag: &#34;69f3272b-3271&#34;
+X-Frame-Options: ALLOW-FROM https://flow.fireflow.htb
+X-Content-Type-Options: nosniff
+Referrer-Policy: strict-origin-when-cross-origin
+Accept-Ranges: bytes
+描述的是一个名为 FireFlow 的情报自动化平台，其核心目标是穿透代理层干扰和勒索软件的烟幕，直接定位那些保持安静、可否认的真实访问路径。
+页面中的大多数按钮都是指向本页的各个锚点，并没有跳转到其他的目录或者网站。
+其中有一个叫做 Nightfall AI Agent 的，可以访问体验：
+其目的地址是之前发现的
+flow.f
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

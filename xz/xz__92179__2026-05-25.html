@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Java内存马排查 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>Java内存马排查</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：java内存马排查</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-05-25
+ · 作者：时时安全 · <a href="https://xz.aliyun.com/news/92179" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">企业安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、无文件攻击、防御规避、恶意进程检测        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+本文描述了一起针对Java Web服务器（Tomcat框架，结合Spring Boot启动器）的入侵后应急排查过程。攻击者已通过流量植入Java内存马（无文件Webshell），排查人员通过流量分析确认入侵后上机排查，最终定位并反编译确认为哥斯拉的Filter型内存马。
+
+二、排查时间线
+1. 流量分析阶段：通过网络流量确认目标主机存在Java内存马；
+2. 上机排查阶段：确认项目使用Tomcat框架（内存马常见注入点为Filter和Servlet）；
+3. 进程定位阶段：通过查看主机外连（外联IP）锁定承载内存马的Java进程PID；
+4. Arthas诊断阶段：使用arthas-boot.jar attach目标进程，执行dashboard、sc *.Filter、classloader等命令扫描可疑类；
+5. 确认阶段：发现com.summersec.x.GodzillaFilter可疑类，通过sc -d查看详情（code-source为空），最终jad反编译确认恶意代码。
+
+三、攻击原理
+1. 无文件攻击：恶意Filter类通过TemplatesImpl$TransletClassLoader的defineClass动态加载字节码到JVM内存，磁盘上无对应class文件，因此code-source/location参数为空（正常类会显示来源jar包或目录），可绕过基于文件的落盘检测；
+2. 动态注册Filter：利用Java反射获取ServletContext→ApplicationContext→StandardContext对象，将LifecycleState修改为STARTING_PREP以绕过Tomcat运行期禁止注册Filter的限制，再通过addFilter+addMappingForUrlPatterns将恶意Filter注册进过滤器链；
+3. C2通信：采用哥斯拉典型通信协议，使用AES加密（密钥xc=3c6e0b8a9c15224a，SecretKeySpec+Cipher），密码为pass1024，以MD5(Pwd+xc)作为响应校验标识，支持Base64编解码兼容java.util.Base64与sun.misc.BASE64*两套API；
+4. 上下文兼容：parseObj方法通过反射兼容数组、PageContext、HttpServletRequest等多种参数环境获取request/response对象。
+
+四、攻击详情
+- 恶意类：com.summersec.x.GodzillaFilter（继承ClassLoader并实现Filter接口）；
+- 连接密码：pass1024；
+- AES密钥：3c6e0b8a9c15224a；
+- 通信路径：/favicondemo.ico（伪装成网站图标文件）；
+- ClassLoader链：TemplatesImpl$TransletClassLoader → Spring Boot LaunchedURLClassLoader → AppClassLoader → ExtClassLoader，表明内存马经由反序列化/字节码加载链注入；
+- 编码：UTF-8。
+
+五、攻击特征（IOC/检测要点）
+1. 防御规避特征：恶意类code-source为空、无文件落地、URL路径伪装为favicon.ico等静态资源以混入正常流量；
+2. 进程特征：可通过主机异常外连定位承载内存马的Java进程；
+3. 类特征：Tomcat环境下重点排查Filter/Servlet型可疑类（sc *.Filter、classloader命令）；
+4. 代码特征：包含defineClass动态加载、反射修改StandardContext状态、AES+MD5组合、javax.crypto相关导入等哥斯拉内存马典型指纹；
+5. 检测工具链：Arthas（dashboard/sc/jad/classloader命令）是Java内存马排查的有效主机侧诊断手段。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T21:38:52</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>java内存马排查</p>
+    <div class="analysis" style="white-space:pre-wrap;">流量分析
+首先，我们已经通过流量确定是存在了java内存码了
+上机排查
+首先确认我们项目使用的框架是什么,这里使用的是tomcat框架
+Arthas
+然后确认java进程，通过看外连找到了java内存码进程
+然后就可以使用Arthas来检查了
+java -jar arthas-boot.jar
+首先会让你选择java进程然后进行分析，刚刚已经确定了进程的pid，就可以直接选了，然后使用命令
+dashboard
+可以排查其中的java类，看看有没有使用的危险类
+sc *.Filter
+其中就发现了明显是哥斯拉的信息，说明这个内存码是哥斯拉的内存码，因为在一开始就确认了我们的框架的tomcat，而tomcat最常见的就是filter 和 Servlet 这两个，所以这样可以直接找到可疑类了
+同时，输入
+classloader
+也可以看到有问题的类
+确认到了可疑的类之后可以先看一下这个类的详细信息
+sc -d com.summersec.x.GodzillaFilter
+这里主要是看code-source参数，正常的类会显示来自哪个jar包或者目录，而内存马就会显示空的，然后就可以直接反编译这个类
+jad com.summersec.x.GodzillaFilter
+[arthas@1477766]$ jad com.summersec.x.GodzillaFilter
+
+ClassLoader:                                                                                                                                                                                                                            
++-com.sun.org.apache.xalan.internal.xsltc.trax.TemplatesImpl$TransletClassLoader@7f9d149d                                                                                                                                               
+                                                                                                                                                                                                    
+                                                                                                                                                                                                                    
+                                                                                                                                                                                                                   
+                                                                                                                                                                                                    
+                                                                                                                                                                     
+    +-org.springframework.boot.loader.LaunchedURLClassLoader@68de145                                                                                                                                                                    
+      +-sun.misc.Launcher$AppClassLoader@74a14482                                                                                                                                                                                       
+        +-sun.misc.Launcher$ExtClassLoader@548a102f                                                                                                                                                                                     
+
+Location:                                                                                                                                                                                                                               
+
+        /*
+         * 
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

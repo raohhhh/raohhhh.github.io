@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Brute Ratel C4 APC睡眠混淆分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>Brute Ratel C4 APC睡眠混淆分析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-14
+ · 作者：AHJ4SDL1111KK · <a href="https://xz.aliyun.com/news/91184" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：防御规避        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">- 攻击事件背景：本文是对商业C2框架Brute Ratel C4（BRC4，由印度开发者开发，专门用于对抗EDR）的逆向分析文章。BRC4生成的载荷称为Badger（类似CobaltStrike的Beacon），其核心卖点之一是丰富的EDR规避能力。文章针对1.2.2版本，深入分析了其利用APC（异步过程调用）实现的睡眠混淆技术，属于典型的红队工具防御规避机制研究。
+
+- 时间线：文章发布于2026-01-14，分析对象为BRC4 1.2.2版本（作者注明已有更新破解版本，但载荷机制基本一致），属于对该工具睡眠混淆技术的第一篇分析文章，后续计划发布实现复现文章。
+
+- 攻击原理：睡眠混淆的核心目的是规避AV/EDR的内存扫描。C2载荷（如Badger）上线后为opsec考虑需要长时间Sleep（默认类似CobaltStrike的60s），睡眠期间若载荷明文驻留内存极易被扫描发现。BRC4的方案是利用APC机制：构造ROP链并通过NtQueueApcThread向一个挂起的辅助线程插入ZwContinue回调，由APC队列依次执行内存加密、内存属性修改、模拟睡眠、解密恢复等操作，从而在睡眠期间使载荷内存处于加密且RW（非可执行）状态。该设计巧妙解决了&#39;加密代码无法加密自身&#39;以及&#39;修改内存属性后如何恢复&#39;两个经典难题。
+
+- 攻击详情：
+1. 载荷加载阶段：核心载荷通过大量push压入栈中，通过Hash解析获取API地址，RC4解密出被抹除MZ头的PE文件，随后反射式注入并调用DllMain完成上线。
+2. 睡眠混淆准备阶段：在堆上分配多个CONTEXT结构（0x4D0大小）；判断目标进程是否开启CFG（控制流保护），若开启则调用SetProcessValidCallTargets扩展合法调用目标集合，为ROP链执行铺路（实际攻击中shellcode常注入到RunTimerBroker.exe等开启CF Guard的系统进程）；创建Event对象和一个挂起线程，入口点位于TpReleaseCleanupGroupMembers+0x450，该线程用于提供正常CONTEXT及执行APC回调；通过ZwDuplicateObject复制Badger主线程句柄。
+3. ROP链构造：对每个CONTEXT赋值Rcx/Rdx/R8/R9（前四个参数）及Rip（目标API），返回地址设为NtTestAlert用于触发APC队列。执行顺序为：ZwWaitForSingleObject → NtProtectVirtualMemory → SystemFunction032 → ZwGetContextThread → ZwSetContextThread → WaitForSingleObjectEx → SystemFunction032 → NtProtectVirtualMemory → ZwSetContextThread → RtlExitUserThread。其中SystemFunction032是微软未公开的RC4加密函数（advapi32.dll实现），前后各调用一次分别完成内存加密与解密。
+4. 执行流程：NtQueueApcThread插入ZwContinue回调（参数为构造好的CONTEXT）→ NtAlertResumeThread唤醒辅助线程执行APC队列 → 等待Event信号 → NtProtectVirtualMemory将载荷内存属性改为RW（规避针对X属性内存的扫描）→ SystemFunction032对内存RC4加密 → ZwGet/SetContextThread对主线程CONTEXT进行保存与替换（疑似调用堆栈伪装，使睡眠期间堆栈看不出APC睡眠混淆痕迹）→ WaitForSingleObjectEx模拟正常睡眠（0x4E20=20000ms，即Listener/Profile设置的Sleep时长）→ 睡眠结束后SystemFunction032解密内存 → 恢复内存属性 → 还原主线程CONTEXT → RtlExitUserThread退出辅助线程。
+
+- 攻击特征：
+1. 全程大量使用Syscall直接调用NT API，规避用户态hook检测；
+2. 睡眠期间内存属性降为RW且内容RC4加密，双重规避内存扫描（多数AV仅扫描带X属性的内存）；
+3. 滥用合法系统函数偏移（TpReleaseCleanupGroupMembers+0x450）作为线程入口，伪装线程来源；
+4. 利用NtTestAlert触发APC队列、ZwContinue恢复执行上下文，属于对Windows线程调度机制的深度滥用；
+5. 使用未公开API SystemFunction032作为内存加解密原语，增加检测与分析难度；
+6. 载荷采用抹除MZ头、Hash解析API、栈传递载荷、反射式注入等无文件化加载手段；
+7. 包含NtGlobalFlag反调试检查；
+8. 具备CFG感知能力，可适配注入到开启控制流保护的系统进程场景；
+9. 存在调用堆栈混淆/堆栈欺骗痕迹，睡眠期间隐藏APC操作痕迹。该技术本质是为长期驻留的马（睡眠时间占绝大多数、执行任务时间极短）提供内存隐蔽性，是典型的EDR防御规避技术。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T00:37:40</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">0x1.前言
+Brute Ratel C4（以下简称BRC4）是一位印度老哥开发的C2，用于对抗EDR，也是一款极其优秀的C2了。本文使用的BRC4版本为1.2.2（早已经有更新的破解版本了，但载荷都大差不差）。生成马被称为Badger，类似CobaltStrike的Beacon。如下图是它支持的一些规避方法。在第一篇文章后分析其实现方式，第二篇文章实现此睡眠混淆方式，以及如何在自己开发的马中实现Sleeping Masking。
+什么是睡眠混淆，简单的来说就是你的马运行后，为了opsec，需要Sleep，CobaltStrike等C2就是默认Sleep 60s，这就是睡眠的概念。混淆就是指为了规避AV/EDR的内存扫描，需要在内存中对我们的马进行加密，这样就绕过了内存扫描。
+在本文中分析BRC4的睡眠混淆方法中的利用APC来达到Sleeping Masking。什么是APC参考MSDN：
+https://learn.microsoft.com/en-us/windows/win32/sync/asynchronous-procedure-calls
+。
+0x02.利用APC进行Sleeping Masking分析
+搭建BRC4这些就不说了，创建的监听器的时候，设置Sleep Mask为APC。
+然后生成马子进行分析，Stageless即可。
+写个简单的加载器，直接开始调试就行。开头有大量push操作，猜测是核心载荷被压入栈，直接跳过这些。
+需要先绕过NtGlobalFlag的反调试，把ZF标志位改了就行，接着往下。
+在通过Hash的方式获取到一些API的地址后，RC4解密出了一个被抹掉MZ头的PE文件，带解密的内容很显然是前面push压入的数据。得到的是核心载荷，后面可能被反射式注入执行。
+我们将这个PE文件从内存中Dump出来。
+然后很显然接下来的这个call，开始反射式注入此解密出PE文件了。
+然后call rax，跳到修复后DLL执行DllMain开始执行。这大概就是Badger的执行上线流程。
+上线后，我们关注点是Sleeping Masking。直接定位到睡眠混淆的地方。
+可以根据动态函数地址以及前面Dump出的PE，在IDA中修改函数名（其中调用很多函数都是通过Syscall），进行分析。首先会在堆上分配很多CONTEXT结构，这里的
+0x4D0
+代表CONTEXT结构体大小。
+往下判断是否开启CFG，开启的话，使用SetProcessValidCallTargets扩展CFG允许集合。这是为了后续构造ROP链执行做准备。
+为什么这里判断是否开启CFG？在实际中，一般shellcode都是注入到别的系统进程中，而不是自己写的Loader，系统进程例如
+RunTimerBorker.exe
+基本都是开启CF Guard的。所以这里的判断很合理也必要。
+继续往下看。第一个if块这里不太明白是在干嘛，像是获取当前PE的VA，调试发现不会进入这一块，先跳过。第二个if块是最关键的位置，显然能够进入此if块执行，第一个条件是创建了一个Event对象，第二个是创建了一个挂起的线程，入口点是
+TpReleaseCleanupGroupMembers + 0x450
+的地方。这个线程主要是为了后续调用ZwGetThreadContext，为分配的CONTEXT结构体，提供一个正常的CONTEXT和执行APC回调的地方。
+往下进入第二个if块内容。首先给这几个CONTEXT结构体赋值，表明对什么寄存器感兴趣。然后通过ZwDuplicateObject赋值了当前线程的句柄。然后调用ZwGetThreadContext获取前面
+TpReleaseCleanupGroupMembers + 0x450
+入口线程的CONTEXT。并依次赋值到所有的CONTEXT中去。
+在
+sub_10019490
+函数中，之所以没有rename是因为找不到合适的名字，这个函数获取了一个CONTEXT。这个CONTEXT是从当前进程但不是当前执行线程的CONTEXT，在ZwGetThreadContext后，在对这个CONTEXT的Rsp值和Rip值进行处理。
+奇怪的是该函数返回后并不会进入下面的if分支。不过这里像是在做堆栈欺骗类似的动作？先不管吧，继续往下。
+开始构造ROP链，对前面分配的每个CONTEXT进行赋值。Rcx、Rdx、R8、R9分别是前四个参数，Rip是要执行的API，返回地址为NtTestAlert，作用就是为了触发APC队列。ROP链执行函数的顺序为ZwWaitForSingleObject、NtProtectVirtualMemory、SystemFunction032、ZwGetContextThread、ZwSetContextThread、WaitForSingleObjectEx、SystemFunction032、NtProtectVirtualMemory、ZwSetContextThread、RtlExitUserThread。
+其中SystemFunction032可能会让我们感到疑惑，这是微软未公开的函数，其实就是一个RC4加密算法，ReactOS可以看到定义，在
+advapi32.dll
+模块中实现。前后各调用一次，即是对在内存的载荷加解密。
+然后到了最关键的地方，通过NtQueueApcThread插入到指定线程的APC队列，回调函数为ZwContinue，其作用是恢复CONTEXT下文，参数即为前面分配赋值的CONTEXT。插入完成后，NtAlertResumeThread恢复ThreadHandle，这里的Thread就是前面的
+TpReleaseCleanupGroupMembers + 0x450
+，然后设置Alerted状态，开始执行APC队列。
+首先执行ZwWaiteForSingleObject，这里是为了等待NtSignalAndWaitForSingleObject Signal EventHandle，然后Waite ThreadHandle。
+执行NtProtectVirtualMemory将内存属性修改为RW，这样极大减少了被扫描的可能性，很多AV内存扫描的目标仅仅是带有X属性的内存。
+SystemFunction032 RC4加密相关内存。
+然后调用ZwGetThreadContext，获取前面通过ZwDuplicateObject复制的TargetHandle句柄（badger执行的主线程）的CONTEXT结构，调用ZwSetThreadContext设置TargetHandle的CONTEXT为
+sub_10019490
+获取的CONTEXT，这里像是在做调用堆栈的伪装，但是前面没进入那个IF块，又不像堆栈欺骗。这里可能是在睡眠期间，将调用堆栈也做了混淆，目的是看不出在进行了APC等睡眠混淆的操作。
+调用WaitForSingleObjectEx模拟正常睡眠，这个时间就是Listener或Profile中设置的Sleep时长（0x4E20 == 20000）。
+睡眠完成后开始恢复，首先是再次调用SystemFunction032 RC4解密内
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

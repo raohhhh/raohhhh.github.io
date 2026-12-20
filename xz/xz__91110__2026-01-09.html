@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>利用控制面板COM对象实现内网横向移动的新型DCOM攻击技术 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>利用控制面板COM对象实现内网横向移动的新型DCOM攻击技术</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-09
+ · 作者：ybdt · <a href="https://xz.aliyun.com/news/91110" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">渗透测试</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、LotL攻击、防御规避、恶意进程检测、横向移动、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+本文为原创攻击技术研究文章（发布于2026-01-09），系作者前一篇关于Impacket dcomexec.py工作原理及Windows Server 2025下绕过Microsoft Defender Antivirus研究的续篇，披露了一种利用控制面板COM对象COpenControlPanel实现内网横向命令执行的新型DCOM攻击技术。背景方面，CPL文件（本质为DLL）此前已被APT组织用作社工钓鱼的恶意附件，并被MITRE ATT&amp;CK收录为T1218/002（Control Panel），相关注册表注册手法此前也被用于权限维持。
+
+【时间线】
+本文属技术披露而非真实攻击事件复盘：作者先梳理CPL文件作为攻击面的历史用途（钓鱼附件、权限维持），随后本地验证COM对象触发代码执行，最终完成远程DCOM横向移动验证并给出检测与阻断方案；文中指出Windows Server 2025与Windows 11已移除该COM对象的显示名称（OleViewDotNet中仅显示CLSID），但对象本身仍存在可用，说明该技术对最新系统环境依然有效。
+
+【攻击原理】
+1. CPL文件本质为DLL，control.exe通过rundll32.exe调用shell32.dll的Control_RunDLL函数加载执行，规范要求DLL导出CPIApplet函数；
+2. 关键发现：DLL无需遵守CPL规范、无需导出CPIApplet、后缀也无需为cpl，只要在注册表HKCU/HKLM的Control Panel\Cpls位置注册，打开控制面板时即会经DllMain入口执行代码（HKCU对当前用户生效，HKLM对整机所有用户生效）；
+3. 注册的CPL由COM代理进程dllhost.exe（DLL Surrogate）加载，证明控制面板加载机制基于COM架构；
+4. shell32.dll中存在名为COpenControlPanel的COM对象（CLSID {06622D85-6856-4460-8DE1-A81921B41C4B}），暴露IOpenControlPanel接口（IID {D11AD862-66DE-4DF4-BF6C-1F5621996AF1}），其Open方法用于打开控制面板项，本地调用即可触发注册的恶意DLL执行；
+5. 该COM对象具有AppID，激活权限与访问权限均为默认值，即默认情况下管理员组成员可远程激活和访问该对象；
+6. 由此构成完整远程攻击链：上传恶意DLL至远程主机→通过远程注册表写入CPL注册项→远程DCOM激活COpenControlPanel并调用Open()→恶意DLL经dllhost.exe在远程主机执行DllMain代码，实现内网横向命令执行。
+
+【攻击详情】
+- 测试环境：Windows 10 22H2（19045.6466）+ Kali 2025.3 x64；
+- 因远程DCOM调用运行于Session 0会话，弹窗不可见甚至可能造成死锁，演示DLL将MessageBox改为向C:\Users\Public写文件以验证执行结果；
+- 从Kali发起DCOM调用，尽管客户端返回错误消息，目标主机上文件已成功创建，证明远程代码执行成立；
+- 攻击代码已开源（GitHub: ybdt/post-hub）；
+- 整个攻击链仅依赖系统原生组件（rundll32.exe、dllhost.exe、COM/DCOM基础设施、远程注册表服务），无需落地自定义可执行文件，属于典型的LotL（就地取材）攻击，代码在合法系统进程内执行，天然具备防御规避属性。
+
+【攻击特征与检测】
+1. 注册表持久化痕迹：检查HKCU\Software\Microsoft\Windows\CurrentVersion\Control Panel\Cpls、HKLM\Software\Microsoft\Windows\CurrentVersion\Control Panel\Cpls及HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Control Panel\Cpls下是否存在系统之外的控制面板项；
+2. 进程异常：监控不常见的dllhost.exe进程，特别是调用COpenControlPanel COM对象的dllhost实例；
+3. 远程注册表滥用：监控远程注册表服务的使用情况，该功能经常被各类攻击滥用；
+4. ATT&amp;CK映射：T1218/002（Control Panel，系统二进制代理执行/防御规避）、T1021/003（DCOM横向移动）及注册表持久化；
+5. 该技术的突出特点是将社工钓鱼、持久化与横向移动三个攻击阶段统一到同一COM对象攻击面，且作者指出对于大量无Type Library的COM对象，通过逆向工程仍可挖掘类似攻击面，预示DCOM攻击面将持续扩展。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T01:03:01</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">前言
+上一篇文章介绍了Impacket中dcomexec.py的工作原理，以及在Windows Server 2025中如何绕过Microsoft Defender Antivirus，本文会介绍一种新的和控制面板相关的COM对象，用于内网横向命令执行
+​
+这个COM对象之前也被用于社工钓鱼和权限维持，本文会先介绍它在社工钓鱼中的应用，然后介绍它如何应用在内网横向命令执行，最后介绍如何检测以及阻止这类攻击
+​
+本文使用的测试环境：Windows 10 22H2 19045.6466、Kali 2025.3 x64
+控制面板作为攻击面
+控制面板如下图，允许我们调整计算机设置，每一个控制面板项的实体后缀为cpl，本质是一个EXE或者DLL，，其中DLL会导出一个名为CPIApplet的函数，本文主要讨论实体为DLL的项
+通过DIE也能看到CPL文件本质就是DLL
+​
+可在cmd下通过control.exe执行控制面板项
+control.exe yourfile.cpl
+底层是通过rundll32调用shell32.dll中的函数Control_RunDLL，传入yourfile.cpl作为参数，yourfile.cpl中的CPIApplet将被执行
+rundll32.exe shell32.dll,Control_RunDLL yourfile.cpl
+​
+由于普通用户并不知道cpl也是可执行文件，所以有些APT组织在社工钓鱼中用它作为恶意附件，已被收录到ATT&amp;CK中的：
+https://attack.mitre.org/techniques/T1218/002/
+​
+ATT&amp;CK中提到了，一个dll即使没遵守cpl规范、没导出CPIApplet、后缀也不是cpl，只要在下述注册表位置注册它，也能被执行（通过dll入口函数DllMain）
+Under HKCU:
+HKCU\Software\Microsoft\Windows\CurrentVersion\Control Panel\Cpls
+
+Under HKLM For 64-bit DLLs
+HKLM\Software\Microsoft\Windows\CurrentVersion\Control Panel\Cpls
+
+Under HKLM for 32-bit DLLs:
+HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Control Panel\Cpls
+想让当前用户生效，就用HKCU下的位置，想让这台机器上所有用户生效，就用HKLM下的位置
+​
+在Win10中打开上述注册表位置后，会发现HKCU下的Control Panel及子项Cpls并没有，需要你手动创建，HKLM下的Control Panel\Cpls默认就有
+​
+我们写一个简单的dll demo
+// dllmain.cpp : 定义 DLL 应用程序的入口点。
+#include &#34;pch.h&#34;
+#include &lt;Windows.h&gt;
+
+BOOL APIENTRY DllMain( HMODULE hModule,
+                       DWORD  ul_reason_for_call,
+                       LPVOID lpReserved
+                     )
+{
+    switch (ul_reason_for_call)
+    {
+    case DLL_PROCESS_ATTACH:
+        MessageBox(NULL, TEXT(&#34;DLL has been load by process!&#34;), TEXT(&#34;SimpleDLL&#34;), MB_OK | MB_ICONINFORMATION);
+        break;
+    case DLL_THREAD_ATTACH:
+        break;
+    case DLL_THREAD_DETACH:
+        break;
+    case DLL_PROCESS_DETACH:
+        break;
+    }
+    return TRUE;
+}
+
+extern &#34;C&#34; __declspec(dllexport) void Hello()
+{
+    MessageBox(NULL, TEXT(&#34;Hello from export function!&#34;), TEXT(&#34;SimpleDLL&#34;), MB_OK | MB_ICONINFORMATION);
+}
+将上述dll编译后重命名为cpl，注册到下图所示注册表位置，当打开控制面板，代码被执行
+​
+使用Process Explorer跟踪一下，可以看到cpl文件都将被DLL Surrogate Process（dllhost.exe）载入到内存
+​
+重点来了，熟悉COM对象的同学可能会注意到，dllhost是COM对象的托管进程，那是不是说shell32.dll中的Control_RunDLL是一个COM客户端，它调用COM服务器执行DllTest.cpl
+​
+这里简单介绍一下，COM服务器执行的三种形式：
+独立的EXE形式，执行时进程就是EXE的进程
+DLL形式，执行时被载入到COM客户端进程中
+DLL形式，执行时被载入到DLL代理进程（dllhost.exe）中
+所以看到dllhost.exe会想到COM对象
+控制面板实现横向移动
+使用OleViewDotNet查看shell32.dll中和控制面板相关的COM对象时，发现一个名为COpenControlPanel的COM对象，CLSID为{06622D85-6856-4460-8DE1-A81921B41C4B}，这个对象暴露了多个接口，其中一个是IID为{D11AD862-66DE-4DF4-BF6C-1F5621996AF1}的IOpenControlPanel，如下图
+​
+然后想看它实现的方法，发现这些接口并没有绑定TypeLib
+​
+好在从MSDN文档中发现了定义：
+https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nn-shobjidl_core-iopencontrolpanel
+​
+需要注意，在Windows Server 2025和Windows 11中，移除了这个COM对象的名字，也就是说无法通过OleViewDotNet查看名为COpenControlPanel的COM对象，在显示名字的地方变成了CLSID
+​
+MSDN文档中提到，这个COM对象提供了3个方法，其中的第三个方法Open用来打开一个控制面板项，那是不是说，不需要手动打开控制面板，只要调用这个函数就能触发上面的demo dll被执行
+​
+函数Open定义如下
+HRESULT Open(
+  [in] LPCWSTR  pszName,
+  [in] LPCWSTR  pszPage,
+  [in] IUnknown *punkSite
+);
+​
+我们
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

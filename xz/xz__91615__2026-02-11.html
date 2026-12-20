@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>银狐木马应急响应实录：发现、取证与分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>银狐木马应急响应实录：发现、取证与分析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-02-11
+ · 作者：1010568249017660 · <a href="https://xz.aliyun.com/news/91615" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、无文件攻击、LotL攻击、防御规避、恶意进程检测、权限提升、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+银狐是针对国内用户高度活跃的远控木马家族，常以伪装的软件安装包（破解工具、办公/聊天软件等）投递。本次事件源于内部交换机监测到异常DNS解析行为：某主机反复解析恶意域名 www.sjdxb120.com（解析IP 192.238.192.11），威胁情报标记为银狐家族。由于银狐样本常驻内存、落地文件自删除且惯用系统白名单程序注入，传统基于文件的排查手段失效，因此采用内存取证方式（DumpIt快照 + Volatility3分析）开展应急响应。
+
+二、时间线（攻击链还原）
+1. 初始入侵：用户运行伪装安装包 VC_radist.x64.exe（修改版Inno Setup）。
+2. 载荷释放：释放三个文件——DIClr.exe（白文件加载器）、JNcJW1c.dll（VMProtect加壳恶意DLL）、wBTlc3Jj.e（伪装PNG的加密载荷）。
+3. 白利用执行：DIClr.exe通过DLL劫持静态加载JNcJW1c.dll，后者读取并解密wBTlc3Jj.e，在内存中执行最终恶意代码。
+4. 提权与规避：使用UAC Bypass；__setup64.exe作为特权辅助工具修改系统ACL并注册COM组件；通过PowerShell执行Add-MpPreference添加Defender排除路径。
+5. 持久化：创建随机名恶意服务xr1hh；服务启动cmd.exe每10秒循环执行bat守护脚本，死循环检测进程PID，进程结束立即重启服务，实现&#39;无限复活&#39;。
+6. 进程注入：注入sihost.exe、uhssvc.exe、taskhostw等系统进程（PPID欺骗，sihost父进程svchost pid 1608本身正常，sihost为傀儡进程）。
+7. C2通信：通过sihost.exe持续向192.238.192.11:22发起SSH连接，并本地换端口连接。
+8. 信息窃取：键盘记录（[enter]/[lshift]/[ctrl]等按键与剪贴板信息写入log文件）；检测安全软件（qqpcTray腾讯管家、hipsdaemon火绒、360）；收集机器GUID、计算机名、地理区域、IE安全设置、代理配置、语言环境等。
+9. 应急处置：挂起被注入进程→DumpIt拍摄内存快照→Volatility3分析→定位外联进程→malfind提取内存段→IDA逆向分析。
+
+三、攻击原理
+1. DLL侧加载（白利用/LotL）：利用合法签名程序DIClr.exe静态导入JNcJW1c.dll的特性实施DLL劫持，恶意DLL导出大量无意义函数供EXE导入以维持加载链。
+2. 隐写+加密载荷：wBTlc3Jj.e文件头为标准PNG并含合法IDAT块，前部约1.4MB为合法数据流，真正恶意代码拼接在Zlib压缩流末尾（约13.6MB加密数据），实现静态免杀。
+3. VMProtect保护：原样本与释放DLL均加壳，对抗静态与动态分析。
+4. 进程注入：通过命令行参数/SPAWNWND=$60032指定窗口句柄注入；从.rdata节区API字符串（GetCommandLineW、SetConsoleCtrlHandler、OpenProcess）可判断其具备命令行解析、进程操作、系统目录读取能力。
+5. 守护式持久化：恶意服务+bat脚本watchdog组合，形成进程级&#39;复活&#39;闭环。
+
+四、攻击详情（取证过程）
+- 内存快照SHA256：2e7230657e27ed7f47cb8a8018c7bac088bfa7ee20e168e3665385ec35734c01。
+- windows.info确认NT BuildLab 19041（Windows 10 20H1），需安装符号文件。
+- windows.netscan快速定位：PID 4552与恶意IP建立ESTABLISHED连接（排查时木马已完成进程注入与权限维持，先查外联再分析进程效率更高；同时关注CLOSE_WAIT/TIME_WAIT短连接；notepad.exe/svchost.exe等进程外联可疑IP需重点关注）。
+- windows.malfind --pid 4552 --dump提取可疑内存段，IDA分析确认键盘记录log文件及乱码字符串（pWATUAWAH、D$pE）、大量PADDING填充等加壳特征。
+- windows.pstree/psscan/cmdline分析进程树与命令行，发现VC_radist.x64.exe加载is-O4B75.tmp临时文件、conhost/slui等系统进程异常参数。
+- 注册表取证：Nls语言版本、IE安全设置、Geo地理区域、ActiveComputerName计算机名、Cryptography机器GUID、Internet Settings代理配置。
+- 落地痕迹：C:\ProgramData\latest-b（释放目录）、C:\ProgramData\3A5CB5D3C6A334EAFDCC8265098F70E1\config.ini；释放文件设置隐藏(H)+系统(S)属性。
+- 内存痕迹载体：hiberfil.sys（休眠时全内存快照）与pagefile.sys（4KB分页、乱序存放，取证难度大），恶意软件再怎么隐藏运行必留内存痕迹。
+
+五、攻击特征（IOC与TTPs）
+- 网络特征：恶意域名www.sjdxb120.com；C2 IP 192.238.192.11（SSH/22端口，伪装正常流量）。
+- 文件特征：VC_radist.x64.exe、DIClr.exe、JNcJW1c.dll、wBTlc3Jj.e、__setup64.exe、setup64.tmp、随机名服务xr1hh、动态生成bat脚本、InnoSetup安装包特征。
+- 行为特征：无文件/内存常驻（落地文件自删除）；滥用系统白进程与cmd/powershell（LotL）；多重持久化（恶意服务+watchdog脚本+进程注入）；多重防御规避（VMProtect加壳、PNG隐写、Defender排除项、隐藏系统属性、傀儡进程）；尝试结束系统进程并注入taskhostw；全面主机信息收集与安全软件探测。
+
+六、处置建议
+删除bat守护脚本及C:\ProgramData\latest-b目录下文件；停止并删除恶意服务xr1hh；网络层封禁C2 IP 192.238.192.11；同时排查Defender排除项、异常服务与计划任务以防残留。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T23:09:36</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">前文
+内部交换机有异常解析恶意域名
+www.sjdxb120.com
+，dns解析得到ip192.238.192.11，情报中心标记为银狐，记一次对银狐木马的应急排查及分析。
+银狐样本常驻内存，落地文件可能已自删除或难以定位，且常利用系统白名单程序进行注入。所以先进行拍摄内存快照，设备拍了快照
+sha256：2e7230657e27ed7f47cb8a8018c7bac088bfa7ee20e168e3665385ec35734c01
+攻击链
+运行VC_radist.x64.exe释放以下三个
+DIClr.exe 白文件加载器。它的唯一作用是利用 DLL劫持 技术，静态导入并加载恶意的 JNcJW1c.dll。
+JNcJW1c.dll这是一个VMProtect保护的恶意 DLL。它导出了大量无意义的函数供 EXE 导入。它的核心任务是：读取并解密 wBTlc3Jj.e，然后在内存中执行最终的恶意代码
+wBTlc3Jj.e (加密载荷)表面伪装：文件头是标准的 PNG 格式，甚至包含合法的 IDAT（图像数据）块，前面的数据解压后是一个约 1.4MB 的合法数据流。真正的恶意代码被拼接在其 Zlib 压缩数据流的末尾。
+UAC Bypass
+技术的指纹
+排查到添加的服务项，同时通过每10s循环执行bat脚本
+定位到恶意载荷的释放目录为C:\ProgramData\latest-b
+以下内容都是在Windows操作
+取证
+可以先将被注入的进程挂起，以防万一有些针对性的就是一次性，检测到什么东西或者重启那就没了
+然后是拍快照，可以用这个DumpIt工具，可以用这个工具生成内存映像，也就是个快照，然后再用其它工具分析生成的.dmp .raw文件
+hiberfil.sys
+电脑开着休眠功能时，系统会把当前
+所有内存里的内容
+（比如正在运行的程序、系统状态、甚至没关掉的文档数据）都 快照”下来，存到
+hiberfil.sys
+这个文件里。等你下次开机，系统直接读这个文件，就能快速恢复到之前的状态，
+pagefile.sys
+这个是虚拟内存的载体，这个就比较复杂了，操作系统是以4KB（通常）的页（Page）为单位进行管理的。在
+pagefile.sys
+中，这些页是乱序存放的。你可能找到了恶意代码的头部，但找不到它的尾部，因为它被分散到了文件的其他位置。
+这两个驱动相当于孪生兄弟，恶意软件恶意软件再怎么隐藏也要运行，肯定会留在内存里。
+根据ip找进程，提取样本
+用dumpit生成dmp文件，对生成的 dmp 文件使用Volatility3进行分析
+windows.info
+确认
+NT BuildLab
+版本；记得安装符号哦
+19041 对应的是 Windows 10, Version 2004 (20H1)
+windows.netscan
+网络连接排查，这是效率最快的操作，找到可疑的ip定位到进程，要不然直接看进程是很麻烦的，我们在进行排查时，木马已经完成进程注入，权限维持操作，所以找到连接比分析进程更快。，命令查看外联
+主要关注
+ESTABLISHED
+状态的连接，
+CLOSE_WAIT
+或
+TIME_WAIT也要注意一下，短连接的可能性也挺大的
+进程关联
+：是哪个进程发起的连接？如果是
+notepad.exe
+或
+svchost.exe
+连了一个外网 IP，这就非常可疑。
+发现 PID 4552 与恶意 IP 192.248.192.11建立连接
+windows.malfind --pid 4552 --dump 提取内存段
+放进ida分析一下
+log文件是记录键盘粘贴版的信息
+键盘记录，
+[enter]
+,
+[lshift]
+,
+[rshift]
+,
+[ctrl]
+,
+[caps]
+,
+[numlock]
+会进行本地换端口连接
+192.238.192.11.22
+检测安全软件qqpcTray腾讯管家，hipsdaemon火绒，还有360
+通过
+sihost.exe
+持续发起 SSH 连接到
+192.238.192.11.22
+的行为
+尝试将系统进程结束（危险操作），结束后有注入到taskhostw，目标都是系统进程
+之前看到sihost的parent时svchost，pid1608没有问题，sihost是傀儡进程，
+uhssvc.exe
+(Update Health Service) ？？？
+在程序目录中创建文件
+C:\ProgramData\3A5CB5D3C6A334EAFDCC8265098F70E1\config.ini
+config.ini文件
+原样本和释放的dll都有加壳，释放的文件也设置为 隐藏（H）+系统（S）属性，要把隐藏受保护的操作系统文件也取消勾选，给它压缩也可以看到
+这个文件夹
+这是dll的壳
+windows.pstree，windows.psscan两个命令就头晕信息太多
+windows.cmdline看所有进程的命令行参数的
+VC_radist.x64.exe进程加载也是始终显示tmp类型
+C:\Users\admin\AppData\Local\Temp\is-O4B75.tmp
+_
+2e7230657e27ed7f47cb8a8018c7bac088bfa7ee20e168e3665385ec35734c01.tmp
+查支持的语言
+HKEY_LOCAL_MACHINE\SYSTEM\ControlSet001\Control\Nls\Sorting\Versions
+Internet Explorer的安全设置
+查看HKEY_CURRENT_USER\SOFTWARE\Microsoft\Internet Explorer\Security
+HKEY_CURRENT_USER\Control Panel\International\Geo
+存储当前用户地理区域配置
+的核心注册表项
+HKEY_LOCAL_MACHINE\SYSTEM\ControlSet001\Control\ComputerName\ActiveComputerName
+电脑名称
+_2e7230657e27ed7f47cb8a8018c7bac088bfa7ee20e168e3665385ec35734c01.exe  /SPAWNWND=
+60032
+/
+N
+O
+T
+I
+F
+Y
+W
+N
+D
+=
+60032 /NOTIFYWND=
+60032/
+N
+O
+T
+I
+F
+Y
+W
+N
+D
+=
+602FE
+7932_2e7230657e27ed7f47cb8a8018c7bac088bfa7ee20e168e3665385ec35734c01.tmp&#34; /SL5=&#34;
+50180,18787246,913920,C:\Users\admin\Desktop\_2e7230657e27ed7f47cb8a8018c7bac088bfa7ee20e168e3665385ec35734c01.exe&amp;quot; /SPAWNWND=
+60032 /NOTIFYWND=$602FE
+DlCLr.exe
+添加defender的排除路径
+powershell -Command &#34;Add-MpPreference -Exc
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

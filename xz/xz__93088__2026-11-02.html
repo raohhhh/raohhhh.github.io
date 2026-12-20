@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>【实战案例】因第三方运维私开测试端口，致某企业被LockBit勒索 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>【实战案例】因第三方运维私开测试端口，致某企业被LockBit勒索</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-11-02
+ · 作者：Solar应急响应团队 · <a href="https://xz.aliyun.com/news/93088" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">WEB安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、LotL攻击、防御规避、横向移动        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+2026年8月20日凌晨，某企业两台Windows服务器遭LockBit 3勒索软件加密。本案的特殊性在于攻击技术门槛极低：无0day、无免杀、无域控攻防，唯一的“漏洞”是第三方运维人员私自将内网B主机（跳板机）的3389 RDP端口以“测试端口”名义映射到公网且未及时关闭，加之B主机Guest来宾账户处于启用状态，攻击者无需暴力破解即可直接登入。事发后运维人员先矢口否认，在资产测绘证据面前才承认，暴露出第三方运维纳管缺失、端口变更无审批、暴露面无人自查等管理问题。原文标签“WEB安全”与实际攻击路径（RDP端口暴露）不符。
+
+二、时间线
+- 2026-08-11 08:33:37之前：企业出口IP的B主机3389端口对公网开放（资产测绘平台留档）；
+- 2026-08-20 05:28:13：攻击者以B主机为跳板取得A主机权限后，在A主机执行5-NS内网扫描器，对192.168.1.*网段445端口发起SMB爆破（A主机Amcache记录）；
+- 2026-08-20 05:29-05:30：A主机业务文件批量加密（文件修改时间戳整齐停留于此区间）；
+- 2026-08-20 05:32起：B主机文件批量加密；
+- 2026-08-20 05:34：攻击者经RDP再次登录B主机（登录来源显示为路由器网关192.168.1.254）。
+
+三、攻击原理（攻击链正向复盘）
+1. 踩点进门：攻击者直接在资产测绘平台检索开放RDP服务的IP完成踩点，利用B主机启用的Guest账户登录，无需爆破；
+2. 提权与权限巩固：必然发生但手法因日志被清无法还原（文中诚实留白）；
+3. 投放工具与横向移动：在桌面x64-Release目录投放整套工具包，用5-NS扫描器（基于NetShareEnum、WNetAddConnection2W API）扫描内网共享与存活主机并进行SMB爆破，配合netpass64抓取本机保存的网络密码，可直接登录的机器直接拿下；
+4. 防御规避（反取证）：LogDelete.bat与Clearr.cmd滥用系统原生工具WEVTUTIL遍历并清空全部Windows事件日志，导致入口线索近乎中断；
+5. 加密前置（LotL滥用原生工具）：killprocess.cmd停止SQL Server相关服务（避免数据库文件占用致加密失败）、netsh关闭防火墙、wbadmin删除备份目录、bcdedit禁用系统自动恢复；
+6. 加密与“过河拆桥”：入口跳板机B最后被加密，确保内网价值榨取完毕后才销毁唯一进出通道。
+
+四、攻击详情与取证要点
+- 加密器Stub.exe（SHA256: fef0543b9b6e4705616338df6edeeb7407a5bbeb4f970300d60101373335165a）；
+- 内网扫描器5-NS new.exe（SHA1: 629c9649ced38fd815124221b80c9d9c59a85e74），2018年编译的老工具，与The DFIR Report 2025年5月ELPACO勒索事件中ns v.2.exe哈希一致，至今仍在勒索一线使用；
+- 密码抓取工具netpass64.exe（NirSoft出品，A主机上未执行成功）；
+- 勒索联系邮箱：shadow533night@outlook.com / shadow533night@onionmail.org；
+- 关键取证突破：①A主机Amcache（Windows程序执行记录数据库）记录5-NS new.exe于05:28:13执行，成为日志被清后攻击者无法清除的执行证据；②B主机RDP登录来源IP为192.168.1.254（路由器网关），系端口映射DNAT伴随SNAT/MASQUERADE所致，且此类路由器普遍无连接日志、转换表随会话销毁，攻击者真实外网IP永久丢失；③资产测绘平台8月11日检测记录佐证3389曾开放（全网测绘滞后数天至一周属行业常态，Shodan覆盖一轮约需一周）。
+
+五、攻击特征
+- LockBit 3家族标志性加密特征：文件名变为随机10位字符（大小写字母+数字）+勒索邮箱+8位随机扩展名，文件图标统一替换为黑底白边大写“B”；
+- 勒索信DataRecovery.txt要求受害者邮件联系并在标题注明个人ID，属LockBit系典型谈判流程；
+- 攻击节奏紧凑至分钟级（05:28执行扫描、05:29开始加密），入口跳板机刻意留到最后加密；
+- 全程使用公开工具与标准协议（RDP/SMB），技术难度低，属典型“暴露面管理失效”型勒索入侵。
+
+六、标签匹配依据
+- 主机威胁检测：全文为典型主机侧应急响应与取证案例，综合运用Amcache程序执行记录、Windows事件日志（SMBClient报错、RDP登录事件）、文件时间戳、资产测绘数据交叉验证完成攻击溯源与入口反推；
+- 横向移动：攻击者以B主机为跳板，通过5-NS扫描器对内网445端口SMB爆破、netpass64凭据抓取实现内网横向扩散并逐台加密；
+- 防御规避：WEVTUTIL全量清空事件日志、关闭防火墙、删除备份目录、禁用系统恢复等系统性反取证与加密前置操作；
+- LotL攻击：清日志脚本与killprocess脚本全部滥用系统原生工具（WEVTUTIL、bcdedit、netsh、wbadmin、net stop）达成反取证与加密准备目的。
+不匹配说明：本案为经济动机的勒索软件攻击而非APT（无高级持续性、无定制化高端手法，文中明确与“0day、无文件落地、内存加载”类精密攻击作对比）；攻击工具均落地磁盘，不属无文件攻击；提权手法未知、无持久化机制描述；不涉及信令安全、移动通信/核心网安全、后量子密码及AI安全内容。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T19:07:04</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">写在前面
+先说明为什么写这篇案例。
+做应急响应数百起，我们处置过大量勒索事件，其中不乏手法精密的攻击：0day 漏洞、无文件落地、内存加载。但这起案件不一样，
+它的攻击技术难度并不高，真正难的从来不是技术，而是人。
+攻击者没有用任何高深的手法，入口只是一次&#34;图省事&#34;的端口映射：第三方运维人员私自将内网服务器的 3389 远程桌面映射到公网，事后又不愿承认。我们在应急响应中遇到过太多次类似场景：运维私开测试端口、用 frp 做内网穿透、在路由器上随手做一条映射，方便是方便了，门也敞开了。而事后追问时，第一反应往往是否认。
+这篇文章，完整还原我们从&#34;日志被清空、线索近乎中断&#34;的现场，用逆向思维反推出入口、再用证据链坐实全过程的思路。
+为保护受害单位信息，文中内容已做脱敏处理，仅分享溯源思路与防范建议，供同行参考。
+文中涉及两台 Windows 服务器，为便于阅读，统一标注为：
+A 主机
+：最先被我们分析的被加密服务器，攻击者在此对内网发起 SMB 爆破；
+B 主机
+：后被确认为攻击入口的跳板机，也是最后一个被加密的机器。
+一、案发现场：凌晨 5 点 29 分
+2026 年 8 月 20 日凌晨 5 点 29 分，A 主机上的业务文件最先被批量加密。通过文件检索工具可以看到，大量文件的修改时间整齐地停在 05:29 至 05:30 之间，加密就是在这个时间点开始的。
+A 主机上被加密的文件：文件名变为随机字符，修改时间整齐停在 2026-08-20 05:29（Everything 检索视图）
+在 A 主机提取的系统日志中，我们观察到 05:29 起出现大量 SMBClient 报错：该机器正在对内网 192.168.1.* 网段的 445 端口发起密集连接：
+它正在对内网其它机器进行SMB爆破
+。
+但奇怪的是：往前翻，日志里没有任何记录能说明攻击者是怎么拿到这台机器权限的。仿佛这台机器是&#34;凭空&#34;被控制的。（答案后文揭晓：入口机器上的日志被攻击者清理了。）
+A 主机系统日志：2026-08-20 05:29 起，对内网 445 端口的大量连接失败记录（SMBClient 事件）
+日志被清了，但有一个地方攻击者清不掉：
+Amcache
+（Windows 程序执行记录数据库）。在 A 主机的 Amcache 中，我们发现
+5-NS new.exe
+于 2026-08-20 05:28:13 被执行，SHA1 哈希为
+629c9649ced38fd815124221b80c9d9c59a85e74
+。
+A 主机 Amcache 程序执行记录（取证分析表）：5-NS new.exe 于 2026-08-20 05:28:13 执行
+这个&#34;5-NS&#34;是什么？我们通过哈希在公开沙箱与威胁情报中核实了它的身份：这是一款基于 NetShareEnum、WNetAddConnection2W 等 API 的
+内网共享扫描/爆破工具，
+程序内嵌&#34;%d ips by network mask&#34;&#34;Scan by: %s&#34;等网段扫描输出字符；国外安全团队 The DFIR Report 在 2025 年 5 月披露的一起 ELPACO 勒索攻击报告中，攻击者工具包里也出现了完全相同的文件（名为
+ns v.2.exe
+，哈希一致）。一个 2018 年编译的老工具，至今仍在勒索攻击一线被使用。
+05:28 执行扫描器，05:29 开始加密，攻击者的节奏紧凑到分钟级。
+此外，A 主机的
+C:\Users\Administrator\Desktop\x64-Release\
+目录下还留有攻击者的完整工具包：加密器本体（Stub）和密码抓取工具 netpass64（经核实为 NirSoft 出品的网络密码恢复工具，A主机本机上未执行）。
+A 主机桌面 x64-Release 目录：netpass64.exe、勒索信 DataRecovery.txt、加密器 Stub 等攻击工具
+二、加密特征：典型的 LockBit 3 签名
+被加密文件的命名遵循 LockBit 3 家族的标志性规则：
+随机 10 位字符（大小写字母+数字）+ 勒索组织联系邮箱 + 8 位随机扩展名
+，且文件图标被统一替换为
+黑色背景、白边、大写字母 B
+。
+被加密文件特征：随机文件名 + 8 位随机扩展名，图标为黑底白边大写 B（LockBit 3 家族标志性特征）（图示为B主机截取，开始加密时间为8月20日凌晨5:32）
+桌面上的勒索信 DataRecovery.txt 内容（受害者标识已打码）
+勒索信要求受害者以邮件联系攻击者，并在标题中注明个人 ID，这是 LockBit 系勒索的典型谈判流程。
+三、第二台主机：RDP 登录来源，竟是&#34;路由器网关&#34;
+顺着时间往前推，我们在另一台受灾机器（B 主机）的系统日志中发现：加密时间段附近存在远程桌面登录记录，而登录来源 IP 是
+192.168.1.254，
+这是企业路由器的网关地址。
+B 主机 RDP 登录日志：2026-08-20 05:34，用户 Administrator，来源网络地址 192.168.1.254（路由器网关）
+更关键的是，B 主机的
+C:\Users\Administrator\Desktop\x64-Release\
+目录下，存在
+同一套工具包
+：加密器 Stub、netpass64、5-NS 扫描器、勒索信模板。
+B 主机桌面 x64-Release 目录：同一套攻击工具
+到这里，思路已经比较清晰：攻击者先拿到某台对互联网开放的主机权限，植入加密器和内网横向工具，再对内网网段进行 SMB 爆破，能匿名登录的直接拿下并加密。
+但两个核心问题没有答案：
+黑客通过什么方式拿到的权限？拿到的又是哪台主机？
+而登录来源显示为网关 IP 这件事，本身就透着不合理（原理后文详解）。
+四、突破口：一句&#34;我们从没开过任何服务&#34;
+带着这两个问题，我们联系了该企业的第三方运维人员，询问服务器出口 IP 的相关信息，并明确询问：是否曾对外开放过 WEB 服务、RDP 服务？
+运维的回答义正言辞：
+&#34;没有开启过其它服务，我们所有业务均为内网使用。&#34;
+在应急过数百起案例之后，我们只相信一句话：
+合理怀疑一切，找到一切不合理。
+日志可以缺，口供可以否，但互联网会记得。
+我们通过资产测绘平台查询该企业出口 IP，结果显示：
+该 IP 曾对外开放 3389（RDP）端口
+，测绘记录中的主机名字段与 B 主机一致，平台最新检测时间为
+2026-08-11 08:33:37
+。
+资产测绘平台记录：该企业出口 IP 曾开放 3389 端口（rdp/ssl），主机名与 B 主机一致，最新检测时间 2026-08-11 08:33:37
+这里有个知识点，必须展开讲，因为它是本案的关键一环：
+测绘平台 8 月 11 日的记录，能证明 8 月 20 日被攻击时端口还开着吗？
+能作为佐证，而且时间差完全合理。全球 IPv4 地址约 43 亿个，任何测绘平台都不可能实时扫完全网：Shodan 官方文档写明，其爬虫 7×24 小时不间断、以随机方式探测全球地址空间，覆盖一轮整个互联网约需一周；国内 ZoomEye 官方介绍其拥有 200
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

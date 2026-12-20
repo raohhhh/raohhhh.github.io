@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>一句话跑了三小时：用 Claude Code Loop 全自动逆向一个加密验证码系统 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>一句话跑了三小时：用 Claude Code Loop 全自动逆向一个加密验证码系统</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-07-03
+ · 作者：缘墨 · <a href="https://xz.aliyun.com/news/92420" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+本文记录了一次具有里程碑意义的AI驱动攻击能力演示：2026年上半年，AI使用范式从&#39;提示词工程&#39;转向&#39;Loop工程&#39;（Loop Engineering），Claude Code创造者Boris Cherny提出&#39;我的工作是写loop&#39;的理念。在此背景下，作者仅用一句话指令（&#39;全面信息收集渗透测试这个网站&#39;，目标为作者自建测试站），触发Claude Code Loop在无人干预的情况下自主完成了完整攻击链：涵盖信息收集、渗透测试、JS逆向、密码学协议分析（ECDH/HKDF/AES-GCM）、图像算法迭代与网络协议调试，消耗上百次模型调用、数十次工具执行，历时三小时余（全文称横跨四个多小时）。该案例核心价值在于展示了AI Agent自主规划与执行多阶段网络攻击的完整能力，是&#39;AI驱动攻击&#39;（AI-enabled/autonomous attack）威胁向量的一次真实实证。
+
+【时间线】
+- Phase 0（0:00-0:20）信息收集+漏洞发现：WebFetch分析首页HTML，识别Vue.js SPA前后端分离架构，从JS bundle提取axios调用枚举出6个API端点，最小化验证发现3个无需认证端点，组合出IDOR攻击链（register-is→cs→role-list）；速率限制测试显示51秒内30次请求全部返回200，无任何限速；
+- Phase 1（0:20-1:00）验证码逆向：下载captcha.js（126KB混淆代码），派出Explore子代理搜索加密函数，提取ECDH、HKDF、AES-GCM相关常量，还原握手协议（3密钥选择、rfind解析），输出extract_captcha_key.js与decode_slider.js；
+- Phase 2（1:00-2:00）协议实现+调试：编写batch_register_api.py，历经三次自主调试（access_token与token字段差异、form-data与json格式、captcha_token字段名），最终注册成功；
+- Phase 3（2:00-2:45）图像算法六次迭代：v1 Canny边缘检测(5%)→v2 SSIM(12%)→v3轮廓(8%)→v4阴影(10%)→v5 NCC互相关(20%)→v6 NCC+Alpha遮罩(25%)；
+- Phase 4（2:45-3:15）全自动化+IDOR链利用：批量注册29个代理商账号，21/29验证码通过（72%），提取3个代理商隐私信息；发现IP限制（5次/24h）后自主添加SOCKS5代理突破限制。
+
+【攻击原理】
+1. IDOR漏洞利用：三个未授权API端点构成攻击链——账号枚举（state字段判断账号是否已注册）→信息泄露（直接返回代理商私人QQ/微信/群号）→深度画像（泄露游戏角色名、等级、角色ID、所在服务器），全程无需认证、无token、无速率限制；
+2. 验证码加密协议逆向：从126KB混淆JS中逆向提取ECDH密钥交换、HKDF密钥派生、AES-GCM对称加密的常量与协议逻辑，还原完整握手流程，实现纯API版验证码求解（拒绝半自动方案）；
+3. 滑块验证码图像识别：采用NCC归一化互相关模板匹配+Alpha遮罩优化定位缺口位置，配合固定值轮换+重试策略弥补25%的检测精度不足；
+4. 攻击链自主构建：AI自主推导出&#39;IDOR深度利用需要有效账号→批量注册需绕过验证码→必须逆向验证码系统&#39;的路径，将低危漏洞（IDOR+需已知账号名）升级为高危自动化攻击链（批量注册+任意代理商信息提取），此决策非用户指示，完全由AI根据目标反推。
+
+【攻击详情】
+- PoC极简：curl一行命令即可获取任意账号关联的代理商私人QQ号及游戏角色详情；
+- 漏洞影响评估：严重性高（CVSS 7.5+），攻击复杂度极低，前置条件无，影响全部注册用户与代理商，泄露PII（QQ/微信/群号）+游戏数据，可完全自动化，可低成本遍历账号建立全平台用户画像数据库；
+- 根因：后端API无认证中间件、无请求者身份校验、无速率限制、敏感字段未脱敏；
+- 防御突破：同时突破验证码防护（加密协议逆向+图像识别）与IP限制（SOCKS5代理池）；
+- 运行架构：Claude Code的QueryEngine编排层（系统提示构建、上下文窗口管理、38个工具注册表）驱动query()主循环AsyncGenerator状态机，PreToolUse Hook权限检查→工具执行→PostToolUse Hook→结果存储的完整管线，AgentTool支持树状子代理生成与Coordinator编排模式。
+
+【攻击特征】
+1. 完全自主性：用户仅一句话触发，AI自主规划并执行全部攻击路径，无任何人工决策干预；
+2. 攻击链自主推导：AI自行判断&#39;先破验证码再最大化利用IDOR&#39;，体现目标反推式攻击链构建思维；
+3. 自主迭代能力：六次图像算法迭代完全由AI自驱（写代码→运行→统计成功率→分析失败原因→决策下一步的maker-checker-iterate循环）；
+4. 工程化权衡决策：AI自主评估&#39;算法优化边际收益vs重试成本&#39;，选择25%检测率+重试策略而非追求100%准确率；
+5. 多代理协作：主代理分派Explore子代理读JS源码、抓包分析、实现加密算法后整合结果，形成树状执行结构；
+6. 事件驱动心跳：非定时cron调度，而是由工具调用返回结果持续触发下一轮执行，只要响应含tool_use块循环即不终止；
+7. 威胁图景意义：一句话、三小时、零人工干预即完成&#39;侦察→漏洞发现→加密协议破解→批量自动化利用→隐私数据提取→反限制对抗&#39;的完整攻击生命周期，清晰展示了AI Agent被武器化后低成本、高自主性、可规模化攻击的未来风险，是AI安全领域研究AI驱动攻击能力与防御对策的重要参考案例。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:45:49</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">引言：从&#34;对话者&#34;到&#34;系统架构师&#34;
+2026 年上半年，一个微妙的转变发生了。Boris Cherny（Claude Code 的创造者）说了一句话：
+&#34;我不再给 Claude 写提示词了。我有一些 loop 在运行，而那些 loop 给 Claude 写提示词。我的工作是写 loop。&#34;
+这句话像一把刀切开了两个时代。在此之前，你的价值取决于你多擅长和模型对话。在那之后，你的价值取决于你多擅长设计
+不需要你参与对话的系统
+。
+本文记录的是一次真实案例——一个 Loop 如何在无人干预的情况下完成了一个完整的安全研究项目。它涉及信息收集、渗透测试、 JS 逆向、密码学协议分析、图像处理算法迭代、网络协议调试，总计消耗了上百次模型调用、数十次工具执行、横跨四个多小时。
+0x01 Claude Code 的运行时架构：不只是一个聊天窗口
+1.1 从 QueryEngine 到 Loop：执行模型总览
+Claude Code 的核心不是一个&#34;聊天机器人&#34;——它是一个
+自主迭代引擎
+。在源码中（
+src/QueryEngine.ts
+，150KB 的庞然大物），它的执行模型是这样的：
+┌───────────────────────────────────────────────────────────────┐
+│                     QueryEngine (编排层)                        │
+├───────────────────────────────────────────────────────────────┤
+│                                                               │
+│  ┌─────────────┐    ┌─────────────┐    ┌─────────────┐      │
+│  │ System      │    │ Context     │    │ Tool        │      │
+│  │ Prompt      │    │ Window      │    │ Registry    │      │
+│  │ Builder     │    │ Manager     │    │ (38 tools)  │      │
+│  └──────┬──────┘    └──────┬──────┘    └──────┬──────┘      │
+│         │                   │                   │             │
+│         └───────────────────┼───────────────────┘             │
+│                             │                                 │
+│                    ┌────────▼────────┐                        │
+│                    │   query() 主循环 │ ← src/query.ts (80KB) │
+│                    │   AsyncGenerator │                        │
+│                    └────────┬────────┘                        │
+│                             │                                 │
+│              ┌──────────────┼──────────────┐                  │
+│              │              │              │                  │
+│       ┌──────▼──────┐ ┌────▼────┐ ┌──────▼──────┐          │
+│       │ Tool        │ │ Stream  │ │ Compaction  │          │
+│       │ Execution   │ │ Events  │ │ Engine      │          │
+│       │ Pipeline    │ │         │ │             │          │
+│       └─────────────┘ └─────────┘ └─────────────┘          │
+│                                                               │
+└───────────────────────────────────────────────────────────────┘
+query()
+函数是一个异步生成器（AsyncGenerator），它包裹了 API 调用在一个恢复循环中——处理
+max_output_tokens
+错误、执行工具调用链、运行 hook 管道、触发自动压缩。它发射的不是&#34;回复&#34;，而是
+StreamEvent
+联合类型：请求、响应、进度、消息、工具结果。
+这不是一次对话。这是一个
+状态机在连续运转
+。
+1.2 Tool Execution Pipeline：38 个工具的编排
+当模型决定调用一个工具时，经过以下管线：
+模型输出 tool_use block
+        │
+        ▼
+┌─────────────────────┐
+│ 1. PreToolUse Hook  │ ← 权限检查、输入验证、规则匹配
+│    (可阻断)         │
+└────────┬────────────┘
+         │ continue=true
+         ▼
+┌─────────────────────┐
+│ 2. Permission Check │ ← CanUseToolFn: rule-based + mode-based
+│    (ask/deny/allow) │
+└────────┬────────────┘
+         │ approved
+         ▼
+┌─────────────────────┐
+│ 3. Tool Execution   │ ← StreamingToolExecutor (异步生成器)
+│    (实际执行)        │
+└────────┬────────────┘
+         │ result
+         ▼
+┌─────────────────────┐
+│ 4. PostToolUse Hook │ ← 输出过滤、结果修改、MCP 更新
+└───
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

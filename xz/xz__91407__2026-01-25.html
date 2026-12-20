@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>基于 RPC RID 枚举的协议级实战剖析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>基于 RPC RID 枚举的协议级实战剖析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-25
+ · 作者：wsece · <a href="https://xz.aliyun.com/news/91407" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">渗透测试</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：横向移动        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">- 攻击事件背景：本文是一次高规格红队攻防演练的技术复盘。攻击团队在前期渗透阶段已捕获一批明文密码，但始终无法获得管理人员的用户名，无法组成有效凭据突破网络边界；同时内网主机均部署杀毒软件，常规横向手段极易触发告警、无异于自投罗网。团队复盘发现此前的内网枚举操作存在疏漏，遂从 RPC 协议底层逻辑入手，吃透 SAM 数据库中 RID 与用户名的强绑定机制，最终在不触发防御机制的前提下，依靠 RPC RID 枚举技术提取用户列表，配合已握明文密码实现远程横向穿透，获取核心数据库控制权，完成从&#39;密码在手却无从下手&#39;到&#39;跳板机全域掌控&#39;的横向移动闭环。
+- 时间线：文章发布于 2026-01-25，属事后复盘类技术分享，未披露具体攻击时间节点。攻击链依次为：前期渗透获取明文密码 → NMAP 扫描发现目标开放 139/445 SMB/RPC 端口（识别为 Linux Samba 4.13.5）→ smbclient 匿名会话探测（确认匿名/guest 可访问、IPC$ 可连接）→ impacket-lookupsid 绑定 LSARPC 管道成功但方法调用失败（nca_s_op_rng_error）→ impacket-rpcmap 操作号级暴力探测（确认 SAMR 管道 0~67 操作号全部可用）→ impacket-samrdump 匿名转储（枚举出 BREAKOUT/Builtin 两个域但用户列表为空）→ NetExec --rid-brute 自定义 RID 范围暴力枚举提取用户名 → 凭据组合碰撞认证 → 远程横向穿透 → 夺取核心数据库控制权。
+- 攻击原理：(1) SID/RID 强绑定机制——Windows 安全主体由 SID 唯一标识，SID 由域/主机前缀与尾部 RID 组成，同一域或主机内前缀固定不变，RID 按规则分配（500=Administrator、502=KRBTGT、512~519 内置域组、1000+ 普通用户），攻击者获知 SID 前缀后即可批量拼接候选 RID 向系统查询对应账户名，逐步还原用户清单；(2) MS-RPC 框架——RPC 经 SMB 命名管道承载，\pipe\lsarpc 负责 SID 与名称的双向解析，\pipe\samr 直接枚举 SAM 数据库中的账号与组对象，客户端经 IPC$ 共享绑定管道端点提交查询请求；(3) 跨平台身份映射——Linux Samba 通过 idmap 子系统在 Windows SID 与 POSIX UID/GID 之间建立映射，使 Samba 节点不仅可泄露域账户信息，还可间接泄露 Linux 系统账号；(4) 本质为利用 Windows/Samba 安全模型的固有特性（SID 前缀固定性、RID 分配规则性、RPC 接口可访问性与响应机制），而非利用漏洞。
+- 攻击详情：目标为内网跳板机 192.168.10.40，开放 80/20000 端口 Web 服务及 139/445 端口，运行 Samba 4.13.5，SMB1 已禁用（仅支持 SMB2/3）。smbclient 以空凭据成功列出 print$ 与 IPC$ 共享，证明目标允许匿名/guest 访问，IPC$ 命名管道入口可匿名连接而 print$ 拒绝匿名。impacket-lookupsid 匿名查询成功绑定 LSARPC 管道但调用方法时返回 nca_s_op_rng_error（操作号未实现）；改用 impacket-rpcmap 以 -brute-opnums 对操作号 0~64/128 进行暴力探测，发现 MS-LSAT 接口多数操作号有效（垃圾 payload 返回 rpc_x_bad_stub_data 恰证明操作号存在）而 lookupsid 所用操作号恰好无效，SAMR 管道操作号 0~67 全部有效（68 以上不存在），据此判定 SAMR 优先级高于 LSARPC；impacket-samrdump 匿名转储枚举出 BREAKOUT 与 Builtin 两个域但用户记录为空，符合 Samba4 在匿名上下文中限制列举式方法的常见策略（域能看到、域内用户看不到）；最终改用 NetExec 的 --rid-brute 功能通过暴力破解 RID 范围枚举用户（正文在此截断），成功提取用户列表，与明文密码组合成有效凭据实现远程横向穿透，获取核心数据库控制权。
+- 攻击特征：(1) 协议级攻击、非漏洞利用——全程基于合法 RPC 协议交互与安全模型固有特性，不依赖任何 CVE，流量表现为正常协议通信；(2) 低噪声、具备防御规避属性——刻意避开会触发杀软告警的常规横向手段，在&#39;不触发防御机制&#39;的前提下完成枚举与横向穿透；(3) 匿名/低权限起步——从空凭据匿名会话开始探测，遵循 LSARPC 匿名快速探测、SAMR 获得低权限凭据后深度枚举的互补组合；(4) 跨平台攻击面——目标为 Linux Samba 而非 Windows，但基于 RPC 协议层可忽略操作系统差异，同时泄露 Windows 域账户与 Linux 系统账号；(5) 工具颗粒度精细控制——从 enum4linux 等封装工具下沉至 impacket-rpcmap 操作号级 fuzz 与 NetExec 自定义 RID 范围暴力枚举；(6) 前提条件依赖——需目标实现完整 SID/RID 体系、lsarpc/samr 管道可访问且未被防火墙/组策略限制、接口允许匿名或低权限访问，在加固的现代域环境中匿名 SID 查询通常被禁用。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T23:56:56</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">0 前言
+某次高规格红队攻防演练，团队已在渗透阶段捕获一批明文密码，但始终无法拿到管理人员的用户名来突破网络边界，内网主机均部署了杀软常规横向手段无异于自投罗网。关键的是在复盘过程中发现队员在内网做枚举操作时存在疏漏。
+对此，本文从 RPC 协议的底层逻辑入手，到吃透 SAM 数据库中 RID 与用户名的强绑定机制。从验证 UID/GID 的权限映射，到调试 enum4linux-ng、rpcclient 等工具的自定义枚举参数。最终成功在不触发防御机制的前提下，依靠 RPC RID 枚举技术提取拿到用户列表，配合已握的明文密码实现远程横向穿透，获取到核心数据库控制权，完美上演了一场从 “密码在手却无从下手” 到 “跳板机全域掌控” 的渗透逆袭战。
+1 目标信息
+内网某台跳板机是开放 80，20000 端口的 Web 服务。
+在渗透测试过程中我们获得了密码，但是不知道用户名是什么，这个时候我们会通过各种信息收集的手段试图找到可能的用户名，然后去撞。其中一种方式是借助开放的 139 445 SMB RPC 端口进行枚举，看是否能获得用户名。
+团队内多数人员用的都是
+enum4linux
+进行枚举的，我们觉得特别蹊跷，因为在没有谁要求的情况下这么统一，这本身就是不正常的。但是现在我们就想确认一下，为什么大家似乎只能用这个工具快速枚举出用户，我们从长计议看
+RPC
+协议下
+RID 枚举
+的更多信息。现在作为若干枚举用户名的方式之一，我们就想通过 139 445 做
+RPC 枚举
+获得用户。
+2 前置知识
+2.1  RID 枚举
+先在一般意义上看，
+rid 枚举
+的概念好像都是和工具相关的，那么我们就看 AI 给出来的一些基础概念。
+AI 说 rid 枚举通常指的是利用枚举技术来查找 Windows 系统中安全标识符的攻击或漏洞扫描方法。
+但实际上我们观察到 NMAP 扫描的结果显然操作系统并不是 Windows。看来按照 AI 的结果或者传统搜索引擎的搜索，都不能给到我们针对性很好的答案，也许更进一步的筛选能够看到合适的信息。
+那我结合当前场景，一点一点说明，即使 AI 和搜索引擎并没有提及 Linux 下 RPC 枚举用户的方法，但并不意味着这种场景少见，因为 Windows 下的 SMB 和 Linux 下的 Samba 粗略的说就是一个东西，基于 RPC 协议去枚举用户，背后的原理也基本是相同的。
+2.2 UID、GID、SID、POSIX 模型
+从红队的视角一点一点展开说，先涉及几个基本概念提一下，
+1、首先，身份标识模型中的
+UID
+、
+GID
+如文件
+/etc/passwd
+中文件内容所示
+root:x:0:0:root:/root:/usr/bin/zsh
+
+1. root: 用户名
+2. x: 密码占位符
+3. 0: UID (用户 id) 
+4. 0: GID (组 id)
+5. root: 备注信息
+6. /root: 家目录
+7. /usr/bin/zsh: 默认终端
+2、其次
+POSIX
+模型。
+比如 kali 作为 Linux 的一种模型，用户 id 和组 id，它是 posix 标准下的 ID 命名。你对 Linux 稍有熟悉，会经常看到 POSIX 这个说法，而这个用户体系就是 POSIX 规划的内容之一。
+这个标准下 uid 和 GID 在
+/etc/passwd
+下可以呈现出来，和当前枚举相关的有 uid 和 gid 的分配规范。典型的比如  uid 和 gid 是
+0
+，代表的是
+root
+，第二行代表
+daemon
+这个系统预留的用户，像二三行这是一些强制的或约定俗成的规范。还有 UID、GID 是
+1000
+以上的，通常分配给普通用户，有交互能力的用户，
+3、最后说
+SID
+。
+对应的在 Windows 体系下叫 SID 安全标识符，一个完整的 SID 类似这样的一串数字
+S-1-5-21-3077071111-1618111111-2996163839-500
+前边几段
+S-1-5-21-3077071111-1618111111-2996163839
+叫 SID 前缀，代表该账户所在的域或计算机，最后一段
+500
+是 rid 相对标识符，在同一个域或主机内，对于普通本地/域 内 用户/组，SID 前缀保持一致，后边的 rid 用于区分同一个域或者是主机内的不同对象。
+所以身份标识模型在 Linux 下是 UID、GID， 就是用户 ID 和组ID，而在 Windows 下是SID。Windows 下也有一些预留，比如
+500
+是
+administrator
+，
+502
+如果是域的话会是
+KRBTGT
+的账号，而
+512 ~ 519
+很多时候是内置的域组，而
+1000
+以上往往也是用户的ID。这种分配习惯虽然不是完全强制的，但很多系统中都遵循这个习惯。
+2.3 RPC 协议
+RPC 是一个协议远程过程调用协议，它设计的目标是在分布式的环境中将本地函数调用抽象为跨网络的请求，从而屏蔽底层的通信差异。
+当前的目标靶机开放了 139 和 445 ，很多时候
+RPC
+相关的端口还会开放 135 端口，端口 135 是一个端点映射器，叫
+EPM
+，能够管理具体在哪一个高范围端口上跑哪些具体的应用或服务，而识别这些服务的关键就是标识符
+UUID
+、
+版本号
+、还有接口内的每个方法编号
+Opnum
+。
+RPC 还定义参数编组规则
+NDR
+，这里网络数据呈现能够确保不同平台之间一致性的序列化和反序列化数据。 RPC 还定义安全保护级别，从不需要认证到仅会话或者是完整性保护，直到机密性保护。
+3、端点映射器（EPM）
+解释 RPC 协议时提到端点映射器也会走 135 端口就是
+EPM
+，它会是一个动态端口，先通过映射器查找对应的
+UUID
+，当前目标并没有开放 135 端口。
+2.4 MS-RPC 框架
+这是 RPC 这个协议标准调用框架，而微软在标准 RPC 协议基础上有自己的实现，其中也包括一些扩展，叫
+MS-RPC
+。
+微软远程过程调用，它继承了标准的 RPC 的架构，同时会结合 Windows 安全模型增加
+NTLM
+和
+Kerberos
+的认证，还有像基于访问控制的接口权限管理，并且和 Windows 域服务深度集成，最早在 Windows NT 年代， MSRPC 就是 Windows 平台的基础设施。
+像活动目录组策略，打印，还有像 Exchange IIS 的管理，或者 Sam 相关的一些操作等等，这些大量功能都是运行在
+MS-RPC
+这套框架上的。可以说
+MS-RPC
+是支持 Windows 特性的底层核心技术之一，到现在依然广泛使用。
+从 RPC 技术的现状和趋势来看，
+MS-RPC
+依然是 Windows 域控或者管理功能中不可或缺的这种通信机制。你像域环境中的认证策略分发、打印、复制、文件共享，当然还有 RID 枚举，这些关键能力都是建立在 MS-RPC 这个框架之上的，现在微软也在用。
+Win-RM
+它是基于 SOAP 协议的，和它相关的还有
+Powershell
+、
+Remoteing
+，等于这三项技术都在使用，它在简化或者标准化远程管理过程
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

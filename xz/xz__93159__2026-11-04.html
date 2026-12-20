@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PE 代码洞（Code Cave）检测原理与攻防边界：从文件字节到控制流验证 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>PE 代码洞（Code Cave）检测原理与攻防边界：从文件字节到控制流验证</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：PE Code Cave 检测原理与攻防边界：从文件字节到控制流验证</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-11-04
+ · 作者：fakerxiao · <a href="https://xz.aliyun.com/news/93159" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">安全工具</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">该文章属于主机威胁检测领域，是对 PE Code Cave（代码洞）静态检测工具（PE_CodeCave）的技术复盘与误报深度分析，核心议题是如何在 Windows 主机上检测可能被进程注入（MITRE ATT&amp;CK T1055）利用的代码空间。
+
+**检测背景**：
+代码洞是 PE 文件可执行节内的连续空白字节区域，是进程注入、二进制补丁、恶意代码植入等主机攻击技术的潜在利用点。作者用 C 语言自研 PE 解析器与代码洞扫描器，对本地 339 个真实 Windows PE 样本（EXE/DLL/SYS，其中 337 个具备 Authenticode 有效签名）进行复测，结果 100% 命中，暴露出纯字节级检测的根本缺陷。
+
+**检测原理**：
+工具实现三类扫描：1）零填充检测——状态机扫描可执行节中连续 0x00 字节，阈值 5 字节（恰好容纳 E9 rel32 五字节相对跳转指令）；2）模式填充检测——扫描 0xCC（INT3）、0x90（NOP）、0xFF 连续模式；3）节区间隙检测——比较相邻节虚拟地址边界，记录 5-4096 字节间隙。辅以八类异常检测（熵值异常、节结构异常、洞穴聚集、入口点附近洞穴等）进行评分排序。
+
+**攻击利用原理**（文章第 8 节）：
+代码洞要成为真实攻击面需同时满足四个条件：可写入、映射后可执行、控制流可达、执行后可恢复现场。典型利用原语是写入 E9 rel32 相对跳转劫持控制流（rel32 = target_rva - (source_rva + 5)）。文件修改会改变哈希与签名且重启后持久存在；内存修改需进程写入能力，但会留下页权限变化、线程起点异常、映像差异等运行时证据。
+
+**误报分析核心发现**：
+339 个样本全部出现候选（333 个达到单文件 150 条上限），共记录 50,587 个候选，其中 28,485 个（约 56%）恰好 5 字节。典型误报案例（RVA 0x10219）显示：报告中的&#34;5 字节零填充代码洞&#34;实际是一条 MOV qword ptr [rip+disp], 0 指令的位移高字节与 32 位立即数，并非函数间填充或未使用空间。根本原因是检测器只看字节序列，不识别指令边界、交叉引用与控制流，将大量指令内部字节误判为洞穴。
+
+**检测改进方向**：
+作者提出五级证据分层模型（SIGNAL→CANDIDATE→MAPPED→REACHABLE→OBSERVED），主张结合文件层面信号（指令边界验证、代码/数据交叉引用、重定位与跳转表排除、同组件历史版本对比）与运行层面信号（可执行页从只读变可写、未映射可执行页出现、线程起点位于正常模块函数之外、内存与磁盘入口点/IAT 一致性、跨模块跳转到节尾填充区的控制流），只有观测到实际写入、权限变化或执行行为（OBSERVED 级）才应触发高优先级告警，避免将中间研究结果直接包装为&#34;高危漏洞&#34;。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T19:02:05</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>PE Code Cave 检测原理与攻防边界：从文件字节到控制流验证</p>
+    <div class="analysis" style="white-space:pre-wrap;">基于 339 个 Windows PE 样本的复测与误报分析
+项目地址：
+https://github.com/mrxiaofaker/PE_CodeCave
+当前分析版本：
+0727f0d
+这个项目最早不是为了做“漏洞扫描器”。
+我一开始只是想用 C 写一个自己的 PE 分析工具。那时候我在学节表、RVA、文件偏移这些东西，觉得只看资料记不住，干脆把“找代码洞”做成一个能运行的程序。输入 PE，解析节区，扫描连续的
+0x00
+、
+0x90
+、
+0xCC
+，再把结果输出成 HTML 和 JSON。
+我一开始觉得逻辑挺直观：可执行节里有连续空白字节，大小超过阈值，那就是 Code Cave。
+我拿本地一个 Windows 应用目录跑了一批样本。339 个 PE，最后 339 个都有“代码洞”，其中 333 个直接顶到单文件 150 条上限。那一刻我第一反应不是“发现了什么”，而是这套判断标准肯定有问题。
+这篇文章就是这次复盘的记录。我会从 PE 坐标、扫描代码、评分、异常模块一直写到真实误报和攻防判断。文中没有对第三方程序做注入验证，涉及执行的部分只使用自编译样本。
+1. 我为什么先写解析器
+项目结构不复杂：
+main.c
+  |
+  +-- core/engine.c
+        |
+        +-- parser/pe_parser.c
+        +-- analyzer/cave_detector.c
+        +-- detector/anomaly_detector.c
+        +-- reporter/structured_report.c
+我没有一上来接第三方 PE 库。原因有两个：一是想自己把 DOS 头、NT 头、节表走过一遍；二是后面要改扫描逻辑时，不想被库的封装挡住。
+解析部分主要做这些事：
+检查
+MZ
+和
+PE\0\0
+签名；
+通过
+e_lfanew
+找到 NT 头；
+读取
+NumberOfSections
+；
+遍历节表，保存节名、RVA、原始偏移、大小和权限；
+计算每个节的熵值；
+保存入口点和
+ImageBase
+。
+项目在 Visual Studio 2022 / MSVC 14.44 下可以完成
+Debug|x64
+编译。当前版本是
+0 个错误，17 个警告
+。这些警告里还有
+size_t
+到
+uint32_t
+的截断、函数声明不一致之类的问题，所以我没有把“能编译”当成“结果一定对”。
+2. 我最早在 PE 坐标上踩的坑
+分析代码洞，绕不开三个地址：
+VA  = ImageBase + RVA
+FOA = PointerToRawData + (RVA - VirtualAddress)
+RVA = VirtualAddress + (FOA - PointerToRawData)
+这里最容易混的是
+RVA
+和
+FOA
+。
+我最开始把“文件中看到的偏移”和“加载后的 RVA”混在一起用。表面上看只是一个变量名的问题，实际会让上游扫到的位置和下游计算入口点距离时完全对不上。
+为了把文件坐标和内存坐标分开，结构里保存了两个位置：
+typedef struct {
+    uint32_t offset;  // FOA
+    uint32_t rva;
+    uint32_t size;
+    uint32_t section_index;
+    uint32_t cave_type;
+    double suspicion_level;
+    char descriptor[256];
+} code_cave_t;
+现在文件中能用
+offset
+定位，加载后用
+rva
+计算距离。节区间隙如果没有文件字节承载，
+offset
+就写 0。
+拿语料里的一个匿名样本举例，它的
+.text
+节是：
+VirtualAddress   = 0x00010000
+PointerToRawData = 0x00000400
+FOA              = 0x00000619
+换算成 RVA：
+RVA = 0x10000 + (0x619 - 0x400)
+    = 0x10219
+这个
+0x10219
+后面还会出现，它是我这次复测里最有代表性的一个误报。
+3. 三种代码洞扫描
+3.1 零填充
+零填充检测在
+analyzer/cave_detector.c
+的
+detect_zero_fill_caves
+。
+实现是一个很直接的状态机：
+for (uint32_t i = 0; i &lt; size &amp;&amp; *cave_count &lt; max_cave; i++) {
+    if (data[i] == 0x00) {
+        if (!in_cave) {
+            cave_start = i;
+            cave_size = 1;
+            in_cave = true;
+        } else {
+            cave_size++;
+        }
+    } else {
+        if (in_cave &amp;&amp; cave_size &gt;= MIN_CAVE_SIZE) {
+            code_cave_t* cave = &amp;caves[*cave_count];
+​
+            cave-&gt;offset = base_offset + cave_start;
+            cave-&gt;rva = base_rva + cave_start;
+            cave-&gt;size = cave_size;
+            cave-&gt;section_index = section_index;
+            cave-&gt;cave_type = CAVE_TYPE_ZERO_FILL;
+​
+            (*cave_count)++;
+        }
+​
+        in_cave = false;
+        cave_size = 0;
+    }
+}
+这段代码只判断“连续字节是不是达到最小长度”。它不知道当前地址是不是一条指令的起点，也不知道这段零字节是不是某条
+MOV
+指令的立即数。
+MIN_CAVE_SIZE
+设的是 5。5 字节刚好能放一条
+E9 rel32
+相对跳转，所以从攻击原语角度看是合理的。但同样因为大量 x86/x64 指令包含 4 字节位移和立即数，5 字节也会大量命中指令内部。
+3.2 模式填充
+模式填充检测在
+detect_pattern_fill_caves
+。实现方式是对
+0xCC
+、
+0x90
+、
+0xFF
+各扫一遍：
+const uint8_t patterns[] = { 0xCC, 0x90, 0xFF };
+​
+for (size_t p = 0; p &lt; pattern_count; p++) {
+    uint8_t pattern = patterns[p];
+    bool in_cave = false;
+​
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

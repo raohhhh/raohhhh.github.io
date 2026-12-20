@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>针对国内用户的Rust加载器升级样本分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>针对国内用户的Rust加载器升级样本分析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-13
+ · 作者：筱一 · <a href="https://xz.aliyun.com/news/91176" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、无文件攻击、LotL攻击、防御规避、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+该文章披露了一起针对国内用户的Rust语言多阶段恶意加载器攻击活动的升级样本。2025年12月，作者曾曝光该恶意软件家族早期版本：其冒用国内企业数字签名，运行后创建计划任务并检测360安全软件进程，最终在内存中释放AsyncRAT远控木马。近期作者再次捕获多起采用相同投递手法的新样本（December bill.exe、Kpay Bill Details.exe），最终载荷仍为AsyncRAT，但攻击者在反编译对抗与载荷投递机制两方面进行了显著优化，反映出其规避安全检测与对抗分析的能力持续增强。
+
+二、时间线
+- 2025年12月：作者首次曝光该系列多阶段Rust加载器（样本携带符号信息，shellcode2以压缩包形式携带）；
+- 2026年1月7日：升级样本December bill.exe文件修改时间，VirusTotal平台记录到其数字签名信息；
+- 2026年1月13日：文章发布，披露升级样本的完整分析结果与IOCs。
+
+三、攻击原理（多阶段加载链）
+1. 初始投递：以账单类可执行文件（December bill.exe、Kpay Bill Details.exe）诱骗用户执行，样本冒用&#34;乐山惠徕科技有限公司&#34;（Leshan Huilai Technology Co., Ltd.）数字签名以通过信任校验；
+2. 释放载荷：在C:\Users\admin\AppData\Roaming\Microsoft\SystemCertificates\目录释放DLL（原始文件名jhatup.dll/petoshka.dll，PDB特征字符串为secondstage.pdb）；
+3. LotL执行：调用系统合法程序regsvr32.exe并以&#34;/s /u&#34;参数静默加载释放的DLL，规避可疑进程告警；
+4. 字符串解密：Rust加载器内置chacha20poly1305算法与硬编码key，运行时解密配置字符串；
+5. Shellcode提取：通过异或运算分别解密shellcode1与shellcode2载荷；
+6. 进程注入：shellcode1内嵌schedJump.exe，用于向taskhostw.exe、SecurityHealthSystray.exe、sihost.exe等合法系统进程实施注入；
+7. 内存加载：shellcode2内嵌Kxhxxsutofr.exe，在内存中解密加载Apoom.dll；
+8. 最终载荷：AsyncRAT远控木马全程在内存中释放执行，磁盘落地痕迹极少。
+
+四、攻击详情
+- December bill.exe：13301800字节，MD5为CE5BE389732F7A563BF36859D7AA8A8B，携带冒用的国内数字签名；
+- jhatup.dll：1709568字节，Rust语言编写（字符串中含大量.rs后缀文件路径），PDB信息为secondstage.pdb（该系列样本通用指纹）；
+- 字符串加密：chacha20poly1305算法，内置key为2EC14FBBC0CEA81AB741766399A9B82CAEA7413286285610D6E155E1CD55C156；
+- December bill.exe样本shellcode1异或密钥为ED90E21D0C6806EA823E354F52C295E0E0B5E170BAC7F67B355F87F35BACC1F1，shellcode2异或密钥为6EB692F1A46F72BCE2992BF3178FEB7C8E2B20A4B3377267FF8EB22CA8F7A6A3；
+- Kpay Bill Details.exe样本字符串解密key为7BC72372AF7C17373C38A7FB8C3C7B757F16CEB024B7092E91815981C1718E04，shellcode1异或密钥为909BA558A217476AE19E1AC126F6F0C8CA63459DDC4A413D6CB7F6B8EAFFF62C，shellcode2异或密钥为7B6E2126CB29AEF8DCF82CF50A69E3C44CF3BF60F14D0BCE119BF11BBA49B9B7；
+- 中间载荷schedJump.exe（12800字节）与Kxhxxsutofr.exe（655978字节）功能与上月样本完全一致，最终内存解密的Apoom.dll MD5相同（0F57C1F94FAD0D039F15750B6B9FA2CE），表明为同一攻击者/同一工具链的迭代升级；
+- C2服务器：118.107.40.167（中国香港特别行政区）。
+
+五、攻击特征
+1. 防御规避（本次升级核心）：①移除Rust加载器程序符号信息（旧版样本携带符号），大幅提升逆向分析难度；②载荷投递流程改进，直接携带shellcode2加密载荷，摒弃旧版压缩包形式，降低后续载荷被直接暴露的风险；③冒用国内合法企业数字签名；④检测360安全软件进程以规避查杀；⑤多层加密（chacha20poly1305字符串加密+异或shellcode加密）保护载荷。
+2. LotL攻击：滥用regsvr32.exe系统程序静默执行恶意DLL，利用合法系统工具降低检测概率。
+3. 无文件攻击：AsyncRAT最终载荷与Apoom.dll均在内存中解密加载执行；shellcode注入taskhostw.exe、SecurityHealthSystray.exe、sihost.exe等合法系统进程，实现进程伪装，最终木马不落盘。
+4. 持久化：通过创建计划任务实现长期驻留。
+5. 同源性：PDB字符串secondstage.pdb、相同MD5的Apoom.dll、相同的加密算法与密钥体系，表明新旧样本出自同一攻击者，且其攻击能力处于持续迭代演进中，需警惕后续进一步变种。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T00:40:42</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">概述
+2025年12月，笔者曾曝光了一款冒用国内数字签名的恶意软件。该恶意软件运行后，将创建计划任务并检测360安全软件进程，并最终在内存中释放AsyncRAT远控木马。
+近期，笔者再次关注到该恶意软件的新动向，并捕获了多起采用相同投递手法的攻击样本，其最终目的均为部署AsyncRAT远控木马。
+进一步分析，笔者发现此次活动中释放的AsyncRAT木马与此前样本一致，但攻击者在反编译对抗和投递机制方面进行了显著优化：
+一方面移除了此前使用的Rust加载器中的程序符号信息，大幅提升了逆向分析的难度；
+另一方面对样本投递流程进行了改进，有效降低了后续载荷被直接暴露的风险；
+这些变化从侧面反映出，攻击者在规避安全检测与对抗分析方面的能力正在持续增强。
+December bill.exe
+文件名称：December bill.exe
+文件大小：13301800 字节
+文件版本：73.75.9.29
+修改时间：2026年1月7日 02:07:56
+MD5     ：CE5BE389732F7A563BF36859D7AA8A8B
+SHA1    ：B864BBA28EF44433DCBB8799E1820C9EF807FF48
+SHA256：eb2df1ba4f3b1a8681594ddcfe605c38749fd6e723bbe5c60dc885d03da0f578
+数字签名
+通过分析，发现此样本携带了国内数字签名：Leshan Huilai Technology Co., Ltd.（乐山惠徕科技有限公司）
+数字签名截图如下：
+virustotal平台，样本1月7日数字签名信息如下：
+virustotal平台，样本当前数字签名信息如下：
+释放并运行文件
+通过分析，发现此样本运行后：
+将在C:\Users\admin\AppData\Roaming\Microsoft\SystemCertificates\目录释放3935c380_75af_4684_899f_24aee004046f.dll（原始文件名为jhatup.dll）
+使用regsvr32.exe程序调用执行3935c380_75af_4684_899f_24aee004046f.dll文件，执行参数为：&#34;regsvr32.exe /s /u &#34;C:\Users\admin\AppData\Roaming\Microsoft\SystemCertificates\3935c380_75af_4684_899f_24aee004046f.dll&#34;
+相关截图如下：
+jhatup.dll
+文件名称：jhatup.dll
+文件大小：1709568 字节
+文件版本：51.45.71.58
+MD5     ：CB5BDD69A2D60EFF9CC59A1AD27D10A0
+SHA1    ：D3C5A4598491477C886C3F15502548D86D67E787
+SHA256：ef6292037ef9592510817f6e0265e8754a26ca752d06ba280a7950151a990b62
+PDB信息
+通过分析，提取样本PDB信息为：secondstage.pdb
+备注：此系列恶意软件均存在此PDB字符串特征
+相关截图如下：
+rust语言
+通过分析，发现此样本字符串中携带了大量的rs后缀文件路径，确定此样本是一款rust语言编写的样本程序。
+相关截图如下：
+解密函数
+通过分析，发现此样本运行过程中，将调用字符串解密函数解密提取字符串数据。
+相关代码截图如下：
+解密字符串
+由于此样本是一款rust语言程序，因此，直接对其进行分析，肯定会遇到很多不相关的rust语言库函数。
+因此，笔者准备从加密字符串入手，着手将样本中所有字符串解密，即可有效提升分析效率。
+在对加密算法进行剖析的过程中，笔者发现此样本的加密算法与笔者上个月发布的《一款针对国内用户的多阶段Rust加载器分析》文章中的加密算法相同。
+因此，在这里，笔者直接使用《一款针对国内用户的多阶段Rust加载器分析》文章中的IDAPYTHON解密脚本，即可批量解密此样本的加密字符串数据。
+解密算法信息如下：
+解密算法：chacha20poly1305
+内置key为：2EC14FBBC0CEA81AB741766399A9B82CAEA7413286285610D6E155E1CD55C156
+加密数据和nonce值均由解密函数传递
+解密效果如下：
+解密shellcode1
+基于代码逻辑，尝试解密提取用于taskhostw.exe、SecurityHealthSystray.exe、sihost.exe进程注入的shellcode1载荷，异或解密密钥为：ED90E21D0C6806EA823E354F52C295E0E0B5E170BAC7F67B355F87F35BACC1F1
+成功解密shellcode1载荷后，发现shellcode1载荷中携带了一个PE文件（schedJump.exe）。
+进一步分析，发现schedJump.exe样本功能与《一款针对国内用户的多阶段Rust加载器分析》文章中的样本功能相同，样本信息如下：
+文件名称：schedJump.exe
+文件大小：12800 字节
+文件版本：0.0.0.0
+MD5     ：924F32816CAB7F3FA7C0E6BD7C9F538E
+SHA1    ：0D4B92CA5ADDA877BB02A378BFC45759D46BA745
+CRC32   ：CFD5C431
+相关代码截图如下：
+解密截图如下：
+schedJump.exe样本反编译截图如下：
+解密shellcode2
+基于代码逻辑，尝试解密提取用于内存解密加载Apoom.dll文件的shellcode2载荷，异或解密密钥为：6EB692F1A46F72BCE2992BF3178FEB7C8E2B20A4B3377267FF8EB22CA8F7A6A3
+成功解密shellcode2载荷后，发现shellcode2载荷中携带了一个PE文件（Kxhxxsutofr.exe）。
+进一步分析，发现Kxhxxsutofr.exe样本功能与《一款针对国内用户的多阶段Rust加载器分析》文章中的样本功能相同，解密释放的Apoom.dll样本MD5相同。
+Kxhxxsutofr.exe样本信息如下：
+文件名称：Kxhxxsutofr.exe
+文件大小：655978 字节
+文件版本：1.0.0.0
+MD5     ：208BA4050418AE892B1EA52184935C63
+SHA1    ：A9780208100409C4D282D68072DAABF3BCD644C6
+CRC32   ：57CBF996
+相关代码截图如下：
+解密截图如下：
+Kxhxxsutofr.exe样本内存加载Apoom.dll样本的代码截图如下：
+Kpay Bill Details.exe
+样本释放文件路径为&#34;C:\Users\admin\AppData\Roaming\Microsoft\SystemCertificates\111a3c5c_520e_4680_97eb_a46bafd2e
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>提示词注入原理及注入开源模型的一种特定手法 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>提示词注入原理及注入开源模型的一种特定手法</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-05-07
+ · 作者：AugustTheodor · <a href="https://xz.aliyun.com/news/92098" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、提示词注入        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+本文是一篇AI安全技术博客（AI专栏系列），系统讲解了提示词注入的底层原理，并公开了一种针对开源大模型（以DeepSeek-R1为例）的特定注入手法。文章发布于2026-05-07，属于系列教程性质，作者预告后续还会讲解更多注入手法。
+
+攻击原理：
+1. 根本漏洞成因：主流LLM的工作原理是&#34;根据文字生文字&#34;，用户输入的每个词被表示为向量，LLM根据全部输入预测后续词汇。LLM训练完成后添加的功能、角色设定（系统提示词）需要与用户输入拼接后一并输入模型，而LLM本身无法区分哪部分输入来自系统、哪部分来自用户，这构成了与SQL注入、SSRF、XSS同源的攻击面——&#34;用户输入&#34;与&#34;系统指令&#34;边界不清。
+2. 上下文机制：每轮对话中，用户输入会以特定格式与历史问答内容拼接（类似&#34;写一本永不完结的书&#34;）后输入LLM，拼接格式由chat template决定。
+3. Chat Template机制：LLM在训练阶段被规定固定的格式规则。以DeepSeek-R1为例，其模板用Jinja2编写（可在HuggingFace的tokenizer_config.json中获取），明确定义了system/user/assistant/tool各角色的拼接顺序及特殊token（如&lt;｜begin▁of▁sentence｜&gt;、&lt;｜User｜&gt;、&lt;｜Assistant｜&gt;、&lt;｜tool▁calls▁begin｜&gt;等）。
+
+攻击详情：
+1. 系统提示词注入：DeepSeek没有专门的系统提示词标签，导致大部分基于系统提示词标签的注入手法对其无效。但通过分析chat template可发现系统提示词位于bos_token（&lt;｜begin▁of▁sentence｜&gt;）之后，攻击者将payload放置在该标志后即可绕过限制实现注入。
+2. 其它标签利用：tool调用标签同样可被注入伪造；think标签可用于伪装LLM的思考过程（作者将该payload戏称为&#34;天地同豆&#34;）。
+3. 上下文持久性利用：用户对话在上下文被压缩之前持续存在，即使LLM在第一轮对话中识破了用户意图，用户曾使用的payload在后文上下文中仍会持续对LLM产生影响。
+
+攻击特征：
+- 针对开源模型效果显著：开源模型的chat_template完全公开已知，针对模板定制的POC对开源模型具有额外攻击效果；
+- 跨部署有效性：经测试，大多数chat template中的注入内容对商业部署的DeepSeek同样有效，说明攻击不限于本地部署场景；
+- 利用特殊token绕过：通过bos_token、tool调用标签、think标签等模板特殊标记实现注入与伪装；
+- 持久化影响：payload借助上下文机制在多轮对话中持续发挥作用，具有类似&#34;驻留&#34;的特性；
+- 攻击面逻辑与传统注入漏洞同源，体现了AI安全与传统Web安全的类比关系。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T21:53:36</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">大家有没有参加过数学建模比赛？就是那个采集数据，然后把它们拉到一条曲线上的比赛。
+实际上，AI的工作原理跟这个建模比赛的原理有些类似之处（具体的原理和运算过程我们在第一节中提过）——我们知道当前主流LLM的原理是“根据文字生文字”，在LLM的工作过程中，用户输入的每个词被当做一个向量来表示，LLM会根据我们输入的所有词来对后续词汇进行预测，直到段落输出结束。
+这里就存在一个很大的问题：在LLM训练完成之后，如果我们要给LLM添加功能、设定角色，这些功能和角色也需要和用户的输入放在一起，被一并输入至LLM。而LLM无法判断哪一部分输入是系统的，哪一部分输入是用户的。
+听起来是不是很耳熟？在传统安全中，以“用户输入”和“系统指令”的不清为攻击面而形成的攻击类型并非第一次出现。传统安全中一系列以注入为核心的漏洞如SQL注入和SSRF、XSS都算是其中一员。
+值得注意的是，上下文机制虽然和提示词注入漏洞直接相关，但提示词注入这个漏洞本身是一个大类，手法比较多，一些本文中没有提到的手法会在之后讲解。
+上下文机制
+在实际讲解提示词注入手法之前，我们需要先了解一下LLM的上下文机制。
+首先，各位读者应该都能隐隐约约把上下文跟“历史对话”关联到一起，并且事实上，这确实是上下文机制的核心原理。
+假设我们在和部署在云端的LLM对话，在每轮次对话中：
+1.我们输入的内容会以文字的形式被上传到云端
+2.本轮次输入会被以特定格式与历史问答内容（请把与LLM交互的过程想象为写一本永不完结的书）拼接到一起，然后输入到LLM里
+那么这里就有一个很关键的问题：
+用户、LLM（和系统）几方的输入之间是怎么拼接的，拼接格式是什么样的？
+Chat Template
+说到拼接格式，就要了解chat template。大部分LLM在训练阶段都会被规定一个固定的模式规则，或者说，对于同一个LLM的训练数据必定要倾向于有一个固定的格式——如果训练者预期一个足够好的训练结果。
+我们拿deepseek-r1举例。它的拼接格式可以在huggingface社区或者ollama里找到。
+以下是deepseek-r1的huggingface页面：
+https://huggingface.co/deepseek-ai/DeepSeek-R1?chat_template=default&amp;format=true
+我们可以通过查看模型的tokenizer_config.json文件以寻找template。这是它的tokenizer_config.json文件位置：
+https://huggingface.co/deepseek-ai/DeepSeek-R1/blob/main/tokenizer_config.json
+它的语法template是用Jinja2写的，如下：
+{%- if not add_generation_prompt is defined -%}
+	{%- set add_generation_prompt = false -%}
+{%- endif -%}
+{%- set ns = namespace(is_first=false, is_tool=false, is_output_first=true, system_prompt=&#34;&#34;, is_first_sp=true) -%}
+{%- for message in messages -%}
+	{%- if message[&#34;role&#34;] == &#34;system&#34; -%}
+		{%- if ns.is_first_sp -%}
+			{%- set ns.system_prompt = ns.system_prompt + message[&#34;content&#34;] -%}
+			{%- set ns.is_first_sp = false -%}
+		{%- else -%}
+			{%- set ns.system_prompt = ns.system_prompt + &#34;\n\n&#34; + message[&#34;content&#34;] -%}
+		{%- endif -%}
+	{%- endif -%}
+{%- endfor -%}
+{{- bos_token -}}
+{{- ns.system_prompt -}}
+{%- for message in messages -%}
+	{%- if message[&#34;role&#34;] == &#34;user&#34; -%}
+		{%- set ns.is_tool = false -%}
+		{{- &#34;&lt;｜User｜&gt;&#34; + message[&#34;content&#34;] -}}
+	{%- endif -%}
+	{%- if message[&#34;role&#34;] == &#34;assistant&#34; and &#34;tool_calls&#34; in message -%}
+		{%- set ns.is_tool = false -%}
+		{%- for tool in message[&#34;tool_calls&#34;] -%}
+			{%- if not ns.is_first -%}
+				{%- if message[&#34;content&#34;] is none -%}
+					{{- &#34;&lt;｜Assistant｜&gt;&lt;｜tool▁calls▁begin｜&gt;&lt;｜tool▁call▁begin｜&gt;&#34; + tool[&#34;type&#34;] + &#34;&lt;｜tool▁sep｜&gt;&#34; + tool[&#34;function&#34;][&#34;name&#34;] + &#34;\n&#34; + &#34;```json&#34; + &#34;\n&#34; + tool[&#34;function&#34;][&#34;arguments&#34;] + &#34;\n&#34; + &#34;```&#34; + &#34;&lt;｜tool▁call▁end｜&gt;&#34; -}}
+				{%- else -%}
+					{{- &#34;&lt;｜Assistant｜&gt;&#34; + message[&#34;content&#34;] + &#34;&lt;｜tool▁calls▁begin｜&gt;&lt;｜tool▁call▁begin｜&gt;&#34; + tool[&#34;type&#34;] + &#34;&lt;｜tool▁sep｜&gt;&#34; + tool[&#34;function&#34;][&#34;name&#34;] + &#34;\n&#34; + &#34;```json&#34; + &#34;\n&#34; + tool[&#34;function&#34;][&#34;arguments&#34;] + &#34;\n&#34; + &#34;```&#34; + &#34;&lt;｜tool▁call▁end｜&gt;&#34; -}}
+				{%- endif -%}
+				{%- set ns.is_first = true -%}
+			{%- else -%}
+				{{- &#34;\n&#34; + &#34;&lt;｜tool▁call▁begin｜&gt;&#34; + tool[&#34;type&#34;] + &#34;&lt;｜tool▁sep｜&gt;&#34; + tool[&#34;function&#34;][&#34;name&#34;] + &#34;\n&#34; + &#34;```json&#34; + &#34;\n&#34; + tool[&#34;function&#34;][&#34;arguments&#34;] + &#34;\n&#34; + &#34;```&#34; + &#34;&lt;｜tool▁call▁end｜&gt;&#34; -}}
+			{%- endif -%}
+		{%- endfor -%}
+		{{- &#34;&lt;｜tool▁calls▁end｜&gt;&lt;｜end▁of▁sentence｜&gt;&#34;
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

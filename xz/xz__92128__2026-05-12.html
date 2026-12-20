@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Copy Fail（复制失败）漏洞原理详解 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>Copy Fail（复制失败）漏洞原理详解</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：copy failed 原理详解</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-05-12
+ · 作者：sh1nobu · <a href="https://xz.aliyun.com/news/92128" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：权限提升        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+CVE-2026-31431（Copy Fail）是 Linux 内核身份验证加密（AEAD）模块 AF_ALG 用户空间接口中的逻辑错误漏洞，文章发布于 2026-05-12，属于内核漏洞利用（二进制安全）方向的深度原理分析。该漏洞允许非特权用户向任意可读文件的页缓存写入 4 字节任意数据且支持多次写入，攻击效果与 Dirty Pipe（CVE-2022-0847）、Dirty COW（CVE-2016-5195）同属只读文件页缓存篡改类漏洞，是典型的本地权限提升原语。
+
+时间线：
+- 漏洞编号：CVE-2026-31431
+- 文章发布日期：2026-05-12
+- 公开利用代码：C 语言版 exploit（github.com/tgies/copy-fail-c）
+
+攻击原理：
+1. 攻击面：Linux 内核通过 AF_ALG socket 家族向用户空间暴露加密 API，支持消息摘要（HMAC/CMAC）、对称密码、AEAD 与随机数生成器。用户创建 socket(AF_ALG, SOCK_SEQPACKET)，通过 bind 指定算法（如 authencesn(hmac(sha256),cbc(aes))），setsockopt 设置密钥（ALG_SET_KEY）与认证标签大小（ALG_SET_AEAD_AUTHSIZE，exploit 中设为 4），accept 生成操作套接字后以 sendmsg/recvmsg 收发数据。
+2. 内核缓冲管理：af_alg_sendmsg 将用户数据拷贝进内核物理页，以散列表（Scatterlist/SG）串联物理上不连续的内存页，支持追加到现有页（ctx-&gt;merge 路径）或分配新页；MSG_MORE 标志控制是否延迟触发实际加密引擎。
+3. 关键路径：攻击者通过 splice() 将只读文件页挂载到管道，再从管道移入 AF_ALG 操作套接字；af_alg_sendpage 会执行 get_page 并通过 sg_set_page 直接把包含目标文件缓存的只读物理页指针挂入 SG 数组（零拷贝引用传递）。
+4. 缺陷触发：用户调用 recvmsg 触发 aead_recvmsg，处理过程涉及 TX（输入）、RX（输出）、TAGX（认证标签）三个 SGL。内核先将 TX 中除 TAG 外的数据拷贝到 RX，再通过 pull 操作释放 TX 中 AAD/密文占据的页引用、仅保留 TAG 所在物理页引用并赋给 areq-&gt;tsgl，最后用 sg_chain 将 TAGX 强制链接到 RX 尾部。该流程中的逻辑错误导致本应只读的文件页被写入数据，写入量与认证标签大小对应（4 字节）。
+5. 隐蔽性根源：内核不会将被写入的文件页标记为脏页并写回，磁盘数据保持原样；但文件实际访问读取的是内存中的页缓存，因此页缓存中的篡改会影响文件的真实运行。
+
+攻击详情：
+- 漏洞原语：非特权用户 + 任意可读文件页缓存 + 4 字节任意数据 + 支持多次写入
+- 利用链条：splice(只读文件页→管道) → 管道→AF_ALG 操作套接字（af_alg_sendpage 将文件页指针挂入 SG）→ recvmsg 触发 aead_recvmsg → 逻辑错误将数据写入只读文件页
+- 潜在影响：可篡改 /etc/passwd、setuid 二进制、root 定期执行的脚本等文件的内存映像实现本地提权，也可篡改受信任文件绕过基于磁盘的完整性校验
+
+攻击特征：
+- 属于内核逻辑错误而非内存破坏类漏洞（无溢出/UAF），触发稳定可靠
+- 单次写入仅 4 字节，但支持多次写入，可拼接出完整篡改内容
+- 不标记脏页、不写回磁盘：磁盘取证内容完好，篡改仅存在于内存页缓存，隐蔽性强
+- 攻击面位于内核加密子系统（AF_ALG/AEAD），利用路径与 Dirty Pipe 同样借助 splice 的页引用传递机制
+- 本地低权限即可触发，属于典型的本地权限提升漏洞</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T21:50:59</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>copy failed 原理详解</p>
+    <div class="analysis" style="white-space:pre-wrap;">Copy Fail (CVE-2026-31431) 是 Linux 内核身份验证加密模块中的一个逻辑错误。它允许
+非特权用户向任意可读文件的页缓存中写入 4 字节的任意数据，并且支持多次写入
+。
+内核不会将被写入的文件页标记为脏页并进行写回，因此不会修改硬盘上的数据。但是，实际访问文件时读取的是内存中的页缓存，因此内存中文件页的损坏会影响实际文件的运行。
+exploit c语言版：
+https://github.com/tgies/copy-fail-c
+AFL_SOCKET
+具体使用参考内核文档
+https://www.kernel.org/doc/html/v6.1/crypto/userspace-if.html
+afl_socket是内核提供给用空间的一组加密API，用户可以在参数中指定加密算法，并通过内核API将请求传递给内核进行实现。可以使用加密算法有：
+消息摘要，包括密钥消息摘要（HMAC、CMAC）
+对称密码
+AEAD密码
+随机数生成器
+用户空间接口允许就地执行加密操作。这意味着用于
+write/send
+系统调用的输入缓冲区和用于
+read/recv
+系统调用的输出缓冲区可以是同一个。
+交互方式
+我们必须使用socket来与API进行交互，使用
+socket
+函数需要指定类型为
+AF_ALG
+。使用
+setsockopt
+函数需要指定协议层为
+SOL_ALG
+。
+#ifndef AF_ALG
+#define AF_ALG 38
+#endif
+#ifndef SOL_ALG
+#define SOL_ALG 279
+#endif
+用户必须创建一个 socket，然后使对 socket 使用
+send()/write()
+系统调用来进行加密或解密操作，使用
+read()/recv()
+系统调用来获取结果。
+创建方式
+int ctrl_sock = -1, op_sock = -1, pipefd[2] = { -1, -1 };
+    int rc = -1;
+
+    ctrl_sock = socket(AF_ALG, SOCK_SEQPACKET, 0);
+    if (ctrl_sock &lt; 0) { perror(&#34;socket(AF_ALG)&#34;); goto out; }
+
+    struct sockaddr_alg sa = { .salg_family = AF_ALG };
+    memcpy(sa.salg_type, &#34;aead&#34;, 5);
+    memcpy(sa.salg_name, &#34;authencesn(hmac(sha256),cbc(aes))&#34;,
+           sizeof &#34;authencesn(hmac(sha256),cbc(aes))&#34;);
+
+    if (bind(ctrl_sock, (struct sockaddr *)&amp;sa, sizeof sa) &lt; 0) {
+        perror(&#34;bind(AF_ALG: authencesn(hmac(sha256),cbc(aes)))&#34;);
+        goto out;
+    }
+    if (setsockopt(ctrl_sock, SOL_ALG, ALG_SET_KEY,
+                   AUTHENC_KEY, sizeof AUTHENC_KEY) &lt; 0) {
+        perror(&#34;setsockopt(ALG_SET_KEY)&#34;); goto out;
+    }
+    if (setsockopt(ctrl_sock, SOL_ALG, ALG_SET_AEAD_AUTHSIZE, NULL, 4) &lt; 0) {
+        perror(&#34;setsockopt(ALG_SET_AEAD_AUTHSIZE)&#34;); goto out;
+    }
+
+    op_sock = accept(ctrl_sock, NULL, 0);
+    if (op_sock &lt; 0) { perror(&#34;accept(AF_ALG)&#34;); goto out; }
+使用 socket 获得一个
+afl_socket
+的文件描述符，并填充
+struct sockaddr_alg
+，使用 bind 对 socket 进行初始化。当使用
+AEAD
+时，必须使用
+setsockopt
+调用设置认证标签大小和密钥。配置好后，需要通过
+accept()
+生成一个用于实际数据操作的 socket。
+AEAD 原理
+AEAD（Authenticated Encryption with Associated Data，带关联数据的认证加密）是一种同时保证数据
+机密性
+和
+完整性
+的加密模式。
+在 AEAD 中，有以下几个核心输入：
+Key (密钥)
+和
+IV (初始化向量)
+。
+Plaintext (明文)
+：需要被加密并保护的数据。
+AAD (关联数据)
+：不需要加密（保持明文），但必须参与完整性校验的数据（例如网络包头、协议版本号）。
+加密后的输出是：
+Ciphertext (密文)
++
+Tag/MAC (认证标签)
+。解密时，如果密文或 AAD 被篡改了，Tag 校验就会失败。
+内核中 AEAD API实现
+用户可以通过前面提的 socket 接口 (
+AF_ALG
+) 实现 AEAD 的加密和解密操作。下面是
+AF_ALG
+的整体生命周期，
+绑定算法
+：用户态先创建一个基础套接字，并通过
+bind
+指定 AEAD 算法的类型如
+authencesn(hmac(sha256),cbc(aes))
+设置密钥
+：用户态通过
+setsockopt
+系统调用，将密钥（Key）传递给内核，并被内核保存在这个基础套接字的上下文中
+建立会话
+：用户态对这个基础套接字（可以理解为一个模板）调用
+accept()
+。这会返回一个新的“操作套接字”用于实际的加密解密操作
+发送数据
+：使用
+sendmsg
+向发送“操作套接字”加密或解密需要的数据，内核在底层会自动关联到之前设置好的密钥。
+加密时的输入和输出：
+通过
+sendmsg
+让内核把
+[ AAD | Plaintext ]
+拷贝进内核物理页，后续当用户调用
+recvmsg
+读取时，内核会进行加密操作最终返回
+[ AAD | Ciphertext | Auth Tag ]
+关联数据 (AAD)
+：
+这是不需要加密，但必须参与防篡改校验的数据（比如 TCP/IP 包头、协议版本号）。
+长度可由用户自行设置
+明文 (Plaintext)
+：
+真正需要被加密成乱码的核心数据。
+[ AAD | Plaintext ] =&gt; [ AAD | Ciphertext | Auth Tag ]
+解密时的输入和输出：
+内核通过
+sendmsg
+把这段
+[ AAD | Ciphertext | Auth Tag ]
+完整地拷贝进内核物理页。 后续当用户调用
+recvmsg
+尝试读取时，内核会先用
+Key、IV 和 AAD
+来进行解密并核对
+Auth Tag
+：
+如果 Tag 匹配：说明数据没被篡改
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

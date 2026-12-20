@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>「幻核-5」用 memfd_create 让恶意程序从人间蒸发 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>「幻核-5」用 memfd_create 让恶意程序从人间蒸发</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-06-02
+ · 作者：野指针 · <a href="https://xz.aliyun.com/news/92231" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、无文件攻击、防御规避、恶意进程检测        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：本文为「幻核」系列技术文章，聚焦Linux平台无文件恶意软件的核心实现技术——利用memfd_create系统调用创建仅存在于内存中的匿名文件，配合fexecve/execveat直接执行ELF，使恶意程序在文件系统上完全不可见。文章以2024年大规模感染Linux服务器的perfctl挖矿木马为真实威胁背景，属于攻防两端兼顾的深度技术分析，原始标签为二进制安全，但内容实质覆盖主机安全的攻击与检测两大方向。
+
+时间线：2014年Linux 3.17内核引入memfd_create系统调用（原始用途为进程间共享内存，如Wayland compositor传递图形buffer）；2024年perfctl等fileless挖矿木马大规模利用该类技术感染Linux服务器；2026-06-02本文发布，系统讲解攻击原理、实战化改造与检测方案。
+
+攻击原理：memfd_create创建的匿名文件驻留在tmpfs上，拥有inode、可读写、可mmap、可fstat，但没有目录项（dentry）和路径名，任何目录下ls均不可见。fexecve在glibc中实际调用execveat(fd, &#34;&#34;, argv, envp, AT_EMPTY_PATH)，告知内核忽略路径直接从fd执行。当fd来自memfd_create时，内核直接加载匿名文件中的ELF、设置段映射并跳转入口点执行，全程完全合法，payload从头到尾不触碰磁盘，杀毒软件扫描文件系统无法发现。
+
+攻击详情：
+1. 基础loader：将磁盘上的ELF读入内存后写入memfd，再fexecve执行，运行中进程的/proc/pid/exe指向/memfd: (deleted)，删除原始文件不影响运行中的ghost进程。
+2. 武装版loader（ghost.c）具备三大实战能力：自删除（readlink /proc/self/exe后unlink抹除落盘的loader）；进程名伪装（伪造argv[0]为[kworker/0:1-events]混入真实内核线程）；网络拉取payload（net_ghost.c通过极简HTTP GET将payload从socket直接写入memfd，整条链路无文件落盘，可进一步换用HTTPS或DNS TXT通道，payload还可加密传输以增加取证难度）。
+
+攻击特征（检测信号）：
+1. /proc/pid/exe指向/memfd: (deleted)——匿名inode无dentry，内核以DCACHE_DISCONNECTED标记自动追加(deleted)后缀；
+2. /proc/pid/maps中代码段映射来自tmpfs虚拟设备00:01且路径为/memfd:，正常进程代码段不会来自tmpfs；
+3. comm与cmdline不一致——comm由内核从可执行文件名截取（memfd_create传入空名时显示memfd:），cmdline来自伪造的argv[0]，两者对不上本身即检测信号；
+4. comm受15字节TASK_COMM_LEN限制，prctl(PR_SET_NAME)设置长内核线程名会被截断，与真实kworker的完整comm形成差异；
+5. 真实内核线程的/proc/pid/exe不可读（readlink报错），而ghost进程返回/memfd: (deleted)，自称kworker但exe指向memfd即为伪装铁证。
+
+检测方案（防守视角）：
+1. 遍历/proc/*/exe查找memfd:特征——简单粗暴但为快照式，存在时间窗口，快速执行即退出的恶意软件可逃过；
+2. grep /proc/*/maps查找tmpfs设备号00:01加/memfd:路径指纹；
+3. bpftrace实时监控memfd_create与execveat系统调用（推荐方案，调用瞬间即报警；execveat+AT_EMPTY_PATH+fd指向memfd是fileless执行铁证）；
+4. auditd审计规则（auditctl监控memfd_create/execveat并持久化至/etc/audit/rules.d/），正常服务器上memfd_create调用量接近零，任何调用即告警，是性价比最高的fileless检测方案。
+文章同时指出快照式检测的局限：一次性payload（如窃取/etc/shadow后3秒内退出）可能逃过事后扫描，审计日志必须提前开启而非事后追查；并提及替代fileless途径shm_open（驻留/dev/shm下有目录项，可被ls发现，隐蔽性弱于memfd_create）。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T21:30:23</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">让一个程序从人间蒸发
+编译一个最普通的 Hello World：
+// payload.c
+#include &lt;stdio.h&gt;
+#include &lt;unistd.h&gt;
+int main() {
+    printf(&#34;I&#39;m alive, pid=%d\n&#34;, getpid());
+    fflush(stdout);
+    sleep(9999); 
+}
+编译一下
+gcc -static -o /tmp/payload payload.c
+然后，不直接运行它，而是用下面这个 loader 加载：
+// loader.c
+#define _GNU_SOURCE
+#include &lt;stdio.h&gt;
+#include &lt;stdlib.h&gt;
+#include &lt;unistd.h&gt;
+#include &lt;sys/mman.h&gt;
+#include &lt;sys/stat.h&gt;
+#include &lt;fcntl.h&gt;
+
+int main(int argc, char *argv[]) {
+    if (argc &lt; 2) { fprintf(stderr, &#34;usage: %s &lt;elf&gt;\n&#34;, argv[0]); return 1; }
+
+    // 把目标 ELF 读进内存
+    int src = open(argv[1], O_RDONLY);
+    struct stat st;
+    fstat(src, &amp;st);
+    void *buf = malloc(st.st_size);
+    read(src, buf, st.st_size);
+    close(src);
+
+    // 创建一个只存在于内存中的&#34;文件&#34;
+    int fd = memfd_create(&#34;&#34;, MFD_CLOEXEC);
+    write(fd, buf, st.st_size);
+    free(buf);
+
+    // 直接从内存文件执行
+    char *new_argv[] = { &#34;totally-legit-process&#34;, NULL };
+    char *new_envp[] = { NULL };
+    fexecve(fd, new_argv, new_envp);
+    perror(&#34;fexecve&#34;);
+    return 1;
+}
+编译运行：
+gcc -o loader loader.c
+./loader /tmp/payload &amp;
+输出：
+pid:194748
+程序跑了，现在问题来了——这个程序的可执行文件在哪？
+readlink /proc/194748/exe
+结果：
+/memfd:
+—— 不是任何一个磁盘路径。
+(deleted)
+—— 文件已经&#34;不存在&#34;了。
+去磁盘上找？
+find / -name &#34;hello&#34;
+当然找得到我们编译的原始文件，但那个文件只是数据来源。真正在执行的那个 ELF，从头到尾就没碰过磁盘。你把
+/tmp/hello
+删掉，已经在运行的 ghost 进程不受任何影响。
+这就是
+memfd_create
+的能力：
+创建一个只活在内存里的文件，往里面写一个 ELF，然后直接执行它。
+整个过程没有任何东西落盘。杀毒软件扫文件系统？扫到地老天荒也扫不到一个不存在于文件系统上的程序。
+memfd_create：一个被严重低估的系统调用
+memfd_create
+是 Linux 3.17（2014 年）加入的系统调用，签名很简单：
+int memfd_create(const char *name, unsigned int flags);
+它返回一个文件描述符，指向一个
+匿名文件
+。这个文件住在 tmpfs 上，但不挂载到任何目录——换句话说，它有 inode，有内容，可以读写，可以
+fstat
+，可以
+mmap
+，唯独没有路径名。你在任何目录下都
+ls
+不到它。
+这个 syscall 本来的用途很正经：进程间共享内存。比如 Wayland compositor 和客户端之间传递图形 buffer，用
+memfd_create
+创建一块共享内存，通过 Unix socket 把 fd 传过去，比 System V 共享内存干净得多。
+但
+memfd_create
+有一个关键属性让它成了恶意软件的最爱：
+返回的 fd 可以被
+fexecve()
+或
+execveat()
+执行
+。
+普通的
+execve
+需要一个文件路径：
+execve(&#34;/usr/bin/ls&#34;, argv, envp);   // 需要磁盘上有这个文件
+但
+fexecve
+接受的是文件描述符：
+fexecve(fd, argv, envp);   // 只要 fd 指向一个合法的 ELF 就行
+fexecve
+在 glibc 里的实现实际上是调用
+execveat(fd, &#34;&#34;, argv, envp, AT_EMPTY_PATH)
+—— 告诉内核&#34;别管路径了，直接从这个 fd 执行&#34;。
+当这个 fd 来自
+memfd_create
+，内核会老老实实地加载这个匿名文件里的 ELF，设置好段映射，跳到入口点执行。整个过程完全合法，没有任何 hack。
+/proc 下的蛛丝马迹
+虽然磁盘上找不到文件，但内核自己是知道这个进程在执行什么的。回到刚才那个还在 sleep 的 ghost 进程，仔细翻翻
+/proc
+。
+用它的 PID 去查各种信息：
+readlink /proc/194748/exe
+/proc/&lt;pid&gt;/exe
+是一个符号链接，正常进程指向磁盘上的可执行文件，比如
+/usr/bin/bash
+。但 memfd 进程指向
+/memfd: (deleted)
+。
+这里的
+(deleted)
+很有意思——这个文件压根就没在文件系统里存在过，谈何删除？这是因为内核里匿名 inode 没有对应的目录项（dentry），
+proc_exe_link
+在生成路径时发现 dentry 已经被标记为不可达（
+DCACHE_DISCONNECTED
+），就自动追加了
+(deleted)
+后缀。对正常删除的文件和从未有过路径的 memfd 文件，内核用了相同的标记方式。
+再看内存映射：
+head -5 /proc/194748/maps
+设备号
+00:01
+是 tmpfs 的虚拟设备，inode
+6175
+是这个匿名文件在 tmpfs 上的 inode 号。正常进程的 maps 里会显示
+/usr/bin/xxx
+这种真实路径。
+做个对比——同一个 sleeper 正常执行时：
+/tmp/payload &amp;
+readlink /proc/201586/exe
+head -2 /proc/201586/maps
+设备号
+00:2a
+是真实磁盘分区，inode 是磁盘上的文件 inode。差异一目了然。
+把 Loader 武装起来
+上面那个 loader 能用，但离真实恶意软件还差几步。实战中的 fileless 恶意软件（比如 2024 年大规模感染 Linux 服务器的 perfctl 挖矿木马）通常会做三件事：
+自删除
+—— loader 本身是落盘
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

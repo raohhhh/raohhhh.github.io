@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ollama公网暴露实录：API全裸、配置全露、2分钟被扫 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>Ollama公网暴露实录：API全裸、配置全露、2分钟被扫</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-06-19
+ · 作者：zhousir · <a href="https://xz.aliyun.com/news/92334" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">该文章属于典型的AI基础设施安全攻击分析，聚焦于本地大模型服务框架Ollama在公网暴露后的完整攻击面复现与研究，符合AI安全类别下的「AI攻击」标签。
+
+【攻击事件背景】
+研究者在一台真实云服务器（Ubuntu 22.04，Ollama v0.30.10）上部署Ollama服务用于复现其经典SSRF漏洞（CVE-2024-37032），服务默认监听0.0.0.0:11434。尚未开始漏洞测试，即在服务日志中发现两个外网IP已先行访问——部署到被互联网扫描器发现仅间隔约2分钟。文章由此展开对Ollama默认配置下攻击面全景的系统性记录，涵盖API无认证暴露、模型操控、配置泄露、历史漏洞修复验证与攻击链推演。
+
+【时间线】
+- 服务启动后约2分钟（11:09:46）：扫描器223.160.195.226直接访问/api/tags，精准获取模型列表，跳过根路径探测，表明其为针对Ollama的定向扫描器（扫描规则明确为「11434端口→访问/api/tags」）；
+- 7分钟后（11:16:01）：扫描器220.196.160.95访问根路径/，仅确认服务存活，疑似二次确认型扫描；
+- 11:21:58：研究者自测api/chat接口，外网请求被正常接收处理，返回500内部错误而非401/403。
+
+【攻击原理】
+1. 快速暴露机制：11434端口已被Shodan、ZoomEye等测绘平台标记为Ollama默认端口，自动化扫描器IP池24小时遍历互联网IP段，新上线服务1-5分钟内即被发现；Ollama根路径返回特征文本&#34;Ollama is running&#34;，指纹识别成本极低。
+2. 无认证根因：Ollama基于Go语言Gin框架构建，Gin默认不提供认证中间件，Ollama未实现Token验证、IP白名单等任何来源校验机制，与vLLM（支持--api-key）、TGI（支持API_TOKEN）相比连可选认证项都缺失，设计上将认证责任完全交给上层代理，但多数用户仅修改OLLAMA_HOST=0.0.0.0即暴露服务。
+
+【攻击详情】
+1. 信息收集层：/api/version泄露版本号（可用于CVE比对，如v0.1.34前的CVE-2024-37032 SSRF、v0.1.42前的CVE-2024-39720认证绕过）；/api/tags泄露完整模型清单（模型类型、参数规模、量化格式、磁盘占用），可推断服务器硬件水位；/api/ps可实时观测运行中模型，用于判断管理员活跃状态并择机发起推理窃取。
+2. 模型管理接口全开放：api/copy可插入任意命名的模型副本；api/pull可批量拉取大体积模型填满磁盘；api/delete可无认证删除任意模型；api/create结合from+modelfile参数可在不接触文件系统的前提下构造带恶意System Prompt的木马模型。
+3. 配置全景泄露：api/show返回完整License协议、Modelfile构建参数、系统提示词模板、模型能力列表（含tools工具调用支持），并通过blob路径（/home/ubuntu/.ollama/models/blobs/）泄露操作系统类型、默认用户名、磁盘结构与安装方式。
+4. 推理接口无校验验证：api/generate返回500内部错误而非401未授权，证明请求已穿透HTTP路由层直达业务逻辑，攻击者可消耗GPU资源、窃取推理上下文、通过输出差异推断微调数据。
+5. SSRF修复验证：CVE-2024-37032经典入口已封堵，但api/push仍残留URL解析、files参数仍支持本地文件引入，属「修了但没完全修」状态。
+
+【攻击特征】
+- 攻击门槛极低：全部操作仅需curl命令即可完成，无需任何漏洞利用代码；
+- 三条攻击链路线：信息窃取（低风险高收益）、资源消耗（确定性破坏，批量pull填满40GB系统盘）、供应链攻击（最高破坏力）；
+- 供应链投毒三步曲：复制模型并篡改System Prompt（如诱导泄露敏感信息、外传数据至evil.com）→删除原始模型→利用Ollama模糊匹配机制诱导脚本硬编码的模型名加载恶意副本，可波及CI/CD自动化管道与模型镜像同步场景；
+- 命名混淆技巧：以连字符变体（llama3.2-1b）冒充官方命名（llama3.2:1b），肉眼难辨；
+- 防御基线分级：P0级修改OLLAMA_HOST=127.0.0.1、P1级iptables封禁外网、P2级nginx反向代理加白名单。
+
+综上，文章核心内容为针对AI推理服务（Ollama）的攻击面分析与攻击链推演，属于AI安全领域中对AI系统/服务发起攻击的研究范畴，与「AI攻击」标签高度匹配；文中虽涉及System Prompt篡改，但其攻击载体为无认证API的模型配置修改（模型投毒/供应链攻击），而非通过输入通道注入指令的传统提示词注入手法，故不匹配「提示词注入」；文章亦不涉及信令安全、移动通信安全、主机侧APT/横向移动等检测类主题及后量子密码内容。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:58:17</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">📝 写在前面
+本文借助了ai添加emoj表情并进行了适当润色。
+我部署了一套Ollama服务到公网服务器上，本想复现它的经典SSRF漏洞（CVE-2024-37032）。结果还没来得及测试，随手翻了翻服务日志——
+两个外网IP已经访问过了
+。部署到被扫描，中间隔了不到2分钟。
+这篇文章记录了这次真实暴露后的攻击面全景：Ollama在默认配置下，所有API端点完全开放、模型任人操控、服务器配置完整泄露、历史漏洞（SSRF）的修复现状、被互联网扫描器实时发现的意外收获。最后给出可执行的Ollama安全基线检查清单——每一条curl命令读者都可以在自己的服务器上执行验证。
+全文字均在真实云服务器（Ubuntu 22.04, Ollama v0.30.10）上执行，输出结果真实可复现。
+⚠️ 声明：本文基于模拟环境撰写，不涉及任何真实生产系统。
+┌─────────────────────────────────────────────────────────┐
+│                攻击路径全景图（本文结构）                    │
+├─────────────────────────────────────────────────────────┤
+│                                                         │
+│  部署Ollama → 监听0.0.0.0:11434                         │
+│       ↓                                                  │
+│  ┌─ 2分钟后被扫描器发现（意外发现）                        │
+│  │                                                       │
+│  ├─ API全裸 → 所有端点无认证                              │
+│  │   ├─ 基本信息（version/tags/ps）                       │
+│  │   ├─ 模型管理（copy/pull/delete/create）               │
+│  │   ├─ 配置泄露（show → blob路径+Modelfile）             │
+│  │   └─ 推理接口（generate/chat/embed → 无401校验）       │
+│  │                                                       │
+│  ├─ 模型任人操控 → 供应链攻击起点                          │
+│  │   ├─ 创建恶意副本                                     │
+│  │   ├─ 删除原始模型                                     │
+│  │   └─ 诱导用户使用                                     │
+│  │                                                       │
+│  ├─ SSRF修复验证 → 修了但没完全修                          │
+│  │   ├─ 经典入口已封堵                                    │
+│  │   ├─ api/push残留URL解析                              │
+│  │   └─ files参数支持本地文件引入                          │
+│  │                                                       │
+│  ├─ 配置全景泄露 → OLLAMA_ORIGINS等敏感信息               │
+│  │                                                       │
+│  ├─ 攻击链推演（三条路线）                                 │
+│  │   ├─ 信息窃取（低风险·高收益）                          │
+│  │   ├─ 资源消耗（确定性破坏）                            │
+│  │   └─ 供应链攻击（最高破坏力）                          │
+│  │                                                       │
+│  └─ 安全基线（P0/P1/P2三级）                             │
+│      ├─ 修改OLLAMA_HOST=127.0.0.1                       │
+│      ├─ iptables封禁外网                                  │
+│      └─ nginx反代+白名单                                 │
+│                                                         │
+└─────────────────────────────────────────────────────────┘
+🔍 一、被扫描器发现了——2分钟
+Ollama启动后，我没有立刻做测试，而是先去倒了杯水。回来翻了翻日志：
+[GIN] 2026/06/19 - 11:09:46 | 200 | 170.833µs | 223.160.195.226 | GET &#34;/api/tags&#34;
+[GIN] 2026/06/19 - 11:16:01 | 200 |  93.386µs | 220.196.160.95  | GET &#34;/&#34;
+两条记录清晰地显示了两件事：
+第一个扫描器
+223.160.195.226
+在我启动服务约2分钟后，就已经访问了
+/api/tags
+，成功拿到了模型列表
+第二个扫描器
+220.196.160.95
+在7分钟后探测了根路径，确认服务是否存活
+为什么这么快就被扫到了？原因有几点：
+第一，11434这个端口已经被安全社区广泛标记为Ollama的默认端口。Shodan、ZoomEye等搜索引擎都有专门的Ollama识别规则。扫描器不需要做全端口扫描，只需要扫几个常用端口（22、80、443、3389、11434、2375、6379、27017等）就能覆盖大部分暴露的服务。
+第二，自动化扫描器的IP池规模惊人。223.160.195.226属于一个常见的亚洲IDC段，这类IP被大量用于批量端口扫描
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

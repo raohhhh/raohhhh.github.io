@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>实战｜CVE-2026-31431 Copy Fail 完整分析——732 字节 Python 脚本如何绕过磁盘校验拿到 root 权限 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>实战｜CVE-2026-31431 Copy Fail 完整分析——732 字节 Python 脚本如何绕过磁盘校验拿到 root 权限</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：实战｜CVE-2026-31431 Copy Fail 完整分析——732 字节 Python 脚本如何绕过磁盘校验拿到 root</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-06-24
+ · 作者：Cabbage · <a href="https://xz.aliyun.com/news/92358" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">漏洞分析</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、防御规避、权限提升、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【标签匹配依据】本文原始标签为漏洞分析，但内容深度覆盖主机安全类别下多个子标签：①权限提升——核心主题即 Linux 内核本地权限提升（LPE），完整剖析从普通用户到 root 的利用链；②防御规避——攻击仅污染内存页缓存而不修改磁盘，系统性绕过 sha256sum/rpm -V/dpkg --verify/Tripwire/AIDE 等完整性校验，且不触发文件系统事件与 inotify，构成 EDR 检测盲区；③主机威胁检测——第八节专门讨论 auditd 规则、eBPF 检测思路、Falco 容器运行时监控等主机侧检测方案及检测的本质困难；④持久化——红队视角明确指出页缓存污染可保持到需要时再触发、增加溯源难度，属于内存态持久化形态（重启或 drop_caches 可清除）。
+
+【攻击事件背景】CVE-2026-31431（别名 Copy Fail）为 Linux 内核本地权限提升漏洞，CVSS 7.8（Ubuntu）/8.8（SUSE），源于 2017 年 commit 72548b093ee3 对 algif_aead 引入的 in-place 优化，潜伏约 9 年，2026-04-29 由 Theori/Xint Code 公开，公开后不到 48 小时即被 CISA 收录 KEV 目录，要求联邦机构 15 天内修复。受影响范围覆盖 4.14 至 6.19（含 7.0-rc）几乎所有主流内核分支及 Ubuntu/RHEL/Debian/SUSE/Amazon Linux 等发行版，核心模块为 crypto/algif_aead 与 authencesn，攻击原语为页缓存写入。
+
+【时间线】2017 年：引入漏洞的 in-place 优化 commit 合入内核；2017-2026：漏洞潜伏 9 年，历经多轮代码审查与 CVE 扫描未被发现；2026-04-29：漏洞公开，732 字节 Python PoC 发布（theori-io 仓库）；2026-05-01：CISA KEV 收录；2026-05-15：联邦机构修复截止；随后 K8s 容器逃逸 PoC（Percivalll 仓库）及 C/Rust/Go 版本跟进；2026-06-24：本文发布。
+
+【攻击原理】该漏洞为&#39;直线逻辑缺陷&#39;而非竞争条件，是三个各自正确的设计行为叠加产生的错误后果：①AF_ALG 是内核提供给用户态的加密 socket 接口，支持 AEAD 认证加密；②splice() 零拷贝机制使 pipe buffer 直接引用文件页缓存页面，sendmsg 到 AF_ALG 后 TX scatterlist 指向文件在页缓存中的原始只读页面；③根因一：algif_aead.c 的 receive 路径中，AEAD tag 段未拷贝而是通过 sg_chain() 链入输出 scatterlist 尾部，导致只读页缓存页面进入可写 dst scatterlist；④根因二：authencesn（IPsec ESN 场景 AEAD wrapper）对 seqno_hi 高 32 位序列号做 4 字节临时 scratch write，写入落点由 scatterlist 偏移决定，恰好越过合法输出区域落到链尾 tag 页上，污染文件页缓存。本质是 AEAD 算法假设 scatterlist 连续完整，而 algif_aead 的 sg_chain 拼接打破了这一未文档化对齐假设，两个模块单独看均正确，只有追踪 scatterlist 完整生命周期才能发现冲突。
+
+【攻击详情】利用链五步：①创建 AF_ALG socket 并绑定 authencesn(cbc(aes),hmac(sha256)) 模板；②splice 将 /usr/bin/su 传入 pipe（pipe buffer 引用页缓存）；③sendmsg 将 pipe 内容作为 AEAD 输入发给 AF_ALG socket；④构造特定 AEAD 请求触发 authencesn 的 4 字节 scratch write，落点经精心计算命中 su 二进制中影响执行流的关键偏移，使其跳过权限检查；⑤执行 su 时进程从被污染的页缓存读出篡改版本获得 root shell。关键细节：scratch write 内容（ESN 高 32 位计算结果）不可控，只能控制写入位置与条件，故 PoC 默认选择二进制结构稳定、偏移可预测的 setuid 程序 su，但原语可攻击任何可读文件的页缓存副本（setuid 程序、共享库、配置文件）。容器场景风险指数级放大：页缓存非 per-namespace、跨容器与宿主机共享，容器 A 污染后容器 B 及宿主机进程执行 su 均读到污染版本；K8s PoC 实现完全无特权容器逃逸至节点级代码执行，对多租户 K8s 平台、Serverless 容器、CI/CD 共享 runner（恶意 PR 可影响整个 runner 集群）构成灾难级威胁。
+
+【攻击特征】①稳定性极高：不依赖竞争条件、不依赖内核版本特定偏移量，跨发行版可移植（Ubuntu 24.04 与 RHEL 10 通用），732 字节即可稳定提权；②防御规避性极强：磁盘文件完全未变（sha256sum 与官方包一致、rpm -V 无输出、时间戳正常），仅内存页缓存被污染，磁盘完整性监控工具全部失效，不产生文件系统事件、不触发 inotify，EDR 盲区明显（不创建新进程、不修改注册表、不加载内核模块）；③持久化隐蔽：页缓存污染可保持到需要时再触发，增加溯源难度，但重启或 drop_caches 可清除；④跨边界影响：页缓存跨进程/跨容器共享，攻击影响面从单进程扩展至宿主机全域；⑤检测本质困难：利用各环节（AF_ALG socket 创建、splice 零拷贝、sendmsg 加密请求）在系统层面难以区分于正常内核行为，现有检测均为启发式——auditd 监控 AF_ALG socket 创建（a0=38）、eBPF hook splice+AF_ALG recvmsg 组合模式并检查目标是否为 setuid 二进制、Falco 监控容器内 AF_ALG 活动，检测的是&#39;触发漏洞的准备工作&#39;而非漏洞触发本身。
+
+【修复与防御】修复 commit a664bf3d603d 回退 2017 年 in-place 优化、恢复 out-of-place 操作，tag 不再链入输出 scatterlist，覆盖 5.10.254 至 6.19.12 共 10 个稳定分支；临时缓解可 rmmod algif_aead 并加入 blacklist（代价是依赖 AF_ALG AEAD 的 IPsec 配置与硬件加密卸载失效）；蓝队建议包括统计漏洞窗口内受影响主机、分批升级（容器节点优先）、SIEM 接入 AF_ALG 审计事件、K8s 环境部署 Falco 监控。红蓝对抗评估 7 个维度红队全胜，该漏洞处于典型的攻击者优势窗口。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:56:01</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>实战｜CVE-2026-31431 Copy Fail 完整分析——732 字节 Python 脚本如何绕过磁盘校验拿到 root</p>
+    <div class="analysis" style="white-space:pre-wrap;">引子
+732 字节！！
+一个 Linux 内核本地提权漏洞的完整 PoC，只有 732 字节。
+而且它不需要竞争条件，不需要内核版本特定的偏移量，不需要任何复杂的前置配置。它就是直线逻辑缺陷——内核按设计意图执行，却产生了设计意图之外的后果。从 2017 年一个无辜的 in-place 优化 commit 引入，存在了 9 年，直到 2026 年 4 月才被发现。
+它公开后不到 48 小时就进了 CISA KEV（已知被利用漏洞目录）。K8s 容器逃逸 PoC 随即跟进。受影响版本覆盖 4.14 到 6.19 之间的几乎所有主流发行版。
+大概流程① 内核版本和环境确认 → ② PoC 仅有 732 字节 → ③ 执行 PoC 输出页缓存污染日志 → ④ whoami 变成 root → ⑤ sha256sum 显示磁盘文件未被修改。整张图的核心信息：从普通用户到 root，磁盘校验正常，但进程读到的是被篡改的版本。
+这篇文章会带你走完这条利用链上的每一个环节——为什么 splice() 能让只读文件的页缓存进入可写路径？为什么 authencesn 会越界写那 4 个字节？为什么磁盘校验工具查不出？以及在容器场景下，这个问题为什么比裸机严重十倍。
+一、漏洞速览
+先把基本信息摊开，后面的分析全部建立在这个基础之上。
+项目
+内容
+CVE
+CVE-2026-31431
+别名
+Copy Fail
+类型
+Linux 内核本地权限提升
+CVSS
+7.8 High（Ubuntu）/ 8.8（SUSE）
+引入时间
+2017 年（commit
+72548b093ee3
+）
+存在时长
+约 9 年
+公开日期
+2026-04-29
+发现者
+Theori / Xint Code
+PoC
+732 字节 Python 脚本
+默认目标
+/usr/bin/su
+CISA KEV
+2026-05-01 收录，要求联邦机构 15 天内修复
+核心模块
+crypto/algif_aead
++
+authencesn
+攻击原语
+页缓存写入（page cache write）
+漏洞性质
+直线逻辑缺陷——不是竞争条件
+受影响范围
+说明：Google Sheets 风格的电子表格。第一列是发行版（Ubuntu/RHEL/Debian/SUSE/Amazon Linux），第二列是受影响内核版本范围，第三列是修复版本，第四列是修复状态。表格底部单列一行标注&#34;CISA 要求联邦机构 2026-05-15 前修复&#34;。这张图让读者一眼看清自己有没有中招。
+受影响的内核分支包括 4.14、5.10、5.15、6.1、6.6、6.12、6.18、6.19、7.0-rc 全系列。几乎覆盖所有主流发行版的默认内核。
+受影响的发行版包括 Ubuntu 14.04 到 24.04、RHEL 8/9/10、Debian 11/12/13、SUSE 企业版全系列、Amazon Linux、NixOS 等。这不是&#34;某个冷门发行版的问题&#34;——如果你的 Linux 服务器在 2017 年到 2026 年 5 月之间装的内核，大概率中招。
+二、原理拆解：从 splice() 到页缓存污染
+先说结论：这个漏洞不是某个检查缺失，不是某个边界条件没处理好，而是
+两个正确的设计行为撞在一起，产生了一个不正确的后果
+。
+1. AF_ALG：内核里的加密 Socket
+AF_ALG 是 Linux 提供给用户态的内核加密接口。你可以把它理解成一个特殊的 socket——你在用户态创建它、往里面 send 数据、从里面 recv 结果，加密/解密在内核里完成。
+关键点：AF_ALG 支持 AEAD（Authenticated Encryption with Associated Data），也就是认证加密。AEAD 的数据格式分三块：关联数据（AAD）、密文、认证标签（authentication tag）。
+验证阶段，内核需要确认 AAD + 密文 + tag 的完整性。如果验证通过，解密输出就放进用户给的接收缓冲区。
+2. splice()：零拷贝的诱惑
+splice()
+是 Linux 的一个神奇系统调用——它可以在两个文件描述符之间搬数据，而且尽量不复制。
+比如你把一个文件 splice 到一个 pipe，pipe buffer 直接引用文件的页缓存页面，而不是新分配内存复制一份。这就是&#34;零拷贝&#34;。
+把 pipe 再 sendmsg 到 AF_ALG socket，内核的 scatterlist 就指向了
+文件在页缓存中的原始页面
+。
+说明：Excalidraw 手绘风格的流程图。从左到右展示：磁盘文件 → 页缓存（只读）→ splice(file→pipe) → pipe buffer 引用页缓存 → sendmsg(pipe→AF_ALG) → TX scatterlist 指向页缓存 → 进入 AEAD 解密路径。关键节点用不同颜色标记——页缓存节点标橙色（&#34;本是只读&#34;），scatterlist 节点标红色（&#34;进入了可写链路&#34;）。核心信息一目了然。
+到这里还没问题——页缓存被 scatterlist 引用，但只是读，不写。
+3. 根因一：Tag 页被链入可写 dst scatterlist
+问题出在
+algif_aead.c
+的 receive 路径上。
+AEAD 解密的输入缓冲区包含 AAD + 密文 + tag。解密后，AAD 和明文被拷贝到用户接收缓冲区，但 tag 不需要输出——它已经验证过了，没用了。
+然而，代码做了一个&#34;优化&#34;：tag 没有拷贝，而是通过
+sg_chain()
+直接把 TX scatterlist 中 tag 对应的那段链接到了输出 scatterlist 的尾部。
+为什么这样做？因为 in-place 模式下 req-&gt;dst = req-&gt;src，不需要关心它。但问题是：
+req-&gt;src（输入 scatterlist）里 tag 那段 → 指向 splice 进来的文件页缓存页面
+req-&gt;dst（输出 scatterlist）→ 被 sg_chain() 接上了 tag 段
+crypto_aead_decrypt(req) → 对 req-&gt;dst 做解密写入
+文件页缓存（只读页面）就这样进入了可写 scatterlist。
+4. 根因二：authencesn 的 4 字节越界写
+光有&#34;只读页面在可写 scatterlist 里&#34;还不够——还需要有人真的往那个位置写。
+authencesn 登场了。authencesn 是 IPsec ESN（Extended Sequence Number）场景用的 AEAD wrapper。ESN 的高 32 位序列号 seqno_hi 需要在认证计算时做临时处理——恰好是 4 个字节的 scratch write。
+这个 scratch write 的落点是由 scatterlist 的偏移量决定的。由于 tag 段被 sg_chain() 接到了输出链尾，authencesn 的 4 字节写入就越过了合法输出区域，直接落到了链尾的 tag 页上。
+写入之前：
+tag 页是 /usr/bin/s
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

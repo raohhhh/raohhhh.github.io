@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>【AI安全】生成式 UI 沙箱的宿主权限越界分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>【AI安全】生成式 UI 沙箱的宿主权限越界分析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-11-03
+ · 作者：Fausto · <a href="https://xz.aliyun.com/news/93129" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：随着 AI Agent 逐步具备代码生成与工具执行能力，生成式 UI（Generative UI）技术允许大模型实时生成 Python 代码并在沙箱中执行以构建交互界面。Prefab UI 是基于 Python 的组件化 UI 框架，与 FastMCP 结合后通过 GenerativeUI Provider 注册 generate_prefab_ui 工具，该工具接收的不是组件配置而是可被 Python 解释器执行的源代码。为隔离不可信代码，Prefab UI 采用 Pyodide（基于 WebAssembly 的 Python 运行环境），由 Python 服务进程启动 Deno 子进程运行 runner.js 并加载 Pyodide。本文以 CVE-2026-120338 为研究对象，分析该 AI Agent 代码执行架构中沙箱内代码通过跨语言接口调用宿主运行时 API 导致的权限隔离失效。
+
+时间线：CVE-2026-120338 影响 Prefab UI 0.14.0 至 0.21.0 之前的版本（&gt;=0.14.0, &lt;0.21.0），公开验证版本为 0.20.2；漏洞由 JFrog Security Research 的 Yuval Moravchick 发现，于 2026 年 11 月 1 日披露；修复版本为 0.21.0，修复 PR 为 PrefectHQ/prefab#538；本文发布于 2026 年 11 月 3 日。
+
+攻击原理：Pyodide 内常规 Python 文件操作（open/pathlib）默认作用于 Emscripten 虚拟文件系统，与宿主真实文件系统相互隔离；但 Pyodide 提供 js 模块实现 Python 与 JavaScript 互操作，沙箱内代码可通过 import js 获取 Deno 全局对象，进而调用 js.Deno.readTextFileSync() 与 js.Deno.writeTextFileSync() 等 Deno 原生文件 API，其操作对象是 Deno 进程可见的真实宿主文件系统。受影响版本中，Deno 子进程以未限定路径的 --allow-read、--allow-write、--allow-net 参数启动，且在进入不可信代码执行阶段前未撤销这些文件权限，导致内层不可信代码可借用外层运行时保留的宿主能力，突破沙箱文件访问边界。
+
+攻击详情：完整攻击链为：攻击者通过 MCP 客户端调用 generate_prefab_ui 工具提交恶意 Python 代码，代码进入 Pyodide 执行后经 import js 桥接获取 Deno 对象，调用 Deno 原生文件 API 访问宿主文件系统。利用前提包括：服务端启用 Generative UI 功能并安装 Deno，攻击者具备相应 MCP 工具调用权限（未配置认证的 FastMCP 服务中可访问的客户端可直接调用）。复现实验验证了三类结果：普通 Python 文件写入仅停留在 Pyodide 虚拟文件系统，宿主无同名文件；通过 js.Deno.readTextFileSync() 成功读取宿主标记文件并将内容经生成的 UI 组件回传；通过 js.Deno.writeTextFileSync() 在宿主真实创建新文件。进程检查确认 Deno 以不受特定路径限制的读写与网络权限运行。危害扩展方面，若 Deno 进程对目标 Python 环境的 site-packages 目录具有写权限，攻击者可写入包含 import 语句的 .pth 文件，利用 Python 解释器启动时处理 .pth 文件的机制在后续进程启动时执行任意代码，实现从宿主文件写入到 RCE 的转换，该路径需同时满足目录可写、文件位于解释器实际加载路径、存在后续解释器启动过程三个条件。
+
+攻击特征：（1）属于 AI Agent 代码执行沙箱的权限边界突破类漏洞，而非内存破坏类漏洞，文章明确指出其不等同于系统提权或容器逃逸，实际影响仍受操作系统账户权限约束；（2）攻击不依赖路径穿越字符，而是直接利用外层运行时的原生文件 API，本质是跨语言桥接（Python-JavaScript 互操作）导致的沙箱隔离失效；（3）读取的敏感数据（如业务凭据、令牌、配置）可通过生成的 UI 组件结构化返回给攻击者，形成数据外泄通道；（4）写入操作可影响应用目录、缓存及可加载配置文件，并可通过 .pth 等可信加载机制转化为后续代码执行与持久状态变化；（5）攻击入口为 AI Agent 的 MCP 工具调用，体现了生成式代码执行场景下模型生成代码应被视为不可信输入的安全评估视角，对同类 Agent 代码执行环境的安全评估具有普遍参考意义。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T19:05:20</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">本文内容仅供技术学习与交流使用，严禁用于任何非法用途。请遵守《中华人民共和国网络安全法》等相关法律法规，因违规使用产生的一切后果，由使用者自行承担，与作者无关。
+一、引言
+随着 AI Agent 逐渐具备代码生成与工具执行能力，越来越多的应用开始采用生成式 UI（Generative UI）技术，由大模型动态生成 Python 代码，并通过沙箱执行后构建交互界面。这种方式提高了应用的灵活性，同时也对不可信代码的执行隔离提出了更高要求。
+目前，WebAssembly（WASM）已被应用于部分 AI 代码执行场景，通过独立运行环境和虚拟文件系统限制代码对宿主资源的访问。但
+当沙箱内部的代码能够通过跨语言接口调用宿主运行时 API 时，原有的权限隔离可能失效
+，本文以 Prefab UI 为研究对象，结合实际执行链、漏洞复现和源码分析，
+还原从 Pyodide 沙箱到 Deno 宿主文件系统的权限越界过程
+，并分析漏洞成因、实际危害及修复机制，为同类 Agent 代码执行环境的安全评估提供参考。
+二、Prefab UI 的代码执行机制
+2.1 生成式 UI 的执行流程
+Prefab UI 是一个基于 Python 的组件化 UI 框架，支持通过 Python 代码构造文本、图表、表格及交互组件。
+在传统的开发模式下，界面代码由开发者编写，随后经过测试和部署。而在 Generative UI 场景中，代码由大模型根据用户需求实时生成。
+例如，模型可以生成：
+from prefab_ui.components import Text
+
+view = Text(&#34;Hello, Generative UI&#34;)
+这段代码在执行后会产生一个 Prefab 组件，服务端将组件信息转换为结构化数据，再由客户端完成渲染。
+当 Prefab UI 与 FastMCP 结合时，可以通过
+GenerativeUI
+Provider 注册生成式 UI 工具。
+对应的执行流程为：
+这里存在一个重要区别：FastMCP 的
+generate_prefab_ui
+工具接收的不是组件配置，而是可以被 Python 解释器执行的源代码。
+因此，服务端需要允许代码执行，但又不能让这段代码直接获得服务器的文件系统和网络权限。
+Prefab UI 选择使用 Pyodide 承载这部分执行任务。
+2.2 Pyodide 与 Deno 的运行环境
+Pyodide 是基于 WebAssembly 的 Python 运行环境，可在 JavaScript Runtime 中运行 CPython 及相关 Python 包。Prefab UI 的生成式执行器并非为每次请求创建独立容器或虚拟机，而是由 Python 服务进程启动 Deno 子进程，在 Deno 中运行
+runner.js
+并加载 Pyodide。
+其运行结构如下：
+宿主操作系统
+│
+├── Python 服务进程
+│   ├── FastMCP Server
+│   ├── GenerativeUI Provider
+│   └── PyodideSandbox
+│
+└── Deno 子进程
+    └── runner.js
+        └── Pyodide
+            ├── Python Interpreter
+            ├── Emscripten Virtual FS
+            ├── Prefab Python Components
+            └── 模型生成的 Python 代码
+Pyodide 内部的常规 Python 文件操作默认作用于 Emscripten 虚拟文件系统；Deno 则作为真实的操作系统进程，提供受其自身权限机制及操作系统访问控制约束的文件、网络等原生 API。这两层运行环境并不天然共享同一套文件访问边界。
+同时，Pyodide 支持 Python 与 JavaScript 的互操作。若不可信 Python 能访问 Deno 暴露的全局对象，执行器就需要确保这些对象不会向其传递超出预期的宿主权限。
+2.3 漏洞影响范围
+根据 JFrog 的公开公告，CVE-2026-120338 影响 Prefab UI 0.14.0 至 0.21.0 之前的版本。
+项目
+信息
+漏洞编号
+CVE-2026-120338
+组件
+prefab-ui
+漏洞类型
+宿主文件访问权限越界
+受影响版本
+&gt;=0.14.0, &lt;0.21.0
+公开验证版本
+0.20.2
+修复版本
+0.21.0
+修复 PR
+PrefectHQ/prefab#538
+漏洞披露时间
+2026 年 11 月 1 日
+漏洞发现者
+JFrog Security Research / Yuval Moravchick
+该漏洞并不是安装 Prefab UI 后就能够直接利用。
+攻击需要服务端启用相关 Generative UI 功能，并且安装 Deno，使外部提交的 Python 代码能够进入受影响的 Pyodide 执行器。
+如果服务端没有启用对应执行入口，则这条攻击路径并不存在。
+对于已经启用该功能的服务，攻击者还需要能够调用相关 MCP 工具。在未配置认证的 FastMCP 服务中，可访问该服务的客户端可能直接调用工具；如果配置了认证和权限控制，则需要具备对应工具调用权限。
+此外，Deno 对宿主文件的访问仍受到操作系统权限限制。
+例如，Deno 进程以普通用户身份运行时，并不能仅凭
+--allow-write
+修改当前账户无权写入的 root 所有文件。
+因此，不能把本漏洞直接等同于系统提权或容器逃逸。
+三、Pyodide 与 Deno 的文件访问边界
+3.1 Pyodide 虚拟文件系统
+在 Prefab UI 的默认执行环境中，Pyodide 通过 Emscripten 虚拟文件系统承载 Python 的常规文件操作。代码使用
+open()
+或
+pathlib
+创建的文件，默认保存在 Pyodide 内部的文件空间中，并不会自动映射为宿主操作系统的同名文件。
+例如，在 Pyodide 中写入
+/tmp/demo.txt
+，并不意味着 Deno 所在操作系统的
+/tmp/demo.txt
+也被创建。两者虽然可能具有相同的路径字符串，但对应的文件系统不同。
+Pyodide 也支持额外的文件系统挂载和桥接机制，因此上述结论以执行器未将目标路径显式映射到宿主文件系统为前提。第四章将通过实际文件检查验证这一默认行为。
+3.2 JavaScript 桥接
+Pyodide 提供
+js
+模块，使 Python 能够访问承载它的 JavaScript 运行时中的全局对象。运行于 Deno 内部时，Python 可以通过该桥接接口获取
+Deno
+全局对象，例如：
+import js
+
+js.Deno
+与
+pathlib
+等 Python 文件 API 不同，
+js.Deno.readTextFileSync()
+和
+js.Deno.writeTextFileSync()
+调用的是 Deno 的原生文件接口。其最终文件操作对象是 Deno 进程可见的文件系统，而非 P
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

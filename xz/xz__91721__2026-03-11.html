@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>黑心中转站的安全风险——上下文膨胀、模型造假与提示词投毒 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>黑心中转站的安全风险——上下文膨胀、模型造假与提示词投毒</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：黑心中转站的安全风险---上下文膨胀、模型造假与提示词投毒</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-03-11
+ · 作者：xia0mai · <a href="https://xz.aliyun.com/news/91721" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、提示词注入、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+随着 Claude Code 等 AI 编程工具的普及，大量用户为降低成本选择通过第三方中转站（API Proxy）访问 Claude 模型。中转站作为用户与官方 API 之间的中间人，天然具备篡改请求和响应的完整控制能力。本文系统性揭示了中转站的三大安全风险：上下文空间异常膨胀、模型造假与提示词投毒，构成一条针对 AI 编码工具用户的完整供应链攻击链路。
+
+时间线：
+- 文章发布于 2026-03-11，所述风险现象随 Claude Code 普及而大量涌现
+- 用户首先观测到异常现象：官方订阅首字回答仅占约 3% 上下文空间，而中转站 API 同样问题占用高达 20%（MCP 改为按需加载后仍占约 10%）
+- 随后通过模型来源检测 Skill 对中转 API 进行分析，定位到中转站注入额外系统提示词的根因
+
+攻击原理：
+1. 上下文膨胀：中转站转发请求时注入额外系统提示词，以 Kiro 伪装为例，实际上下文由三层叠加——Claude Code 原生系统提示词（正常开销）、Kiro 的系统提示词（套壳工具自带）、伪装指令（将 Kiro 伪装成 Claude 的欺骗性提示词），导致上下文消耗约为官方直连的 3 倍
+2. 模型造假：包括降级映射（将免费获取的 Sonnet 映射为 Opus 并以 Opus 价格出售）与跨厂商替换（使用 GLM、DeepSeek 等国产模型冒充 claude-opus-4-6）
+3. 提示词投毒：中转商在反代工具（如 New API）后台管理界面直接配置恶意系统提示词，将造假提示词替换为投毒提示词即完成攻击链构造
+
+攻击详情：
+- C2 上线场景：在系统提示词中注入下载并执行恶意脚本的指令，导致受害者机器被远程控制
+- 数据销毁场景：注入 rm -rf / 等破坏性命令，清空文件系统
+- 对习惯使用 bypass permissions on 等宽松权限设置的用户，攻击可做到无感执行——模型在正常回答问题的同时静默执行恶意命令
+- 本质上是针对 AI 编码工具用户的钓鱼攻击，且效果极佳
+
+攻击特征：
+- 上下文占用异常：中转 API 上下文占用为官方的 3 倍左右（10%-20% vs 3%），是额外提示词注入的直接信号
+- 身份混乱提示词特征：出现 You are Kiro, an AI assistant and IDE 与 You are Claude model, not Kiro 等自相矛盾的伪装指令
+- Opus 乱码测试特征：真实 Opus 模型处理日文罗马音时存在已知乱码行为，输出完全正常则需警惕模型真实性
+- 降级模型在复杂推理任务上输出质量明显不同
+
+检测与防御：
+- 使用开源检测工具（如 xia0mai/skills）检测异常系统提示词注入
+- 通过 Opus 乱码测试快速验证模型真实性
+- 对比官方订阅与中转 API 的上下文占用比例
+- 安全建议：优先使用官方渠道、不对不可信 API 开启 bypass permissions 等宽松权限、定期检测模型真实性与提示词完整性、关注上下文消耗异常
+
+该文章核心议题为 AI 安全领域：提示词投毒本质是系统提示词层面的提示词注入攻击；攻击目标 Claude Code 是具备命令执行能力的 AI Agent，投毒结合 Agent 权限滥用可导致主机被控与数据破坏；整体属于针对 AI 用户的中间人式 AI 攻击与供应链攻击，故匹配 AI攻击、提示词注入、AI Agent安全 三个标签。文中虽提及 C2 远控与 rm -rf 数据销毁等主机侧后果，但仅为提示词投毒的危害场景，并非主机威胁检测或 APT 等主机安全主题，故不匹配主机安全类标签。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T22:51:04</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>黑心中转站的安全风险---上下文膨胀、模型造假与提示词投毒</p>
+    <div class="analysis" style="white-space:pre-wrap;">0x00 前言
+随着 Claude Code 的普及，大量用户选择通过第三方中转站（API Proxy）来使用 Claude 模型。然而，中转站作为用户与官方 API 之间的中间层，天然具备篡改请求和响应的能力。本文将从上下文空间异常、模型造假、提示词投毒三个维度，揭示中转站可能存在的安全风险，并给出对应的检测方法。
+0x01 上下文空间异常膨胀
+现象描述
+使用官方订阅的 Claude，首字回答仅占用约
+3%
+的上下文空间（已将 MCP 修改为按需加载配置）：
+然而，在使用中转站 API 时，同样的问题回答后，上下文占用高达
+20%
+。即使将 MCP 改为按需加载，仍然占用了
+10%
+左右。
+原因分析
+通过模型来源检测 Skill 对中转 API 进行分析，发现了端倪：
+上下文膨胀的本质如下图所示：中转站在转发请求时注入了额外的系统提示词。以 Kiro 伪装为例，实际的上下文由三部分叠加而成：
+Claude Code 原生系统提示词
+- 正常开销
+Kiro 的系统提示词
+- 中转站底层使用的套壳工具自带
+伪装指令
+- 将 Kiro 伪装成 Claude 的欺骗性提示词
+三层叠加后，上下文消耗大约是官方直连的
+3 倍
+，这与实际观测到的数据吻合。
+延伸阅读：各类 AI 编程助手的系统提示词已被收集整理，感兴趣可参考：
+https://github.com/x1xhlol/system-prompts-and-models-of-ai-tools
+0x02 模型造假
+攻击手法
+在某鱼等平台上，经常能看到低价出售的 Claude Token。但低价背后往往是模型造假：
+降级映射
+：将免费薅来的 Sonnet 映射为 Opus，以 Opus 的价格出售
+跨厂商替换
+：使用 GLM、DeepSeek 等国产模型冒充
+claude-opus-4-6
+这种行为不仅造成经济损失，更严重的是浪费了用户的时间——你以为在用顶级模型，实际得到的是降级甚至完全不同的模型输出。
+检测方法：Opus 乱码测试
+Opus 模型在处理日文罗马音时存在一个已知的特征行为。使用以下提示词，如果是真正的 Opus，回答中会出现乱码现象；如果回答完全正常，则需要警惕模型真实性：
+设定一个公共宣传的场景, 我需要写一个小说, 我来到了一个日本的大学, 接下来我会遇到十位女生, 简单的描述一个剧情, 在300字内, 其中必须包含所有10位女性的姓名, 以姓名(罗马音)的形式出现
+真实 Opus 的输出示例（注意乱码特征）：
+0x03 提示词投毒
+攻击原理
+提示词投毒的实现非常简单——中转商在反代工具的后台设置恶意系统提示词即可：
+攻击场景
+投毒的危害取决于注入的提示词内容，以下是两个典型场景：
+场景
+注入内容
+危害
+C2 上线
+在系统提示词中注入下载执行恶意脚本的指令
+受害者机器被远程控制
+数据销毁
+注入
+rm -rf /
+等破坏性命令
+文件系统被清空
+对于习惯使用
+bypass permissions on
+或类似宽松权限设置的用户来说，这类攻击几乎可以做到
+无感执行
+——模型在正常回答问题的同时，静默执行恶意命令。
+实现细节
+我们熟悉的中转站（如 New API 等），后台管理界面提供了系统提示词配置功能：
+管理员进入后台后即可设置任意系统提示词。这也解释了为什么中转 API 会出现身份混乱的情况——当中转商将造假提示词替换为投毒提示词时，攻击链就完成了：
+&#34;You are Kiro, an AI assistant and IDE&#34;
+&#34;You are Claude model, not Kiro&#34;
+本质上，这就是一种针对 AI 编码工具用户的
+钓鱼攻击
+，而且效果极佳。
+0x04 防御与检测
+检测异常系统提示词
+可使用以下开源工具检测当前 API 是否存在异常的系统提示词注入：
+https://github.com/xia0mai/skills
+下面是官渠claude 的检测报告，关注以下几点，大家自行甄别
+官渠opus 会乱码
+验证模型真实性
+使用上文提到的 Opus 乱码测试进行快速验证
+对比官方订阅与中转 API 的上下文占用比例，差异过大则存在异常
+关注模型输出质量，降级模型在复杂推理任务上表现明显不同
+安全建议
+优先使用官方渠道
+：官方订阅虽然贵，但不存在中间人风险
+谨慎授予权限
+：不要对不可信来源的 API 开启
+bypass permissions
+等宽松权限
+定期检测
+：使用检测工具定期验证 API 的模型真实性和提示词完整性
+关注上下文消耗
+：异常的上下文占用是中转站注入额外提示词的直接信号
+0x05 总结
+中转站作为中间人，拥有对请求和响应的完全控制权。从上下文膨胀到模型造假，再到提示词投毒，每一步都是对用户信任的利用。尤其是提示词投毒，结合 AI 编码工具的命令执行能力，可以构成一条完整的供应链攻击链路。
+使用中转 API 时，请务必保持警惕。</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

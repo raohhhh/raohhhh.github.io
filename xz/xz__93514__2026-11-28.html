@@ -1,0 +1,988 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CTF 中 LWE/RLWE 问题的 Kannan 嵌入与对偶攻击求解方法 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>CTF 中 LWE/RLWE 问题的 Kannan 嵌入与对偶攻击求解方法</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-11-28
+ · 作者：用户9Hy273PqLA · <a href="https://xz.aliyun.com/news/93514" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">CTF</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">密码学</span>：后量子        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+本文虽以 CTF 解题为切入点，但核心内容是针对 LWE（Learning With Errors）/RLWE 问题的格攻击方法。LWE/RLWE 正是后量子密码（PQC）的核心困难假设，NIST 标准化算法 Kyber（ML-KEM，FIPS 203）、FrodoKEM 等均基于该假设。文章系统讲解的 Kannan 嵌入攻击与对偶攻击（Dual Attack），正是评估后量子格密码方案安全性的标准密码分析技术，其中对偶攻击近年还被用于针对 Kyber 类方案的侧信道辅助攻击研究。文中例题参数 q=3329 恰为 Kyber 所用模数，q=7681 亦为格密码常见参数，与后量子密码体系直接相关。
+
+【攻击原理】
+1. LWE 问题本质：给定 A、b = As + e (mod q)，其中 e 为微小噪声向量，传统高斯消元会因误差模 q 扩散而失效，求解 s 等价于格上的 CVP/BDD 问题（寻找距目标向量最近的格点）。
+2. Kannan 嵌入攻击：构造 (m+n+1) 维分块格基 B = [[qI_m, 0, 0], [A^T, I_n, 0], [b^T, 0, M]]，取整数组合系数 (k^T, -s^T, 1)，使格点 (e^T, -s^T, M) 成为格中异常短向量（目标向量长度远小于高斯启发式给出的 λ₁），再用 LLL/BKZ 格规约算法提取该短向量从而还原秘密 s。M 为调节权重的惩罚常数，需保证目标向量长度不超过 λ₁。
+3. 针对 s 不小的改进：当 s 在 Z_q 上均匀分布时，构造 q-ary 格 Λ_q(A) = {As + qk}，将问题降维为与 s 大小无关的 m 维 BDD，格基为 [[I_n, P^T], [0, qI_{m-n}]]（P = A₂A₁⁻¹ mod q），再做 Kannan 嵌入，维度从 m+n+1 降至 m+1，速度更快。
+4. 对偶攻击：在对偶格 Λ_q(A)∨ 中找短向量 w 满足 w^T A ≡ 0 (mod q)，则 &lt;w,b&gt; ≡ &lt;w,e&gt; (mod q)。真实样本下 &lt;w,b&gt; 服从宽度约 σ‖w‖ 的窄分布，均匀样本下则均匀分布，据此可区分（Decision-LWE），并通过判定到搜索归约逐位恢复 s（Search-LWE）。
+
+【攻击详情】
+文中给出两个完整 CTF 实战案例：
+1. ZeroG2026（Search-LWE）：A 为 80×40 矩阵（元素均匀取自 Z_3329），s、e 分量均为 {-1,0,1}。构造 121 维分块格基，用 SageMath 的 block_matrix 拼接后直接 LLL 规约，筛选末坐标绝对值为 1 的行向量，验证 (b - As) mod q 各分量均落在 {0,1,q-1} 即恢复 s。文中估算 ‖e‖≈7.3、‖s‖≈5.2，目标向量长约 9，而 λ₁≈567，相差 60 倍以上，M=1 即可成功。
+2. 强网拟态2026（Search-LWE）：参数 q=7681、n=32、m=64，同样构造 (m+n+1) 维格基，LLL(delta=0.99) 规约后取末坐标为 ±M 的向量，按 (e, -s, M) 形式解析并校验 s、e 分量范围及 As + e ≡ b (mod q)。
+
+【攻击特征】
+- 技术特征：攻击成功依赖目标向量长度与高斯启发式 λ₁ 的显著差距（噪声与秘密向量远小于模数 q）；分块矩阵行列式 det B = q^m·M，维度与行列式共同决定攻击可行性。
+- 工具特征：全程使用 SageMath（identity_matrix、zero_matrix、block_matrix、B.LLL()），可结合 fpylll 调用 BKZ 提升规约质量。
+- 与后量子密码的关联：Kannan 嵌入与对偶攻击是评估 LWE/RLWE（即后量子方案 Kyber/Frodo 等底层假设）安全强度的主流格分析方法；CTF 中小参数实例可被直接攻破，而真实 PQC 方案通过选取大维度、大模数使该攻击在经典与量子模型下均不可行。文章属于后量子密码学方向的格攻击技术分析。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T18:33:46</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">碰到过几次了，整理一下，以后还碰到会持续更新
+基本概念
+如果有一组线性方程组：
+A
+s
+=
+b
+(
+m
+o
+d
+q
+)
+A s = b \pmod q
+A
+s
+=
+b
+(
+mod
+q
+)
+其中矩阵
+A
+∈
+Z
+q
+m
+×
+n
+A \in \mathbb{Z}_q^{m \times n}
+A
+∈
+Z
+q
+m
+×
+n
+​
+，秘密向量
+s
+∈
+Z
+q
+n
+s \in \mathbb{Z}_q^n
+s
+∈
+Z
+q
+n
+​
+。当已知
+A
+A
+A
+和
+b
+b
+b
+时，只要方程数
+m
+≥
+n
+m \ge n
+m
+≥
+n
+，用经典的高斯消元法就能在多项式时间内轻松解出
+s
+s
+s
+。
+LWE 的核心改动是在每个等式中混入微小的随机噪声（Error）
+：
+b
+=
+A
+s
++
+e
+(
+m
+o
+d
+q
+)
+b = A s + e \pmod q
+b
+=
+A
+s
++
+e
+(
+mod
+q
+)
+这时：
+s
+∈
+Z
+q
+n
+s \in \mathbb{Z}_q^n
+s
+∈
+Z
+q
+n
+​
+：秘密向量（Secret）。
+A
+∈
+Z
+q
+m
+×
+n
+A \in \mathbb{Z}_q^{m \times n}
+A
+∈
+Z
+q
+m
+×
+n
+​
+：均匀随机采样的已知矩阵。
+e
+∈
+Z
+q
+m
+e \in \mathbb{Z}_q^m
+e
+∈
+Z
+q
+m
+​
+：从某种特定分布（通常是离散高斯分布
+χ
+\chi
+χ
+）中抽取的微小误差向量，满足
+∥
+e
+∥
+≪
+q
+\|e\| \ll q
+∥
+e
+∥
+≪
+q
+。
+b
+∈
+Z
+q
+m
+b \in \mathbb{Z}_q^m
+b
+∈
+Z
+q
+m
+​
+：计算出的带噪目标值。
+一旦引入微小噪声
+e
+e
+e
+，传统的高斯消元法在消元过程中会导致误差迅速被放大并模
+q
+q
+q
+扩散，导致完全无法恢复出
+s
+s
+s
+。此时，求解
+s
+s
+s
+变成了在格（Lattice）中寻找最接近目标向量的格点（即 CVP / BDD 问题）。
+一般的 LWE 有两种形式：
+Search-LWE（计算型/搜索型）
+：给定
+(
+A
+,
+b
+=
+A
+s
++
+e
+(
+m
+o
+d
+q
+)
+)
+(A,\ b = As + e \pmod q)
+(
+A
+,
+b
+=
+A
+s
++
+e
+(
+mod
+q
+))
+，求出秘密向量
+s
+s
+s
+Decision-LWE（判定型）
+：给定样本对
+(
+A
+,
+v
+)
+(A, v)
+(
+A
+,
+v
+)
+，区分
+v
+v
+v
+究竟是真实的 LWE 样本
+A
+s
++
+e
+(
+m
+o
+d
+q
+)
+As + e \pmod q
+A
+s
++
+e
+(
+mod
+q
+)
+，还是从
+Z
+q
+m
+\mathbb{Z}_q^m
+Z
+q
+m
+​
+中完全均匀随机抽取的向量。
+常见分析方法
+1. Kannan 嵌入
+已知信息
+给定矩阵
+A
+∈
+Z
+q
+m
+×
+n
+A \in \mathbb{Z}_q^{m \times n}
+A
+∈
+Z
+q
+m
+×
+n
+​
+、向量
+b
+∈
+Z
+q
+m
+b \in \mathbb{Z}_q^m
+b
+∈
+Z
+q
+m
+​
+和模数
+q
+q
+q
+，已知存在秘密向量
+s
+∈
+Z
+n
+s \in \mathbb{Z}^n
+s
+∈
+Z
+n
+与小误差向量
+e
+∈
+Z
+m
+e \in \mathbb{Z}^m
+e
+∈
+Z
+m
+，满足：
+A
+s
++
+e
+≡
+b
+(
+m
+o
+d
+q
+)
+⟺
+b
+−
+A
+s
+=
+e
++
+q
+k
+(
+∃
+k
+∈
+Z
+m
+)
+As + e \equiv b \pmod q \iff b - As = e + qk \quad (\exists k \in \mathbb{Z}^m)
+A
+s
++
+e
+≡
+b
+(
+mod
+q
+)
+⟺
+b
+−
+A
+s
+=
+e
++
+q
+k
+(
+∃
+k
+∈
+Z
+m
+)
+分析
+由于
+e
+=
+b
+−
+A
+s
+(
+m
+o
+d
+q
+)
+e = b - As \pmod q
+e
+=
+b
+−
+A
+s
+(
+mod
+q
+)
+，存在整数向量
+k
+∈
+Z
+m
+k \in \mathbb{Z}^m
+k
+∈
+Z
+m
+满足：
+A
+s
++
+q
+k
+−
+b
+=
+−
+e
+As + qk - b = -e
+A
+s
++
+q
+k
+−
+b
+=
+−
+e
+我们目标就是将未知的小误差
+e
+e
+e
+构造为格上的极短向量。
+构造格基矩阵
+：构造
+(
+n
++
+m
++
+1
+)
+(n + m + 1)
+(
+n
++
+m
++
+1
+)
+阶（或通过主元消去后化简为
+(
+m
++
+1
+)
+(m + 1)
+(
+m
++
+1
+)
+阶）矩阵。常用形式为：
+B
+=
+(
+q
+I
+m
+0
+m
+×
+n
+0
+m
+×
+1
+A
+T
+I
+n
+0
+n
+×
+1
+b
+T
+0
+1
+×
+n
+M
+)
+∈
+Z
+(
+m
++
+n
++
+1
+)
+×
+(
+m
++
+n
++
+1
+)
+B = \begin{pmatrix} q I_m &amp; 0_{m \times n} &amp; 0_{m \times 1} \\ A^T &amp; I_n &amp; 0_{n \times 1} \\ b^T &amp; 0_{1 \times n} &amp; M \end{pmatrix} \in \mathbb{Z}^{(m+n+1) \times (m+n+1)}
+B
+=
+​
+q
+I
+m
+​
+A
+T
+b
+T
+​
+0
+m
+×
+n
+​
+I
+n
+​
+0
+1
+×
+n
+​
+​
+0
+m
+×
+1
+​
+0
+n
+×
+1
+​
+M
+​
+​
+∈
+Z
+(
+m
++
+n
++
+1
+)
+×
+(
+m
++
+n
++
+1
+)
+选取整数组合系数向量：
+v
+=
+(
+k
+T
+,
+−
+s
+T
+,
+1
+)
+∈
+Z
+m
++
+n
++
+1
+v = (k^T, \, -s^T, \, 1) \in \mathbb{Z}^{m+n+1}
+v
+=
+(
+k
+T
+,
+−
+s
+T
+,
+1
+)
+∈
+Z
+m
++
+n
++
+1
+计算对应的格向量
+t
+=
+v
+⋅
+B
+t = v \cdot B
+t
+=
+v
+⋅
+B
+：
+t
+=
+(
+q
+k
+T
+−
+s
+T
+A
+T
++
+b
+T
+,
+−
+s
+T
+,
+M
+)
+t = \Big( qk^T - s^T A^T + b^T, \quad -s^T, \quad M \Big)
+t
+=
+(
+q
+k
+T
+−
+s
+T
+A
+T
++
+b
+T
+,
+−
+s
+T
+,
+M
+)
+由
+A
+s
++
+e
+≡
+b
+(
+m
+o
+d
+q
+)
+As + e \equiv b \pmod q
+A
+s
++
+e
+≡
+b
+(
+mod
+q
+)
+，即存在
+k
+∈
+Z
+m
+k \in \mathbb{Z}^m
+k
+∈
+Z
+m
+使
+b
+−
+A
+s
++
+q
+k
+=
+e
+b - As + qk = e
+b
+−
+A
+s
++
+q
+k
+=
+e
+，于是
+q
+k
+T
+−
+s
+T
+A
+T
++
+b
+T
+=
+e
+T
+qk^T - s^T A^T + b^T = e^T
+q
+k
+T
+−
+s
+T
+A
+T
++
+b
+T
+=
+e
+T
+得到格点：
+t
+=
+(
+e
+T
+,
+−
+s
+T
+,
+M
+)
+∈
+Λ
+(
+B
+)
+t = (e^T, \, -s^T, \, M) \in \Lambda(B)
+t
+=
+(
+e
+T
+,
+−
+s
+T
+,
+M
+)
+∈
+Λ
+(
+B
+)
+由此还原秘密向量
+s
+s
+s
+。
+M
+M
+M
+是一个调节权重的小常数，此处取
+1
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>【勒索预警】万字溯源分析，weax勒索病毒利用国内代理IP对某ERP使用通杀0day攻击勒索，影响资产近4万（附IOC） - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>【勒索预警】万字溯源分析，weax勒索病毒利用国内代理IP对某ERP使用通杀0day攻击勒索，影响资产近4万（附IOC）</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-10-12
+ · 作者：Solar应急响应团队 · <a href="https://xz.aliyun.com/news/92957" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">WEB安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、无文件攻击、LotL攻击、防御规避、恶意进程检测        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：本文是针对weax勒索家族利用某国产ERP通杀0day实施入侵、投递、绕过查杀、落地加密全过程的万字完整溯源分析。该家族既往主要使用nday/1day漏洞发起攻击，自2026年6月起转向使用0day，攻击武器升级速度超出对常规犯罪团伙的能力认知，作者不排除AI参与勒索攻击或漏洞系通过渠道购买所得的可能。涉事ERP在互联网上的暴露资产约3.8万台，其中超过99%位于国内。2026年9月20日晚，某企业ERP服务器被勒索加密，业务文件批量追加.weax后缀，业务陷入中断。
+
+时间线：
+- 2026-09-20 20:58:10（北京时间）：攻击者使用中国香港IP 23.248.226.234发起首次攻击，成对请求测试页面/SYSN/test/finan/CostLogQuery.ashx与/SYSN/config/SqlSetting.ashx，获得命令执行能力，IIS工作进程（IIS APPPOOL\64）随即启动PowerShell控制台并写入混淆下载器脚本；
+- 20:58:19：从C2（166.75.11.35:11753）下载的第二段shellcode加载脚本以26个分块写入并执行；
+- 20:58:20：Windows Defender经AMSI在Invoke-Expression调用点判定脚本包含恶意内容并阻止，20:58:31完成隔离，首次载荷投递失败；
+- 21:12:05：攻击者更换Firefox UA再次投递与首次完全相同的载荷，再次被拦截；
+- 第三次投递（21:12之后）：攻击者更换为高度混淆载荷，先通过反射篡改AMSI内部标志绕过查杀，再执行内存加载型shellcode，最终得手；
+- 21:18：加密器QgMCrCKbF.exe落地至C:\Windows\System32\并运行，服务器数据文件被批量加密为.weax后缀，安全日志被清除，业务中断；
+- 加密完成后：攻击者使用多个国内代理IP对受害站点持续复打，暴露出自动化攻击特征。
+
+攻击原理：
+1. 漏洞利用入口：OpenServerDialog任意类实例化叠加BinaryFormatter反序列化。攻击者先访问测试页面打开调试窗口，再借助SqlSetting.ashx的系统消息机制实例化测试类CostLogDebugRec（pagetype参数为Base64编码的.NET页面类完全限定名ZBServices.view.SYSN.test.finan.CostLogDebugRec），将其urlbox参数指向攻击者服务器，诱导服务端下载并反序列化恶意载荷，从而获得命令执行能力；请求中携带的__sys_mobile_session会话凭据系攻击者利用硬编码密钥离线伪造。
+2. 主机侧载荷执行链：第一段为三层混淆的PowerShell下载器，通过数组算术运算（分别减198、减12还原字符）解码出IEX (new-object net.webclient).downloadstring下载命令与System.Management.Automation.ScriptBlock类型名及Create/Invoke方法名，借助反射在内存中执行下载命令，从C2 166.75.11.35:11753获取第二段载荷；第二段脚本将约5KB的Base64数据解码为字节数组后逐字节与35（0x23）异或还原出shellcode，通过反射调用GetProcAddress动态解析GetModuleHandleA与GetProcAddress两个API的内存地址并写回shellcode固定偏移（41407、41414字节处），随后调用VirtualAlloc申请RWX（0x40）内存、将shellcode复制进去、把内存地址强转为函数指针并调用执行，全程不落地文件，属于典型的无文件反射加载手法；64位系统下还会通过start-job -RunAs32以32位环境再执行一遍同一载荷以兼容双架构；shellcode运行后再启动隐蔽的PowerShell子进程（-NoProfile -NonInteractive -EncodedCommand）执行加密器下载指令，形成多层嵌套加载。
+
+攻击详情：
+- 防御规避：前两次投递的PowerShell载荷均被Windows Defender实时拦截并隔离，第三次通过反射篡改AMSI内部标志绕过查杀后方才得手；载荷采用多层混淆手段，包括伪装运维注释（校验备份完整性、更新服务网格路由表）、插入干扰变量（$PID、Get-Random）、以数组算术编码隐藏类型名与方法名；加密完成后攻击者清除安全日志以破坏取证证据链；
+- LotL特征：主机侧攻击链全程滥用系统自带的PowerShell完成载荷下载、解码、内存注入与执行，属于典型的借助系统合法工具实施攻击（Living off the Land）的手法；
+- 恶意进程检测与取证：通过IIS访问日志（UTC时区，+8小时换算为本地时间）与Windows系统日志交叉构建时间线，完整还原攻击过程；事件ID 4104（PowerShell ScriptBlock日志）完整记录了混淆载荷原文，成为逐层解码分析的关键证据；事件ID 1116记录了Defender的检出与隔离过程；威胁情报平台确认攻击IP与C2地址均为已知恶意基础设施；
+- 漏洞修复评估：在客户复建环境（ServerVersion 32.19）上逐项复现验证，攻击链各入口在新版本上全部被拦截；经与被攻击版本逐文件源码比对，确认官方修复真实存在且已生效，但修复性质为入口拦截式加固，任意类实例化原语、反序列化执行点、反射调用原语均未根除，仍存在被绕过的风险。
+
+攻击特征：
+- 攻击请求严格成对出现（先访问CostLogQuery.ashx打开调试窗口，再请求SqlSetting.ashx触发类实例化），且携带同一段离线伪造的会话凭据；
+- UA组合特征明显：curl/8.21.0配合随机浏览器UA（Safari/Firefox等）；
+- 攻击IP 23.248.226.234（中国香港）已被威胁情报平台标记为恶意，存在多起漏洞利用与扫描相关情报记录；
+- 加密完成后使用多个国内代理IP对受害站点持续自动化复打；
+- 攻击武器从nday/1day快速升级至通杀0day，迭代速度异常，不排除AI参与攻击或漏洞购买；
+- 影响面巨大：涉事ERP全网暴露资产约3.8万台，超99%位于国内，通杀0day一旦被大规模利用危害严重；
+- 文末附完整IOC清单，可直接用于检测规则编写与资产排查。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T19:24:56</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">写在前面
+这是一篇万字的完整溯源分析。我们沿攻击者实际使用的参数逐层跟进源码，完整还原了 weax 勒索家族利用某国产 ERP 通杀 0day 入侵、投递、绕过查杀、落地加密的全过程，并对攻击者遗留的多层混淆载荷逐层解码。赶时间的读者可直接查看文末 IOC 清单与修复建议；有条件的读者，我们建议完整阅读，这是一次不常见的、证据链完整闭环的 0day 攻击溯源实录。
+前言
+2026 年 9 月 20 日晚，某企业的 ERP 服务器被勒索加密，业务文件被批量追加 .weax 后缀，业务陷入中断。受害单位找到我们时，最关心的问题只有一个：攻击者到底是怎么进来的。
+这并不是 weax 勒索家族第一次盯上这套 ERP。早在一个月前，我们就跟进披露过该家族利用该ERP系统任意文件上传漏洞发起的攻击。而本次经过进一步溯源，我们确认攻击者使用的是另一枚通杀 0day：OpenServerDialog 任意类实例化叠加 BinaryFormatter 反序列化。详细的溯源以及漏洞挖掘步骤，请看下文。
+截至本次事件，我们跟进此家族使用 0day 发起的攻击已有多起。此类 ERP、财务软件在互联网上的暴露资产几乎都是几万台的规模，以本次涉事系统为例，公开测绘平台可见资产约 3.8 万个，其中超过 99% 位于国内。
+通过资产测绘平台获取此ERP系统全网资产数量
+在此前的系列分析中我们曾指出，此家族既往主要使用 nday、1day 进行攻击，而今年 6 月份开始转向使用 0day 进行攻击。攻击武器的升级速度已经超出我们对常规犯罪团伙的能力认知，我们目前不排除 AI 参与勒索攻击的可能，也不排除漏洞是通过一些渠道购买所得，目前尚存嫌疑。
+回到本次事件。攻击者前两次投递的载荷均被 Windows Defender 实时拦截，第三次更换为高度混淆载荷、绕过 AMSI 后方才得手；加密完成后，攻击者又使用多个国内代理 IP 对受害站点持续复打，暴露出自动化攻击特征。以下内容按事件概述、详细溯源过程、确定漏洞类型、代码审计、复现验证、修复机制比对、影响版本、修复建议与 IOC 的顺序展开，文末附完整的 IOC 清单，可直接用于检测规则编写与资产排查。
+一、事件概述
+2026 年 9 月 20 日晚，攻击者使用中国香港 IP
+23.248.226.234
+对受害站点发起攻击。攻击请求严格成对出现，先访问测试页面
+/SYSN/test/finan/CostLogQuery.ashx
+打开调试窗口，再借助
+/SYSN/config/SqlSetting.ashx
+的系统消息机制实例化测试类
+CostLogDebugRec
+，将其
+urlbox
+参数指向攻击者服务器，诱导服务端下载并反序列化恶意载荷，从而获得命令执行能力。
+攻击者前两次投递的 PowerShell 载荷均被 Windows Defender 实时拦截并隔离。第三次攻击者更换为高度混淆的载荷，先通过反射篡改 AMSI 内部标志绕过查杀，再执行内存加载型 shellcode，最终于 21:18 将加密器
+QgMCrCKbF.exe
+落地至
+C:\Windows\System32\
+并运行，服务器数据文件被批量加密为
+.weax
+后缀，安全日志被清除，业务中断。
+应急响应过程中，我方对被攻击版本的全量反编译源码开展代码审计，完整还原了从 HTTP 请求到反序列化执行的攻击链，并在客户复建环境（ServerVersion 32.19）上逐项复现验证。复现中发现攻击链各入口在新版本上全部被拦截，据此提取复建环境源码与被攻击版本逐文件比对，确认官方已发布修复，但修复方式为入口拦截式加固，漏洞本体（任意类实例化原语、反序列化执行点、反射调用原语）均未根除。
+这里先向读者说明结论：此漏洞已被官方修复，但修复的性质值得注意。为了严谨性，我们将被勒索攻击的版本与官方已修复的新版本进行了逐文件比对，确认修复真实存在且已生效，详细过程在代码审计部分。同时需要坦诚说明的是，官方本次只是把入口修了，序列化的点实际上没有修复，攻击链上的多个原语仍然保留，还是有一定风险，具体证据与加固建议见后文。
+原创不易，希望多多转发给身边人，提高网络安全意识，你的点赞是我们更新的动力。
+二、详细溯源过程
+时区换算说明
+：受害站点的 IIS 访问日志默认使用 UTC 时区，Windows 系统日志使用 UTC+8（本地时间）。下文凡涉及 IIS 日志与系统日志对照之处，均按&#34;IIS 日志 UTC 时间 + 8 小时 = 本地时间&#34;进行换算。
+首次漏洞利用与载荷投递，载荷被 Defender 拦截（2026-09-20 20:58）
+2026-09-20 12:58:10（北京时间20:58:10）IP：23.248.226.234 请求访问：
+/SYSN/test/finan/CostLogQuery.ashx __sys_mobile_session=AFBE8575CD7E818896F08695A1BB2BC94E00980BB7AD772EFE1438D2160706242C75FE87103BEEB6473E03D51B076234965138B2927E618BCD52FC71F5E3F31E&amp;__msgid=SysReportCallBack 6088 - 23.248.226.234 curl/8.21.0 - 200 0 0 2385
+UA: curl/8.21.0 → 200
+
+/SYSN/config/SqlSetting.ashx __sys_mobile_session=AFBE8575CD7E818896F08695A1BB2BC94E00980BB7AD772EFE1438D2160706242C75FE87103BEEB6473E03D51B076234965138B2927E618BCD52FC71F5E3F31E&amp;__sys_msgid=sdk_sys_OpenServerDialog&amp;pagetype=WkJTZXJ2aWNlcy52aWV3LlNZU04udGVzdC5maW5hbi5Db3N0TG9nRGVidWdSZWM= 6088 - 23.248.226.234 Mozilla/5.0+(Macintosh;+Intel+Mac+OS+X+10_14_6)+AppleWebKit/605.1.15+(KHTML,+like+Gecko)+Version/13.0.2+Safari/605.1.15 - 200 0 0 985
+UA: Safari（随机浏览器 UA）→ 200
+IIS 访问日志 u_ex260920，2026-09-20 12:58 攻击者 IP 对 CostLogQuery.ashx 与 SqlSetting.ashx 的成对请求（红框行），均返回 200
+这对请求中藏着三个后续审计要用到的关键参数：
+__msgid=SysReportCallBack
+、
+__sys_msgid=sdk_sys_OpenServerDialog
+、
+pagetype=WkJT...ZWM=
+。其中
+pagetype
+为 Base64 编码，解码结果为
+ZB
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

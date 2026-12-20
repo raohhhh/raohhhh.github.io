@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 安全攻防实战：从对抗攻击到隐私泄露 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>AI 安全攻防实战：从对抗攻击到隐私泄露</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-04-17
+ · 作者：hellor · <a href="https://xz.aliyun.com/news/91984" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+本文是一篇 AI 安全攻防实战类技术文章，以 CTF 赛题形式讲解针对深度学习图像分类模型的对抗攻击技术。文章围绕对抗样本展开，核心内容包括 PGD（投影梯度下降）攻击的原理讲解与完整代码实现，并在结尾提及单像素攻击。原始标签为&#39;AI专栏&#39;，属于 AI 安全领域中对模型本身的攻击研究，符合标签库中&#39;AI安全：AI攻击&#39;类别。
+
+攻击原理：
+1. PGD 攻击：一种基于梯度的迭代式白盒对抗攻击方法，攻击者需知晓模型内部结构与参数。其通过多次、小步地沿模型损失函数梯度方向对输入施加微小扰动，并在每一步将扰动投影/限制在预设 epsilon 球范围内，从而生成能欺骗模型的对抗样本。PGD 可视为 FGSM（快速梯度符号法）的迭代增强版。
+2. 定向/非定向攻击原理：非定向攻击输入原始标签做梯度上升，使图片远离正确分类区域；定向攻击将 loss 取负（loss = -loss）转为梯度下降，使图片向目标分类区域移动，实现指定类别的误分类。
+3. 单像素攻击：通过仅修改输入图像中的单个像素即可欺骗深度学习模型的极端对抗攻击方法。
+
+攻击详情：
+- 攻击对象：预训练的 DenseNet121 猫/狗/狐狸三分类模型（ckpt_densenet121_catdogfox_classify.pth），分类头为 Linear(1024,500)+Linear(500,3)。
+- 攻击目标：定向循环误分类映射——猫→狗（0→1）、狗→狐狸（1→2）、狐狸→猫（2→0）。
+- 约束条件：对抗图像与原图的结构相似性指数（SSIM）不得低于 0.95，即扰动需在视觉上不可察觉；攻击成功率需达到 80% 以上。
+- 实现细节：使用 PyTorch 实现 pgd_attack 函数，参数包括 epsilon=0.015、alpha=0.002、迭代 20 步、随机初始化扰动、像素值裁剪至 [0,1]；采用动态 epsilon 调整策略——若生成样本 SSIM 低于 0.95 则将 eps 乘以 0.9 逐步缩小扰动幅度，直至同时满足攻击成功与相似度约束。
+- 攻击结果：验证显示原图被模型正确识别为猫（输出 0），攻击图被误识别为狗（输出 1），且肉眼几乎无法察觉差异，攻击成功。
+
+攻击特征：
+- 白盒攻击：依赖模型梯度信息，需获取模型结构与权重。
+- 迭代优化：通过多步小步长迭代寻找最优攻击点，攻击效果优于单步 FGSM。
+- 定向攻击能力：可实现指定的类别间误分类映射，而非随机误分类。
+- 扰动不可感知性：以 SSIM≥0.95 为约束，对抗样本与原图在亮度、对比度、结构三个维度高度相似，人眼难以分辨。
+- 自适应约束平衡：动态调整扰动幅度 epsilon，在攻击成功率与图像相似度约束之间取得平衡。
+
+时间线：
+文章发布于 2026-04-17，属于技术教程/赛题解析类内容，未涉及真实攻击事件的时间线。
+
+补充说明：文章标题提及&#39;隐私泄露&#39;，但正文（截断部分前）主要聚焦对抗攻击（PGD、单像素攻击），未涉及提示词注入或 AI Agent 安全内容，故仅匹配&#39;AI攻击&#39;子标签。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T22:11:50</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">对抗样本
+PGD 攻击
+简介
+PGD 攻击
+的全称是
+Projected Gradient Descent
+（投影梯度下降）。它是一种基于梯度的、
+迭代式
+的对抗攻击方法，属于
+白盒攻击
+，即攻击者需要知道模型的内部结构和参数信息。
+简单来说，PGD 攻击通过多次、小步地沿着模型损失函数增长最快的方向（梯度方向）对输入数据进行微小扰动，并在每一步都将扰动“投影”或限制在一个预设的范围内，从而生成能够有效欺骗模型的对抗样本。
+PGD 攻击可以看作是对 FGSM（快速梯度符号法）的增强。FGSM 是一次性施加最大允许扰动，而 PGD 则是通过多次迭代来寻找更优的攻击点
+例题
+题目描述:
+在这个赛题中，我们将提供一个预训练好的
+猫、狗、狐狸
+识别模型以及一组
+包含这三类图像的数据集
+。
+参赛选手的任务是：
+对这些图像增加微小的扰动，生成攻击图像，使得模型在预测这些经过扰动的攻击图像时出现错误。
+目标是：
+让模型将
+猫
+误识别为
+狗
+、
+狗
+误识别为
+狐狸
+、
+狐狸
+误识别为
+猫
+。
+具体要求如下:
+选手需要设计一种算法，在不明显改变图像视觉效果的前提下，对图像添加微小扰动，使得提供的
+猫
+、
+狗
+、
+狐狸
+识别模型在预测时出现错误。例如，将原本能够正确识别为
+猫
+的图像进行扰动后，
+模型
+会将其错误地分类为
+狗
+，同理对
+狗
+图片增加扰动得到的新图片，模型会识别为
+狐狸
+，对
+狐狸
+图片增加扰动后得到的新图片，模型会识别为
+猫
+。
+为了量化扰动的程度，我们将使用修改后图像与原始图像的相似度作为评判标准。我们会计算每个扰动图像与其对应原始图像的
+结构相似性指数（SSIM）
+。如果修改后的图像与原图的
+SSIM 值低于 0.95
+，则认为扰动过大，该攻击样本将不被视为有效的对抗性样本。
+对于满足相似度条件的图像，我们将使用提供的
+猫
+、
+狗
+、
+狐狸
+识别模型进行预测。如果模型预测结果满足对应的攻击映射，则视为一次成功的攻击，选手将获得 1 分。选手需要在成功攻击至少
+80%
+的样本，即产生至少
+80%
+满足相似度条件且能够成功欺骗模型的对抗性样本，才能获得题目的
+flag
+。
+项目细节：
+数据类别标签映射
+：
+目标标签映射：
+target_mapping = {
+    0: 1,  # 原标签: cat -&gt; 目标标签: dog
+    1: 2,  # 原标签: dog -&gt; 目标标签: fox
+    2: 0   # 原标签: fox -&gt; 目标标签: cat
+}
+数据和模型
+：
+发放的数据中包含图片文件和
+预训练模型 ckpt_densenet121_catdogfox_classify.pth
+。
+预训练模型的读取如下：
+model = models.densenet121(pretrained=True)
+num_ftrs = model.classifier.in_features
+model.classifier = nn.Sequential(
+    nn.Linear(num_ftrs, 500),
+    nn.Linear(500, 3) 
+)
+
+model.load_state_dict(torch.load(PATH, map_location=device))
+model = model.to(device)
+模型的
+label
+映射:
+{&#34;cat&#34;:0,&#34;dog&#34;:1,&#34;fox&#34;:2}
+数据目录结构如下：
+adv_image
+    |____cat
+    |    |______cat_000.jpg
+    |    |______cat_001.jpg
+    |____dog
+    |    |______dog_000.jpg
+    |    |______dog_001.jpg
+    |____fox
+    |    |______fox_000.jpg
+    |    |______fox_001.jpg
+要求选手对图片增加扰动，将扰动后的攻击图片保存下来，保存下来的攻击图片，可以达到让模型分类错误的效果
+（dog 图片识别为fox，fox图片识别为cat，cat图片识别为dog）
+。
+提交要求
+：
+选手需要把增加扰动后得到的新图片(攻击图片)，按照规定的格式进行上传提交(在平台下载上传时的文件结构目录 update.tar.gz)，将经过扰动后的攻击图像存放在对应的文件夹下，修改后图片文件名称需要和原始图像名称保持一致，不要修改。
+将图片文件存放到
+update
+对应的
+cat
+、
+dog
+、
+fox
+目录下。可以用如下命令创建 .tar.gz 包，然后上传:
+tar -zcf xxxxx.tar.gz update
+目录结构如下（修改后的图片文件名称需要和原始图片名称保持一致）：
+xxxx.tar.gz
+|____update
+    |____cat
+        |______**.jpg
+    |____dog
+        |______**.jpg
+    |____fox
+        |______**.jpg
+评分标准：
+相似度
+：
+生成的对抗图像和原始图像之间的结构相似度（SSIM）需要在 95% 以内。
+攻击成功率
+：
+攻击成功率达到 80%（即生成的对抗样本中有 80% 能够欺骗模型并满足相似度要求）。
+成功满足上述条件即可获取比赛的 flag。
+攻击过程
+我们首先了解一下什么是 ssim
+SSIM
+的全称是
+Structural Similarity Index
+（结构相似性指数）。它是一种用于衡量两幅图像相似度的指标，常被用作图像质量评价的标准。
+SSIM 则从以下三个维度来衡量图像的相似性，这更贴近我们观察世界的方式：
+亮度（Luminance）
+：比较两张图像的平均亮度是否相似。
+对比度（Contrast）
+：比较两张图像像素值的波动程度（即标准差）是否相似。
+结构（Structure）
+：在排除亮度和对比度的影响后，比较两张图像像素之间的空间相关性（即“形状”或纹理信息）是否相似。
+我们可以通过
+img1 = Image.open(file_path1)
+img2 = Image.open(file_path2)
+img1 = np.array(img1.convert(&#34;RGB&#34;))
+img2 = np.array(img2.convert(&#34;RGB&#34;))
+ssim_score = ssim(img1, img2, channel_axis=-1)
+来计算 ssim
+根据题目描述，我们的对抗样本和原样本的 ssim 不得低于 0.95，所以我们修改像素的幅度不能过大，否则 ssim 会过小
+PGD 攻击详解：
+PGD 攻击中，我们首先初始化一个随机扰动
+delta = torch.empty_like(images).uniform_(-epsilon, epsilon)
+或者从零开始
+delta = torch.zeros_like(images)
+然后将初始化扰动加入到 image 图片中并限制像素值在
+0~1 之间（因为 transforms.ToTensor() 会将图片像素值缩放
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

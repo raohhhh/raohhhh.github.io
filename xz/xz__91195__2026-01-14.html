@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CVE-2026-21877：n8n Git 节点远程代码执行漏洞 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>CVE-2026-21877：n8n Git 节点远程代码执行漏洞</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：CVE-2026-21877 ：n8n Git 节点远程代码执行漏洞</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-14
+ · 作者：waxia · <a href="https://xz.aliyun.com/news/91195" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：n8n 是开源工作流自动化平台，凭借其 AI Agent 节点已成为当前 AI Agent 编排与部署的主流基础设施之一，大量智能体工作流及其凭证（API Key、数据库连接、第三方服务凭据等）运行于其上。CVE-2026-21877 是 n8n Git 节点中的远程代码执行（RCE）漏洞，受影响版本为 1.121.2 及以下（原文标注 0.121.2，结合修复版本 1.121.3 推断应为 1.121.2），经过认证的攻击者可利用 n8n 服务执行恶意代码，可能导致全面入侵，自托管实例与 n8n 云实例均受影响。由于 n8n 广泛承载 AI Agent 工作流，该 RCE 漏洞直接威胁 AI Agent 平台与智能体基础设施的安全。
+
+时间线：2025 年，n8n 修复同类 Git 节点漏洞 CVE-2025-65964，并在 1.119.2 版本引入默认禁用 Git 钩子执行的防护机制（通过 simpleGit 强制设置 core.hooksPath 指向 /dev/null，仅当环境变量 N8N_GIT_NODE_ENABLE_HOOKS 显式启用时才放开）；2026 年 1 月上旬，安全厂商披露 CVE-2026-21877；2026 年 1 月 14 日，本文发布并对漏洞原理进行分析；官方在 1.121.3 版本完成修复。
+
+攻击原理：（1）路径验证根本缺陷——Git 节点通过 getNodeParameter 直接获取用户完全控制的 repositoryPath 参数，且没有任何安全检查；（2）恶意目录构造——clone 操作先以 access 检查路径是否存在，不存在则调用 mkdir 创建目录，攻击者可借此构造任意恶意目录结构，将恶意文件不经校验直接上传至 .git/hooks/ 目录；（3）防护绕过（该漏洞最精妙之处）——1.119.2 引入的 core.hooksPath=/dev/null 防护被完全绕过，原因有三：其一，Git 钩子执行优先级上，Git 会优先检查仓库本地 .git/hooks/ 目录、之后才考虑 core.hooksPath 配置，直接写入 .git/hooks/ 的脚本具有最高优先级；其二，core.hooksPath 通常作用于全局或系统级，而 Git 在仓库本地执行操作时对 .git/hooks/ 的检查是硬编码行为，不受该配置影响；其三，.git/hooks/ 是 Git 最原始的钩子机制，享有最高级别的信任。
+
+攻击详情：利用前提为攻击者持有 n8n 实例的有效认证凭证（认证后利用）。攻击者构造 Git 节点的 clone 操作，将 repositoryPath 指向包含恶意目录结构的路径，借助 mkdir 的目录创建能力使恶意脚本落入目标 .git/hooks/ 目录；后续 Git 操作触发钩子执行时，恶意代码以 n8n 服务权限运行，实现远程代码执行。得手后攻击者可窃取工作流中存储的各类凭证、篡改或劫持运行于平台上的 AI Agent 工作流，进而实现对实例及其下游系统的全面入侵。
+
+攻击特征：（1）认证后 RCE——非未授权利用，需先获得实例访问权限，但一旦得手即可完全接管；（2）滥用合法机制——借助 Git 原生钩子机制执行代码，载荷伪装为正常钩子脚本，隐蔽性强；（3）防护对抗性鲜明——专门绕过上一轮 core.hooksPath 重定向加固，与 CVE-2025-65964 构成同一攻击面上的持续攻防演化，属于典型的补丁绕过式漏洞；（4）影响面广——自托管与 n8n 云实例均受波及；（5）修复思路转变——官方从黑名单式禁用钩子转向白名单式路径校验，在 Git 节点操作前调用通用函数检查仓库路径，越权即阻断。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T00:37:44</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>CVE-2026-21877 ：n8n Git 节点远程代码执行漏洞</p>
+    <div class="analysis" style="white-space:pre-wrap;">前言
+最近n8n的漏洞挺多的，恰好看到
+https://xz.aliyun.com/news/91090
+这篇25年的Git 节点 RCE 漏洞分析，一查发现还有个CVE-2026-21877，于是来了兴趣
+1. 漏洞概述
+N8N 是一个开源的工作流程自动化平台。在0.121.2及以下版本中，经过认证的攻击者可能能够使用n8n服务执行恶意代码。这可能导致全面入侵，并可能影响自托管和n8n云实例。这个问题在1.121.3版本中修复了。
+2. 漏洞分析
+在受影响的版本中，Git节点的文件写入功能存在根本性的路径验证缺陷：
+const repositoryPath = this.getNodeParameter(&#39;repositoryPath&#39;, itemIndex, &#39;&#39;) as string;
+这里直接获取了用户完全控制的路径，且没有任何安全检查
+if (operation === &#39;clone&#39;) {
+            try {
+                await access(repositoryPath);
+            } catch (error) {
+                await mkdir(repositoryPath); 
+            }
+        }
+根据用户输入的路径创建目录，从而创建恶意目录结构，直接将我们的文件不用经过检验上传至.git/hook/目录下执行
+该漏洞最精妙之处在于它与n8n早期安全加固措施的对抗。在2025年，n8n曾修复一个类似的Git节点漏洞（CVE-2025-65964），并在1.119.2版本中引入了
+默认禁用Git钩子执行
+的防护机制。
+修复原理
+：
+// 1.119.2 版本的防护措施
+const gitConfig = {
+  &#39;core.hooksPath&#39;: process.env.N8N_GIT_NODE_ENABLE_HOOKS 
+    ? undefined  // 用户显式启用时才允许
+    : &#39;/dev/null&#39; // 默认禁用钩子
+};
+
+const git = simpleGit({
+  config: gitConfig,  // 强制设置 core.hooksPath
+});
+然而，CVE-2026-21877
+完全绕过了这一防护
+。原因在于：
+Git钩子执行优先级
+：Git在执行钩子时，会优先检查仓库本地
+.git/hooks/
+目录，然后才会考虑
+core.hooksPath
+配置。直接写入
+.git/hooks/
+的脚本具有最高优先级。
+配置作用域差异
+：
+core.hooksPath
+配置通常作用于全局或系统级，但Git在仓库本地执行操作时，对
+.git/hooks/
+的检查是硬编码行为，不受该配置影响。
+信任边界差异
+：
+core.hooksPath
+机制允许重定向钩子位置，是Git的安全特性之一。但攻击者直接写入
+.git/hooks/
+，这是Git最原始的钩子机制，享有最高级别的信任。
+5. 修复方案分析
+5.1 官方修复（n8n 1.121.3）
+在Git节点操作前新增调用，利用现有通用函数检查仓库路径，若越权则阻断，以此修复漏洞。
+参考：
+https://github.com/Ashwesker/Ashwesker-CVE-2026-21877
+https://www.venusgroup.com.cn/new_type/aqtg/20260108/29069.html
+https://xz.aliyun.com/news/91090</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

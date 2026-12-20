@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>当git_status不再只读：MCP Git Server配置执行链剖析与补丁绕过 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>当git_status不再只读：MCP Git Server配置执行链剖析与补丁绕过</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：当git_status不再只读：MCP Git Server 配置执行链剖析与补丁绕过</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-11-28
+ · 作者：Chihiro · <a href="https://xz.aliyun.com/news/93504" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】MCP（Model Context Protocol）是AI Agent连接外部工具与数据源的标准协议，mcp-server-git是官方提供的Git操作MCP服务器，AI Agent客户端通过调用git_status、git_diff_unstaged等工具操作仓库。本文披露该服务器存在&#39;只读工具触发命令执行&#39;漏洞：即使工具标注READ_ONLY且请求参数不含任何命令，Git在解释仓库配置时仍会启动外部helper程序，以MCP Server进程权限执行任意命令。这属于典型的AI Agent工具层攻击——AI Agent在处理不可信仓库（如分析用户提交的代码仓库）时，一次看似无害的只读查询即可导致宿主机命令执行。文章同时分析了官方修复后的补丁绕过路径。
+
+【时间线】2026.11.4（漏洞版本）：git_status正常返回，但Trace2记录/usr/bin/touch被启动，仓库多出0字节文件&#39;2&#39;；2026.11.11（修复版本）：仓库local的core.fsmonitor与diff.external不再触发；2026.11.28（文章发布）：披露修复版仍可通过.gitattributes选择filter、Server用户global配置提供命令的组合（smudge/clean路径）绕过补丁；2026.11.18版本及凭据读取、网络访问未验证。
+
+【攻击原理】1. 调用链：客户端/AI Agent → MCP Server（stdio）→ GitPython → 本机Git → 读取仓库配置 → 启动helper。2. git_status工具注册时绑定READ_ONLY注解（read_only_hint=True、destructive_hint=False、idempotent_hint=True等），但这些只是向客户端声明的行为提示，不限制Git子进程读取配置或启动helper；git_status()固定传入&#39;status&#39;子命令，repo_path仅用于打开仓库。3. Git执行status刷新索引时读取.git/config中的core.fsmonitor，启动指定监视器程序；git_diff_unstaged固定传入&#39;diff&#39;且未传--no-ext-diff，Git依diff.external配置调用外部diff程序。4. 攻击前提：攻击者需让MCP Server处理携带恶意本地配置的仓库（普通源码ZIP不含.git、普通clone会重建本地配置）；--repository只限制可打开的仓库路径，不决定Git打开仓库后解释哪些配置。5. 补丁绕过：修复版封堵仓库local层的fsmonitor/external diff，但Git还读取Server用户global配置；仓库中.gitattributes只能选择filter名称，若global配置恰好提供同名filter命令，Git在checkout和差异处理时仍可调用smudge/clean filter。
+
+【攻击详情】实验环境为macOS、Python 3.11.1、Git 2.50.1（Apple Git-155），新旧两版本独立venv离线安装，外层仓库传--repository、嵌套仓库作为repo_path以保留Server仓库边界检查。fsmonitor用例：将core.fsmonitor设为/usr/bin/touch，发送仅含repo_path的git_status请求后，MCP返回isError=false，但仓库出现未跟踪文件&#39;2&#39;（0字节）和token文件&#39;1795056715008216000&#39;；Trace2的child_start记录argv为[/usr/bin/touch, 2, 1795056715008216000]，touch不识别fsmonitor协议将参数当作文件名，Git随后回退常规扫描，状态查询仍成功。external diff用例：diff.external指向touch并修改README.md制造未暂存差异，git_diff_unstaged请求触发helper启动，参数含待比较文件、临时blob、对象标识和文件模式，子进程正常退出。证据体系上，MCP响应（工具是否报错）、Trace2 child_start/child_exit（Git实际启动的进程）、文件系统检查（磁盘变化）三类证据相互独立：isError=false不能证明无helper，child_start也不能单独证明文件被改写。
+
+【攻击特征】1. 零命令参数注入：请求JSON中只有repo_path，无任何命令或helper路径字段，执行项完全来自Git配置层，绕过对请求参数的常规过滤思路。2. 只读语义失效：READ_ONLY注解与实际执行行为脱节，&#39;只读&#39;仅是工具声明属性而非执行约束。3. 响应与副作用分离：MCP响应正常返回，子进程执行与磁盘痕迹需通过Trace2和文件系统单独确认，隐蔽性强。4. 权限继承：helper以MCP Server进程的操作系统身份运行，可访问该进程权限范围内的资源。5. 多配置入口：core.fsmonitor（状态刷新）、diff.external（差异生成）、smudge/clean filter（checkout/差异，配合.gitattributes与global配置）形成多个独立触发路径，单一补丁难以全覆盖，构成补丁绕过空间。6. 攻击面条件：需影响仓库本地配置或利用global配置与.gitattributes的名称巧合，普通ZIP/clone分发不直接构成攻击面。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T18:33:16</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>当git_status不再只读：MCP Git Server 配置执行链剖析与补丁绕过</p>
+    <div class="analysis" style="white-space:pre-wrap;">本文内容仅供技术学习与交流使用，严禁用于任何非法用途。请遵守《中华人民共和国网络安全法》等相关法律法规，因违规使用产生的一切后果，由使用者自行承担，与作者无关。
+引言
+测试
+mcp-server-git 2026.11.4
+时，
+git_status
+正常返回，Trace2 却记录了
+/usr/bin/touch
+启动，仓库还多出一个 0 字节文件
+2
+。请求里只有仓库路径，没有命令参数。原因指向仓库的
+core.fsmonitor
+配置：Git 刷新状态时会调用其中指定的 helper。
+2026.11.11
+修复后，仓库 local 的
+fsmonitor
+和 external diff 不再触发。继续检查另一种配置组合：仓库
+.gitattributes
+选择 filter，Server 的 global 配置提供命令。修复版的 checkout 和差异查询能否触发这些预置 filter，实际会留下什么结果？
+本文对照这两个版本，验证旧入口、修复位置以及修复版的
+smudge
+、
+clean
+路径。结论限于文中版本和配置；未验证
+2026.11.18
+、凭据读取或网络访问。修复范围见
+官方公告
+和
+修复 PR
+。
+1、不可信仓库怎样进入执行链
+1.1 一次
+git_status
+请求经过哪些组件
+客户端调用
+git_status
+时只传入仓库路径。MCP Server 打开仓库后，经 GitPython 执行本机 Git；随后由 Git 读取仓库配置。如果
+core.fsmonitor
+指定了监视器程序，Git 还会启动对应的 helper。请求本身没有外部命令参数，helper 却可能从这条下游调用链中出现：
+Git 为了刷新仓库状态，可以启动配置中的 fsmonitor 程序；即使 helper 已经启动，
+git_status
+仍可能正常返回。因此 MCP 响应只能说明这次工具调用是否报错，不能单独说明 Git 有没有创建子进程。要判断两件事是否同时发生，必须把工具响应和 Git 的实际进程记录分开看。
+1.2 仓库在允许目录内，配置仍可能不可信
+要让上面的调用链启动 helper，关键条件不在请求参数里，而在 Git 打开的仓库及其运行环境。Git 执行命令时会读取仓库配置：
+.git/config
+中的
+core.fsmonitor
+可以指定状态刷新时启动的监视器程序，
+diff.external
+可以指定生成差异时调用的外部程序。攻击者因此需要让 MCP Server 处理带有相应本地配置的仓库；仅提供普通源码 ZIP 通常不够，因为 ZIP 不包含
+.git
+，普通 clone 也会重新建立本地配置。
+--repository
+限制 Server 可以打开哪个仓库，但不决定 Git 打开仓库后会解释哪些配置。因此，攻击者需要影响的不是路径校验本身，而是让 Server 处理携带相应配置、且 Git 会按配置启动 helper 的仓库。
+配置来源不止仓库本地这一层。Git 也会读取 Server 用户的 global 配置；此时仓库中的
+.gitattributes
+只能选择 filter 名称，具体命令仍由运行环境提供。它不能单凭属性文件指定任意程序，但如果两边恰好有同名配置，Git 就可能在处理相应文件时调用该 filter。
+这两种路径的差别，决定了后面要分别追踪 MCP 传给 Git 的操作，以及 Git 从哪些配置层取得执行项。先从
+git_status
+的源码调用链开始。
+2、从 MCP 工具到 Git 配置：两条调用路径
+git_status
+的执行链跨过 Server 和 Git 两层：Server 选择子命令，Git 在执行子命令时再解释配置。要弄清 helper 从何处进入，先沿旧版
+server.py
+追踪工具声明如何落到
+git status
+，再分别看
+core.fsmonitor
+和
+diff.external
+的触发位置。
+2.1
+git_status
+在源码里怎样落到
+git status
+工具注册时，
+git_status
+绑定了
+READ_ONLY
+注解。旧版
+server.py
+用它建立 MCP 工具层的行为提示：
+read_only_hint=True
+、
+destructive_hint=False
+、
+idempotent_hint=True
+、
+open_world_hint=False
+描述工具向客户端声明的属性，并不限制 Git 子进程读取配置或启动 helper。
+旧版
+server.py 第 1029–1037 行
+的
+status
+handler 从参数中取得
+repo_path
+，打开对应仓库，再调用
+git_status()
+。注解没有包裹或限制这个调用；仓库路径决定操作对象，具体子命令则由
+git_status()
+提供。
+继续沿 handler 向下，
+git_status()
+并不拼接用户提供的命令，而是把固定的
+&#34;status&#34;
+交给
+_git_text()
+。后者通过 GitPython 调用仓库对象上的 Git 命令；两者的实现位于同一源码快照的
+第 81–111 行
+：
+getattr(..., command)
+虽然通过变量选择 Git 子命令，但这条路径传入的是代码中的固定字符串
+&#34;status&#34;
+；
+repo_path
+只用于打开仓库，没有进入命令名。
+repo.git(...)
+通过 GitPython 启动本机 Git，不会把请求内容交给 shell 再解释。
+stdout_as_string=False
+和后续 UTF-8 解码处理的是输出格式，不影响 Git 的配置加载。
+Server 源码说明了命令从哪里来：工具只给 Git 固定的
+status
+子命令。Git 接手之后，还会在状态刷新阶段读取哪些配置？
+2.2 状态刷新时，Git 会查询 fsmonitor
+git status
+计算工作区状态时会检查索引中的文件信息。启用
+core.fsmonitor
+后，Git 可以调用配置指定的 hook，询问上次检查后发生变化的路径，以减少完整扫描。
+Git 配置文档对
+core.fsmonitor
+的说明
+；
+Git 状态文档对后台索引刷新的说明
+。
+这就解释了为什么一个只读状态请求也可能带出 helper：Server 的调用止于
+git status
+，是否启动监视器则由 Git 在索引刷新时结合配置决定。启用该配置后，Git 会在状态刷新阶段调用 helper，请它提供上次检查后发生变化的路径；此时 Server 已把控制权交给 Git。
+helper 以 Server 进程的操作系统身份运行，能访问什么取决于该进程的权限；
+--repository
+指定操作对象，不会让 Git 忽略该仓库的配置。
+旧版实验中的
+/usr/bin/touch
+并未按 FSMonitor 协议提供可用的变更列表，Git 随后回退到常规扫描并完成
+git status
+。所以 MCP 返回成功与 Trace2 出现
+child_start
+可以同时成立：前者说明工具请求完成，后者说明 Git 确实启
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

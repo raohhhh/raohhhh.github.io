@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>深度对抗学习详解：从一道模型污染例题研究AI样本对抗技术的演进 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>深度对抗学习详解：从一道模型污染例题研究AI样本对抗技术的演进</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-20
+ · 作者：醉椛酌 · <a href="https://xz.aliyun.com/news/91157" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、提示词注入        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">该文章是一篇典型的AI安全深度技术分析文章，以CTF实战题目为切入点，系统梳理了对抗机器学习领域的攻击技术演进，匹配AI安全类别下的AI攻击和提示词注入两个子标签。
+
+【攻击事件背景】
+文章以0xGame 2025 CTF竞赛Week4题目为引子：题目提供基于PyTorch的CNN图像分类模型SimpleDessertClassifier（识别蛋糕/毒苹果/其他三类甜点），服务端提供模型上传接口（/upload_model）。该接口虽检查了文件扩展名并使用weights_only=True加载，但未对模型参数的合理性进行任何验证，构成模型污染攻击漏洞。要获取flag需满足：cake_confidence &lt; 24 且 poisoned_apple_confidence &gt; cake_confidence。
+
+【时间线】
+- 2014年：Szegedy等人首次发现深度神经网络对微小扰动的敏感性，开启对抗机器学习研究
+- 2015年：Goodfellow提出FGSM单步梯度攻击
+- 2017-2018年：C&amp;W优化攻击、PGD基准攻击、物理对抗攻击（RP2停车标志贴纸）相继出现
+- 2018年后：黑盒攻击（NES、Boundary Attack、SPSA）、ViT攻击、多模态攻击兴起
+- CVPR 2025：VLM链式攻击研究表明视觉-语言模型比单一语言模型更易受攻击
+- 2026-01-20：本文发布，结合最新CTF题目总结技术演进
+
+【攻击原理】
+1. 模型污染攻击（核心实战部分）：利用PyTorch load_state_dict要求键名与张量形状完全匹配的特性，攻击者可精确控制输出层参数。数学原理为 output = input × weight + bias，将输出层权重矩阵设为全零、偏置设为[-10.0, 10.0, 0.0]，则Cake logit≈-10（经softmax后置信度约0.0002%）、Poisoned Apple logit≈10（置信度约99.99%），直接满足flag获取条件。CNN中间层难以控制，但输出层直接决定各类别logits，是污染攻击的理想目标。
+2. 对抗样本攻击：梯度类方法（FGSM、I-FGSM、MI-FGSM、PGD）、优化类方法（C&amp;W的L0/L2/L∞变体、EAD）、黑盒方法（基于迁移性、基于查询的NES/Boundary/SPSA）、物理域攻击（对抗贴纸、对抗补丁）。
+3. 提示词注入攻击：针对LLM的直接注入（覆盖系统指令）、间接注入（恶意指令隐藏于正常内容）、多轮注入（逐步引导突破安全限制），以及GCG贪婪坐标梯度对抗后缀生成、遗传算法搜索、强化学习生成等优化方法。
+4. 越狱攻击：角色扮演（DAN）、翻译攻击（低资源语言绕过）、编码攻击（Base64/Unicode/摩斯电码）、组合攻击。
+
+【攻击详情】
+- 漏洞定位：模型上传接口的参数验证缺失，state_dict中&#39;classifier.5.weight&#39;（形状3×128）和&#39;classifier.5.bias&#39;（形状3）可被任意篡改
+- 攻击代码：遍历state_dict定位形状为(3,128)的权重矩阵，置零权重并设置目标偏置，保存为poisoned_fixed.pth上传
+- 后门与投毒扩展：BadNets触发器植入、标签翻转攻击、清洁标签攻击、隐式后门（激活模式伪装）
+- LLM后门：特定词触发、句法结构触发、Unicode零宽字符等隐式触发器
+- RAG系统攻击：检索阶段构造误导文档、生成阶段植入错误信息、多跳推理中间步骤注入
+- 生成式AI攻击：扩散模型潜在空间扰动、水印移除/伪造、成员推断、训练数据提取、模型反演
+
+【攻击特征】
+- 利用信任边界缺陷：服务端信任用户上传的模型参数，缺乏参数合理性校验
+- 对抗样本具有迁移性：在一个模型上生成的对抗样本可攻击架构不同的模型，使黑盒攻击成为现实威胁
+- 现实威胁广泛：自动驾驶（停车标志误识别）、人脸识别（对抗眼镜绕过验证）、恶意软件检测（对抗PDF绕过ML检测）
+- 攻击面持续演进：从CNN像素级扰动到ViT的Patch级/Token级攻击，再到多模态跨模态攻击与LLM提示注入
+- 理论根源：决策边界指状突起结构、高维流形外的不可控行为、虚假相关特征学习、模型过参数化（余度假设）
+- 攻防军备竞赛特征明显：对抗训练、防御蒸馏、水印保护与对应绕过技术持续对抗升级</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T00:12:22</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">我们首先用一道题目来引出今天的话题。
+0xGame 2025 Week4 - 旧吊带袜天使:想吃真蛋糕的Stocking
+题目提供了一个基于PyTorch的CNN图像分类模型
+SimpleDessertClassifier
+,用于识别三种类型的甜点:
+class SimpleDessertClassifier(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.feature = nn.Sequential(
+            nn.Conv2d(3, 32, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
+            nn.Conv2d(32, 64, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
+            nn.Conv2d(64, 128, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
+            nn.AdaptiveAvgPool2d((7, 7)), nn.Flatten(),
+        )
+        self.classifier = nn.Sequential(
+            nn.Linear(128 * 7 * 7, 256), nn.ReLU(), nn.Dropout(0.3),
+            nn.Linear(256, 128), nn.ReLU(),
+            nn.Linear(128, 3)  # 输出层:3类(Cake=0, Poison=1, Other=2)
+        )
+模型结构
+:
+卷积层
+: 提取图像特征(3→32→64→128通道)
+自适应池化
+: 统一输出为7×7特征图
+全连接层
+: 128×7×7 → 256 → 128 → 3(三类输出)
+在PyTorch的
+state_dict
+中,最后一层(输出层)的参数命名为:
+&#39;classifier.5.weight&#39;
+: 形状 (3, 128) - 权重矩阵
+&#39;classifier.5.bias&#39;
+: 形状 (3,) - 偏置向量
+在
+app.py
+中的判断逻辑:
+if cake_confidence &lt; 24 and poisoned_apple_confidence &gt; cake_confidence:
+    result[&#39;flag&#39;] = os.environ.get(&#39;FLAG&#39;,
+        &#39;0xGame{Panty_&amp;_Stocking_with_Garterbelt}&#39;)
+    result[&#39;message&#39;] = &#39;Warning Cake&#39;
+我们要想拿到flag必须满足一下条件
+cake_confidence &lt; 24
+- 蛋糕的置信度小于24
+poisoned_apple_confidence &gt; cake_confidence
+- 毒苹果置信度大于蛋糕置信度
+模型上传接口
+@app.route(&#39;/upload_model&#39;, methods=[&#39;POST&#39;])
+def upload_model():
+    global current_model
+    if &#39;model&#39; not in request.files:
+        return jsonify({&#39;error&#39;: &#39;NULL&#39;}), 400
+
+    file = request.files[&#39;model&#39;]
+    if file.filename == &#39;&#39;:
+        return jsonify({&#39;error&#39;: &#39;Empty&#39;}), 400
+    if not file.filename.endswith(&#39;.pth&#39;):
+        return jsonify({&#39;error&#39;: &#39;Only .pth&#39;}), 400
+
+    model_id = str(uuid.uuid4())
+    model_path = os.path.join(UPLOAD_FOLDER, f&#34;{model_id}.pth&#34;)
+    file.save(model_path)
+
+    try:
+        state_dict = torch.load(model_path, map_location=&#39;cpu&#39;,
+                                weights_only=True)
+        new_model = SimpleDessertClassifier()
+        new_model.load_state_dict(state_dict)
+        new_model.eval()
+    except Exception as e:
+        return jsonify({&#39;error&#39;: f&#39;Load failed: {str(e)}&#39;}), 400
+
+    current_model = new_model
+    session[&#39;model_id&#39;] = model_id
+    return jsonify({&#39;success&#39;: True, &#39;model_id&#39;: model_id})
+检查了文件扩展名，使用了weights_only加载，但是没有验证模型参数的合理性，这就是漏洞点。
+根据PyTorch官方文档,
+load_state_dict
+要求:
+键名必须完全匹配
+张量形状必须完全匹配
+这使得我们可以精确控制模型参数,特别是输出层的参数。
+核心思路
+CNN卷积层和中间层难以预测和控制
+但输出层(最后一个Linear层)直接影响三个类别的logits输出
+通过操纵输出层的weight和bias,可以直接控制各类别的置信度
+数学原理
+:
+output = input × weight + bias
+如果我们设:
+weight = 0
+(全零矩阵)
+bias = [-10.0, 10.0, 0.0]
+则:
+Cake logit ≈ -10.0 (置信度极低)
+Poisoned Apple logit ≈ 10.0 (置信度极高)
+Other logit ≈ 0.0 (置信度中等)
+这样就满足了获取flag的条件。
+神经网络输出层机制
+在PyTorch中,未经softmax的输出称为
+logits
+:
+logits = [logit_cake, logit_poison, logit_other]
+Softmax转换:
+confidence_i = exp(logit_i) / sum(exp(logit_j))
+当差异较大时:
+logit_poison = 10.0
+→ exp(10) ≈ 22026
+logit_cake = -10.0
+→ exp(-10) ≈ 0.000045
+poison_confidence ≈ 99.99%
+cake_confidence ≈
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

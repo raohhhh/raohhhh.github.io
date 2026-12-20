@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>一次ComfyUI第三方未授权凭据访问分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>一次ComfyUI第三方未授权凭据访问分析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-18
+ · 作者：shusanyal · <a href="https://xz.aliyun.com/news/91272" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：ComfyUI是当前广泛使用的开源AI图像生成前端（基于Stable Diffusion的节点式工作流工具），ComfyUI-Manager是其生态中装机量极高的扩展组件，负责插件管理以及与OpenArt、YouML、Matrix、ComfyWorkflows等第三方平台的账号/密钥集成。该组件存在未授权凭据访问漏洞：只要用户在ComfyUI中配置过第三方Key，攻击者即可通过完全未鉴权的HTTP接口直接读取甚至覆盖这些凭据，属于针对AI应用基础设施的攻击面暴露问题。
+
+时间线：文章发布于2026-01-18，属于漏洞成因分析与复现类报告。漏洞代码位于ComfyUI-Manager的glob/share_3rdparty.py第127-178行，涉及/manager/get_openart_auth、/manager/set_openart_auth、/manager/get_matrix_auth、/manager/youml/settings（GET/POST）、/manager/get_comfyworkflows_auth等多个路由端点。
+
+攻击原理：漏洞成因是三类缺陷叠加：①敏感凭据（.openart_key、matrix_auth、comfyworkflows_sharekey、.youml等文件）以明文形式落盘存储于core.manager_files_path目录；②读取接口直接将密钥/账号密码通过JSON响应返回给任意调用方，写入接口允许任意调用方覆盖密钥或配置；③路由注册处未见任何登录态/Token/来源IP校验逻辑，也无管理员权限判断，即/manager/*管理面默认对匿名请求完全开放。
+
+攻击详情：攻击者仅需向目标ComfyUI实例发送单个HTTP GET请求（如GET /manager/get_openart_auth），若目标已配置第三方Key，接口即以JSON形式返回明文openart_key；通过POST /manager/set_openart_auth还可用任意值覆盖密钥。危害包括：OpenArt API Key泄露导致额度消耗与资源滥用；YouML配置被恶意篡改可能引入错误路由/恶意参数，影响业务稳定性；Matrix、ComfyWorkflows等同类凭据接口同样暴露，存在进一步扩大攻击面的风险。
+
+攻击特征：①攻击门槛极低——无需任何凭据、漏洞利用链或复杂前置条件，单个未认证HTTP请求即可完成凭据窃取；②属于典型的缺失认证/授权（Missing Authentication）与敏感信息明文存储（CWE-306/CWE-312类）组合缺陷；③影响面取决于ComfyUI服务暴露程度，若实例监听0.0.0.0或可经公网/内网直达（默认端口8188），任何能访问该端口的主体均可利用；④写入接口被滥用可实现凭据篡改与配置投毒，具备一定的持久化影响潜力；⑤由于缺乏审计日志，事后追溯困难。
+
+修复建议（文章给出）：为/manager/*管理端点统一引入强制鉴权（服务端会话/Token+CSRF防护）并默认拒绝匿名访问；对凭据读写接口做权限分级（仅管理员可读写）；写入接口增加输入校验与审计日志（记录操作者、时间、来源IP、变更内容摘要）；敏感凭据避免明文落盘，改用系统密钥链/加密存储并限制文件权限；必要时增加网络侧访问控制（仅本地回环/内网、反向代理鉴权、IP白名单等）。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T00:24:31</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">简介
+ComfyUI-Manager是一个用于提升 ComfyUI 使用体验的扩展组件，如设置了第三方设置第三方key，可通过该未授权获得。
+​
+位置
+代码位置
+:
+glob/share_3rdparty.py
+第127-178行
+接口
+：/manager/get_openart_auth
+成因分析
+关键问题点：
+敏感数据以明文形式存储在 core.manager_files_path 目录下的本地文件中(例如 .openart_key、matrix_auth、comfyworkflows_sharekey、.youml)。
+读取接口直接将密钥/账号密码通过 JSON 返回给调用方；写入接口允许任意调用方覆盖密钥或配置。
+路由注册处未见任何登录态/Token/来源 IP 的校验逻辑，也未见管理员权限判断。
+@PromptServer.instance.routes.get(&#34;/manager/get_openart_auth&#34;)
+async def api_get_openart_auth(request):
+    # print(&#34;Getting stored Matrix credentials...&#34;)
+    openart_key = get_openart_auth()
+    if not openart_key:
+        return web.Response(status=404)
+    return web.json_response({&#34;openart_key&#34;: openart_key})
+
+
+@PromptServer.instance.routes.post(&#34;/manager/set_openart_auth&#34;)
+async def api_set_openart_auth(request):
+    json_data = await request.json()
+    openart_key = json_data[&#39;openart_key&#39;]
+    with open(os.path.join(core.manager_files_path, &#34;.openart_key&#34;), &#34;w&#34;) as f:
+        f.write(openart_key)
+    return web.Response(status=200)
+
+
+@PromptServer.instance.routes.get(&#34;/manager/get_matrix_auth&#34;)
+async def api_get_matrix_auth(request):
+    # print(&#34;Getting stored Matrix credentials...&#34;)
+    matrix_auth = get_matrix_auth()
+    if not matrix_auth:
+        return web.Response(status=404)
+    return web.json_response(matrix_auth)
+
+
+@PromptServer.instance.routes.get(&#34;/manager/youml/settings&#34;)
+async def api_get_youml_settings(request):
+    youml_settings = get_youml_settings()
+    if not youml_settings:
+        return web.Response(status=404)
+    return web.json_response(json.loads(youml_settings))
+
+
+@PromptServer.instance.routes.post(&#34;/manager/youml/settings&#34;)
+async def api_set_youml_settings(request):
+    json_data = await request.json()
+    set_youml_settings(json.dumps(json_data))
+    return web.Response(status=200)
+
+
+@PromptServer.instance.routes.get(&#34;/manager/get_comfyworkflows_auth&#34;)
+async def api_get_comfyworkflows_auth(request):
+    # Check if the user has provided Matrix credentials in a file called &#39;matrix_accesstoken&#39;
+    # in the same directory as the ComfyUI base folder
+    # print(&#34;Getting stored Comfyworkflows.com auth...&#34;)
+    comfyworkflows_auth = get_comfyworkflows_auth()
+    if not comfyworkflows_auth:
+        return web.Response(status=404)
+    return web.json_response({&#34;comfyworkflows_sharekey&#34;: comfyworkflows_auth})
+OpenArt API Key
+泄露导致额度消耗、资源滥用；
+YouML
+配置被恶意篡改，可能引入错误路由
+/
+恶意参数，影响业务稳定性；
+若同类接口扩展到更多第三方凭据（如 Matrix、ComfyWorkflows 等）
+​
+复现
+修复建议
+·
+为
+/manager/*
+管理端点统一引入强制鉴权（建议：服务端会话
+/Token + CSRF
+防护），并默认拒绝匿名访问。
+·
+对读写凭据类接口增加权限分级：仅管理员可读写；普通用户不可见。
+·
+对写入接口增加输入校验与审计日志（记录操作者、时间、来源
+IP
+、变更内容摘要），便于追溯。
+·
+敏感凭据避免明文落盘：使用系统密钥链
+/
+加密存储（至少加密
++
+权限隔离），并限制文件权限。
+·        如必须提供远程配置接口，可增加网络侧访问控制（仅本地回环/内网、反向代理鉴权、IP 白名单等）。
+​
+免责声明
+本漏洞分析报告仅用于安全研究和防御目的。请勿将此信息用于任何非法活动。未授权测试他人系统属于违法行为，后果由使用者承担。</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wiz Cloud Hunting Games 挑战复盘：一条完整的云上攻击链 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>Wiz Cloud Hunting Games 挑战复盘：一条完整的云上攻击链</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-02-28
+ · 作者：Bpple · <a href="https://xz.aliyun.com/news/91653" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">WEB安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、防御规避、横向移动、权限提升、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：本文是对 Wiz 公司推出的云安全靶场 The Cloud Hunting Games CTF 挑战的完整复盘。虚构场景中，饮料公司 ExfilCola 遭勒索团伙 FizzShadows 勒索，攻击者声称已窃取其秘密配方，参与者需沿云日志与主机痕迹完成攻击链追踪与处置。虽然原始标签为 WEB安全，但文章核心内容覆盖了完整的主机侧攻击链分析：包括主机取证与威胁检测（auth.log 审计、异常 SSH 登录识别）、OverlayFS 日志隐藏（防御规避）、SSH 横向移动、操纵 Lambda 函数获取多 IAM 用户权限（权限提升）以及 cron 定时任务持久化，与标签库中主机安全类多个子标签高度匹配。
+
+时间线（根据调查还原的攻击链）：
+1. 初始入口：攻击者攻陷 ExfilCola 内部一台 PostgreSQL 工作负载（IP 102.54.197.238），利用本应被剥夺交互式登录权限（Shell 为 /usr/sbin/nologin）的 postgresql-user 服务账号进行 SSH 登录；
+2. 横向移动：通过 SSH 从该工作负载横向移动至高权限机器 ssh-fetcher（EC2 实例 i-0a44002eec2f16c25）；
+3. 权限提升：攻陷 EC2 后操纵 Lambda 函数（lambdaWorker 角色），获得多个 IAM 用户的访问权限；
+4. 身份盗用：攻击者使用被攻陷的 IAM 用户 Moe.Jito 调用 AWS STS AssumeRole 扮演 S3Reader 角色；
+5. 数据窃取：以 boto3 客户端通过 S3Reader 角色对存储配方的 S3 桶执行 GetObject 完成数据外泄；
+6. 持久化：在 PostgreSQL 主机 cron 中植入 base64 编码的恶意脚本，实现反向 shell、SSH 横向传播与定时任务持久化；
+7. 痕迹隐藏：利用 tmpfs/OverlayFS 挂载覆盖 /var/log 目录，遮蔽真实日志。
+
+攻击原理：
+（1）挂载覆盖：将空文件系统（如内存中的 tmpfs）直接 mount 到 /var/log 等现有目录上，读取时操作系统只呈现最上层的空白层，底层真实日志完好但被屏蔽；相比 rm -rf /var/log/* 更隐蔽，不会触发文件完整性监控告警且原始数据可恢复；
+（2）STS AssumeRole 身份链追踪：CloudTrail 中 AssumeRole 事件记录了原始身份到目标角色的扮演关系，可逆向追踪攻击者真实身份；
+（3）cron 持久化：/var/spool/cron/crontabs/postgres 中的定时任务以 base64 编码规避检测，解码后为 bash 脚本，包含 create_persistence()（写入 cron 实现持久化）、create_shell()（通过 /bin/bash -i 重定向 /dev/tcp 建立反向 shell 至 34.118.239.100:4444）、spread_ssh()（用 find/grep/awk 收集全盘 SSH 私钥与 known_hosts 主机列表，批量 SSH 横向传播）、check_role_vuln()（检测 AdministratorAccess、PowerUserAccess、AmazonS3FullAccess、IAMFullAccess 等高危 IAM 策略后再决定载荷行为）等模块。
+
+攻击详情（五个挑战的解题过程）：
+Challenge One：查询 s3_data_events 表，以 path/requestParameters 模糊匹配 recipe 且 eventname=GetObject，结合 useragent 为 boto3 锁定外泄角色 arn:aws:sts::509843726190:assumed-role/S3Reader/drinks；
+Challenge Two：查询 cloudtrail 表中 eventName=AssumeRole 且 requestParameters 含 S3Reader/drinks 的事件，锁定原始身份 arn:aws:iam::509843726190:user/Moe.Jito；
+Challenge Three：以 eventname like Update% 拉取高危配置修改类 API 调用，发现修改 Lambda 函数的操作来自 arn:aws:sts::509843726190:assumed-role/lambdaWorker/i-0a44002eec2f16c25，确定被入侵并用于横向移动的机器；
+Challenge Four：主机取证阶段，先 unmount 解除 overlay 挂载恢复 /var/log 真实日志，再 grep auth.log 中 sshd 记录，识别出 postgresql-user（本应 nologin 的服务账号）的异常 SSH 登录行为，提交初始入口 IP 102.54.197.238；
+Challenge Five：定位 /var/spool/cron/crontabs/postgres 中的 base64 定时任务并解码，发现 C2 服务器 34.118.239.100:4444，最终删除攻击者服务器上的 /files/ExfilCola-Top-Secret.txt 完成处置。
+
+攻击特征（IOC 与行为特征）：
+- IAM 角色：arn:aws:sts::509843726190:assumed-role/S3Reader/drinks；
+- 被攻陷 IAM 用户：arn:aws:iam::509843726190:user/Moe.Jito；
+- 被入侵 EC2 实例：i-0a44002eec2f16c25（lambdaWorker 角色）；
+- 初始入口 IP：102.54.197.238（PostgreSQL 工作负载）；
+- C2 服务器：34.118.239.100:4444（反向 shell 与控制器下载）；
+- 数据外泄 User-Agent：boto3；
+- 行为特征：滥用 nologin 服务账号进行 SSH 登录、tmpfs/OverlayFS 挂载遮蔽日志实现防御规避、cron+base64 编码持久化、收集 SSH 私钥与 known_hosts 进行横向传播、检测高危 IAM 策略（AdministratorAccess 等）后才投放完整载荷、通过操纵 Lambda 函数从实例角色提升至多 IAM 用户权限。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T23:03:25</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">Wiz Cloud Hunting Games 挑战复盘：一条完整的云上攻击链
+Wiz 出的这套云安全靶场质量很高，题目串起了一条完整的攻击链，覆盖了云日志分析、身份追踪、主机取证和持久化清除。
+题目入口：
+The Cloud Hunting Games CTF
+故事背景是 ExfilCola 遭遇勒索，攻击者声称已经窃取了配方数据。我们的目标是沿着日志与主机痕迹完成追踪与处置。
+最终答案速览
+Challenge
+关键答案
+One
+arn:aws:sts::509843726190:assumed-role/S3Reader/drinks
+Two
+arn:aws:iam::509843726190:user/Moe.Jito
+Three
+i-0a44002eec2f16c25
+Four
+102.54.197.238
+Five
+删除
+34.118.239.100/files/ExfilCola-Top-Secret.txt
+成功
+CHALLENGE One Ain&#39;t no data when she&#39;s gone
+FizzShadows claim that they were able to exfiltrate ExfilCola&#39;s secret recipes. You have to validate this claim before considering any further steps.
+All ExfilCola&#39;s secret recipes are stored in a secured S3 bucket. Luckily, their security team was responsible enough to make sure that S3 data events were collected. You&#39;ve been granted access to these logs, which are available in the s3_data_events table.
+Go ahead and see if there are any traces of exfiltration: find the IAM role involved in the attack.
+翻译一下就是：
+FizzShadows 声称他们成功窃取了 ExfilCola 的秘密配方。在考虑采取进一步行动之前，你必须先验证这一说法。
+ExfilCola 的所有秘密配方都存储在一个受保护的 S3 存储桶中。幸运的是，他们的安全团队足够负责，确保已收集 S3 数据事件。你已被授予访问这些日志的权限，这些日志可在
+s3_data_events
+表中查看。
+请继续检查是否存在数据外泄的痕迹：找出参与此次攻击的 IAM 角色。
+先看一下表的结构
+SELECT * FROM s3_data_events LIMIT 5;
+既然本本题围绕“recipe”这个为主题，我们模糊匹配 Pah 中这个的出现，肯定是采用“GetObject”动作
+SELECT useridentity_ARN FROM s3_data_events 
+WHERE (path LIKE &#39;%recipe%&#39; OR requestParameters LIKE &#39;%recipe%&#39;) 
+AND eventname = &#39;GetObject&#39;;
+但是有四条，其实这里就能确定是最后一个了，但是我们也可以看一下 useragent
+最后锁定这个 boto3 必然无疑了
+arn:aws:sts::509843726190:assumed-role/S3Reader/drinks
+next one
+CHALLENGE Two Follow, follow the trail
+So you have managed to validate FizzShadows&#39; claim and track the IAM role that has exfiltrated ExfilCola&#39;s recipe. You&#39;ve been granted access to the cloudtrail table. Follow the trail of the S3Reader. Who used it?
+现在你已经成功验证了 FizzShadows 的说法，并找出了窃取 ExfilCola 配方的 IAM 角色。你已被授予访问
+cloudtrail
+表的权限。
+请沿着
+S3Reader
+的踪迹继续追查。是谁使用了它？
+其实整体逻辑是这样的
+攻击者本身并不是这个 Role，而是“某个人”或者“某个实体”通过调用了 AWS STS 的
+AssumeRole
+API，扮演成了这个
+S3Reader
+角色
+现在我们手握
+cloudtrail
+的访问权限，我们需要去查：到底是谁（哪个原始 ARN）申请扮演了
+S3Reader
+根据上文分析，我们提取两个关键词“S3Reader”，“drinks”
+编写成下列语句，并且我们需要查询的动作是“AssumeRole”
+SELECT 
+    userIdentity_ARN, 
+    eventName, 
+    requestParameters 
+FROM cloudtrail 
+WHERE eventName = &#39;AssumeRole&#39; 
+AND requestParameters LIKE &#39;%S3Reader%&#39; AND requestParameters LIKE &#34;%drinks%&#34;;
+结果如下
+arn:aws:iam::509843726190:user/Moe.Jito
+直接锁定这个“Moe.Jito”
+CHALLENGE Three Deeper into the trail
+Bingo — you&#39;ve tracked down the compromised IAM user: Moe.Jito. Keep digging through the CloudTrail logs.
+Follow the attacker&#39;s footsteps and find the machine that was compromised and leveraged for lateral movement.
+宾果——你已经追踪到了被攻陷的 IAM 用户：
+Moe.Jito
+。继续深入挖掘 CloudTrail 日志。
+沿着攻击者的行动轨迹继续追踪，找出那台被入侵并被用来进行横向移动的机器。
+这个题尝试很多东西，最开始去追踪这个 ip 但是无果
+整体逻辑是这样的
+当我们执行
+WHERE eventname like &#39;Update%&#39;
+时，会把所有“修改配置”、“更新代码”的高危 API 调用全部拉出来
+SELECT 
+    eventTime, 
+    eventName, 
+    userIdentity_ARN
+FROM cloudtrail 
+WHERE eventname like &#39;Update%&#39;;
+可以发现这样一个事件的存在，它在修改 aws 的 lamda 函数
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

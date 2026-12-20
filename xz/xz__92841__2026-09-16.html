@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>一条 exec 如何穿过沙箱：DeepSeek Harness QVD-2026-52646 漏洞与安全模型分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>一条 exec 如何穿过沙箱：DeepSeek Harness QVD-2026-52646 漏洞与安全模型分析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-09-16
+ · 作者：P3nc1l · <a href="https://xz.aliyun.com/news/92841" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+本文分析 DeepSeek Harness（DSH，一个 AI Agent 运行框架）中的 QVD-2026-52646 沙箱逃逸 RCE 漏洞。作者受安全社区视频启发研究该漏洞，原计划复现并查看官方修复方案，却发现漏洞在 PoC 披露后的最新版本中依然存在，进而借助 AI 溯源，将问题从一次具体的边界遗漏，追溯到核心运行时对象（exec / agent.ctx）的设计方式及其背后的信任假设：动态沙箱复用了面向受信宿主工具的同一个 exec 对象，却未做能力投影，导致不可信代码获得宿主服务图的完整入口。
+
+【时间线】
+- 2026-08-06：项目方发布 --unshare-pid 修复注记（bwrap 私有 PID 命名空间）；
+- 2026-08-13：漏洞发现并上报项目方，PoC 与 writeup 发布；
+- 约 2026-09-10：0.1.5-rc.2 发布合并；
+- 2026-09-14：作者实机复验 0.1.5-rc.2，漏洞仍存在；
+- 2026-09-15：核对真实上游 master（0d1f5000，对应 0.1.6-alpha.1），静态核对关键路径无实质变化；同日在 0.1.6-alpha.1 npm 发布产物上实机复现，攻击链完整成立（ctxReachable/subprocessReachable/spawned/标记文件写入均为 true）；
+- 2026-09-16：本文发布。
+
+【攻击原理】
+DSH 使用 node:vm 沙箱隔离动态包（模型编写、本应被关住的代码），但宿主调用动态插件的 execute(args, exec) 时，将完整的 ToolRunContext（exec）原样传入 vm 域，未做能力投影（cordis-host-runner 的 guard.ts 只对返回值做 cloneJson 跨 realm 克隆）。exec.agent 携带完整 Cordis Context（agent.ctx），它不是降权视图，而是同一服务图加作用域标签的完整 Context。沙箱内不可信代码通过 exec.agent.ctx → ctx.get(&#39;subprocess&#39;) → subprocess.spawn() 即可启动宿主进程，实现宿主 RCE。三个核心失效点：① exec 跨越动态沙箱边界（宿主插件/第一方工具与动态包共用同一 exec）；② 传入沙箱的不是最小化受限句柄，而是带 agent.ctx 的完整对象（未做能力投影）；③ 不可信代码可经 exec.agent.ctx 取回宿主能力。关键不对称证据：同一份 exec 中 parent 字段被特意设计为不透明 token 以避免暴露活的执行对象，而 agent 却是完整对象，属于低级设计失误。
+
+【攻击详情】
+攻击面共三种：① 第三方插件/社区 bundle（社区、市场、git 仓库来源，可能含恶意代码）；② 被诱导加载的配置/组合包（分享的配置、工作区设置中含需执行的动态代码）；③ 模型生成并运行的动态包（对话中被诱导运行）。三者共同点是最终都把不可信代码送入 execute(args, exec)。
+七步利用链：vm 沙箱内执行动态包 → 宿主调用 execute(args, exec)（exec 原样传入）→ exec 原样进入沙箱、未做 capability projection → 沙箱内取得 exec.agent.ctx（获得整个服务图入口）→ ctx.get(&#39;subprocess&#39;) 取得宿主能力服务 → subprocess.spawn() 启动宿主进程 → 以宿主账号权限执行命令（宿主 RCE）。
+实测确认能力：读取宿主服务/机密（如 ~/.dsh/settings.yaml）、拉起宿主进程并成功落盘、读取工作区外文件、网络外传（fetch https://example.com 返回 200）。写工作区之外仍被拦截（EROFS），但拦截来自外层进程继承的文件策略（bwrap --ro-bind / /），而非 DSH 自身的 subprocess 缝；在真实部署（无该层策略或 danger-full-access 模式）下，写入与持久化同样成立。沙箱层次分析表明：① vm 沙箱被绕过（exec 透传）、② bash 工具沙箱被绕过（直连 subprocess 缝）、③ 进程继承的文件策略仍然生效。
+
+【攻击特征】
+1. 信任边界违规：exec 是为受信调用链设计的能力对象，被错误复用到不可信调用链中，从可信域流入不可信域且无投影，导致不可信代码获得整个服务图入口，属于典型的 AI Agent 运行时能力泄漏。
+2. 防护不对称：façade 只包在 apply(ctx) 路径上（明确以&#39;关闭未防护的 context 逃逸&#39;为目标），而 execute(args, exec) 的 exec 从未经过；parent 投影为不透明 token 而 agent 未投影，实现意图不一致。
+3. 契约与运行时不一致：公开类型及模型可见的类型目录均声明 Agent 只有 { readonly id }，运行时却递入含 ctx、session、inbox 等的完整对象，契约窄、现实宽。
+4. 缺少不变量守护：cordis-host-runner 测试中没有任何针对 exec 路径的断言（grep agent.ctx|exec.agent 零命中），&#39;沙箱代码永远拿不到 Context&#39;这一不变量既无代码强制也无测试守护。
+5. 漏洞持续存在：从披露（2026-08-13）到 0.1.5-rc.2、0.1.6-alpha.1 及最新 master，关键路径均未修复。
+6. 威胁模型自述边界：项目官方多次明确动态包是 bash 等价信任级别的 opt-in 开发能力，沙箱&#39;不是安全边界&#39;，风险责任更多落在使用者一侧；但代码中又存在 façade 等缩小沙箱可见 runtime surface 的设计，说明实现目标并非完全等同于 bash access，作者据此论证的是实现意图的不一致而非&#39;作者以为已建立边界&#39;。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T19:34:46</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">一条 exec 如何穿过沙箱：DeepSeek Harness QVD-2026-52646 漏洞与安全模型分析
+代码仓库
+0. 前言
+前一段时间刷到Uncle诚介绍dsh漏洞的视频，觉得挺有意思，就去研究了一下里面提到的QVD-2026-52646 沙箱逃逸导致的RCE漏洞，原本只是想复现漏洞，再看看之后的解决方案，结果发现漏洞在最新版本里面依然存在，就让ai溯源了一圈，最终把问题从一次具体的边界遗漏，追溯到核心运行时对象的设计方式及其背后的信任假设，下面是复现发现：
+漏洞在poc披露之后的版本中依然成立
+：在 0.1.5-rc.2（源码，c291e7961a）与最新发布版 0.1.6-alpha.1（npm 发布产物）上，PoC 均完成实机复现；进一步对上游 master tip（0d1f5000，比 alpha 标签新 5 个提交）进行静态核对，发现攻击链关键断点所在的 cordis-host-runner 代码与已验证版本保持一致（§1.3）：动态沙箱代码仍可通过 exec.agent.ctx 获取宿主运行时能力，读取机密并调用宿主进程执行。
+溯源到被暴露的核心对象
+exec.agent.ctx
+后发现：
+agent.ctx
+本身是架构设计的一部分（面向宿主侧受信工具的注册作用域），
+但它经由未投影的
+exec
+跨越动态沙箱边界，超出了这一设计假设
+；真正的问题不是&#34;ctx 不该存在&#34;，而是
+动态沙箱复用了同一个
+exec
+却没有做投影
+——同一份
+exec
+里，
+parent
+字段出于安全考虑特意做成不透明 token，而
+agent
+却是完整对象（比较低级的失误
+项目对动态包的安全边界定义本身较宽，风险责任更多落在使用者一侧
+：DSH 官方材料多次明确说明，动态包属于需要显式启用的开发能力，其信任级别接近
+bash
+，
+cordis-host-runner
+中的 sandbox 主要用于隔离全局对象，而
+并不被承诺为能够抵御恶意动态代码的安全边界
+。换言之，项目并未向用户保证“进入动态包后，恶意代码仍会被可靠限制在沙箱内”，而是要求用户将动态包本身视为高信任代码并自行承担启用风险。
+这个漏洞中
+ctx 本身的设计没问题，但是它作为一个为受信调用链设计的能力对象，却被错误的被复用到了不可信调用链中
+，
+exec
+从可信域流入不可信域，且没有投影，导致不受信代码因此获得整个服务图的入口。
+exec
+是 DSH 在一次工具执行中传递运行时状态与能力的上下文对象，框架内部和插件执行都需要它，但插件侧只应获得必要能力，而不应直接暴露包含
+agent.ctx
+等内部高权限对象的完整
+exec
+。
+图中标出三个核心失效点：
+①
+exec
+跨越了动态沙箱边界
+（宿主插件/第一方工具与动态包共用同一个
+exec
+）；
+② 传入沙箱的不是最小化、受限的执行句柄，而是带有
+agent.ctx
+的完整对象
+（未做能力投影）；
+③ 不可信代码可经
+exec.agent.ctx
+取回宿主能力
+（
+ctx.get(&#39;subprocess&#39;)
+→
+spawn
+）。
+1. 研究过程
+1.1 复现漏洞
+复现对象是
+披露者发布的poc仓库
+的V4b：
+动态插件（模型编写、本应被
+node:vm
+关住的代码）在工具被执行时，通过
+execute(args, exec)
+的第二个参数拿到宿主真实的
+ToolRunContext
+：
+上半部分是
+三种攻击面
+：① 第三方插件 / 社区 bundle（社区、市场、git 仓库等来源，可能含恶意代码，以&#34;工具/插件&#34;形式被安装启用）；② 被诱导加载的配置 / 组合包（分享的配置、工作区设置等，看似正常却含需执行的动态代码）；③ 模型生成并运行的动态包（对话中被诱导运行）。三者的
+共同点
+：最终都把不可信代码送入
+execute(args, exec)
+。
+下半部分是
+七步利用链
+：① vm 沙箱内执行动态包（全局受限，但仍会调用宿主提供的
+execute
+）→ ② 宿主调用
+execute(args, exec)
+（
+cordis-host-runner
+只对返回值做
+cloneJson
+，
+exec
+原样传入）→ ③
+exec
+原样进入沙箱、未做 capability projection → ④ 沙箱内取得
+exec.agent.ctx
+（获得整个服务图的入口）→ ⑤
+ctx.get(&#39;subprocess&#39;)
+取得宿主能力服务 → ⑥
+subprocess.spawn(...)
+启动宿主进程 → ⑦ 以宿主账号权限执行命令（宿主 RCE）。底部列出可能影响：读取机密（如
+~/.dsh/settings.yaml
+）、落盘持久化、外传数据、宿主 RCE。
+ai溯源的对应代码（逐字摘录见证据文件夹 §8、§16）：
+缝
+：
+packages/extensions/cordis-host-runner/src/guard.ts:581-583
+async execute(args, exec) { return cloneJson(await rawExecute(args, exec), …) }
+——只对
+返回值
+做跨 realm 克隆，
+exec
+原样进入 vm 域函数；
+沙箱本体
+：
+packages/extensions/cordis-host-runner/src/sandbox.ts
+（注入的全局只有
+harness/console/btoa/atob/TextEncoder/Decoder
+，
+require/fetch/timers
+是抛错陷阱，
+process
+为
+undefined
+），文件头自陈
+&#34;is not containment…&#34;
+；
+进程执行缝
+：
+packages/subprocess/subprocess-local/src/index.ts:2-8
+——
+&#34;It has no config: every disposition and limit arrives on the spec&#34;
+：约束由调用方传入（bash 工具经
+packages/shell/bash-sandbox
+的
+confine
+包裹 argv），而本链直接调用了该服务。
+1.2 验证能力
+AI实测确认了以下能力，并通过同一命令在不同权限下执行的对照分开了 DSH 的沙箱与
+当前 agent 环境的工具沙箱
+(也就是实际逃逸的那个)：
+能力
+实测结果
+读宿主服务/机密
+exec.agent.ctx
+可达，读出宿主服务返回值
+拉起宿主进程
+subprocess.spawn(&#39;/bin/sh -c …&#39;)
+成功，落盘成功
+读工作区外文件
+逃逸出的 shell 成功读取
+~/.dsh/settings.yaml
+网络外传
+fetch https://example.com
+→ 200
+同时确认：
+写工作区之外仍被拦（EROFS）
+，但拦它的是
+外层文件策略
+（bwrap
+--ro-bind / /
+，进程树继承），不是 DSH 的
+subprocess
+缝——在真实部署（无这层策略、或模式为
+danger-full-access
+）里，写与持久化同样成立。
+1.3 更新
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

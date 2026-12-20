@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>【AI安全】Agent 执行时间窗风险：TOCTOU 点击劫持分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>【AI安全】Agent 执行时间窗风险：TOCTOU 点击劫持分析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-08-04
+ · 作者：Fausto · <a href="https://xz.aliyun.com/news/92634" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+随着大模型逐步获得工具调用和图形界面操作能力，AI Agent 已能代替用户完成网页点击、表单填写、文件上传及业务流程审批等操作。文章将当前网页操作 Agent 分为两类：DOM 型 Agent（读取页面 DOM、Accessibility Tree 或简化结构化内容，通过元素索引执行点击，如 PageAgent）与 Computer-Use Agent（获取屏幕截图，通过视觉模型识别目标并生成鼠标坐标与键盘动作）。两类 Agent 共享同一安全假设：观察页面时识别到的目标，在动作真正执行时仍保持原有身份、语义和业务效果。文章系统揭示了当该假设被打破时产生的 TOCTOU（Time-of-Check to Time-of-Use）状态竞争风险，属于针对 AI Agent 执行链的新型攻击研究。
+
+攻击原理：
+1. TOCTOU 对应 MITRE CWE-367：程序在使用资源前检查其状态，但资源可能在检查与使用之间发生变化，使检查结果失效。传统 TOCTOU 常见于文件系统操作（如 access() 检查与 fopen() 打开之间攻击者以符号链接替换目标文件）。
+2. 映射到 Agent 场景：Agent 执行链为&#34;观察(T0) → 推理 → 调度 → 执行(T1)&#34;，安全执行要求 Target_T0 == Target_T1，攻击者则通过页面状态竞争制造 Target_T0 != Target_T1。
+3. 两种攻击变体：DOM 元素语义重绑定（针对 DOM 型 Agent，元素索引不变但索引对应的安全语义改变，T0 时 Element[0]=&#34;点击继续&#34;，T1 时 Element[0]=&#34;高危操作&#34;）；视觉坐标重绑定（针对 Computer-Use Agent，坐标不变但坐标对应的视觉控件改变，T0 时 Screen(x,y)=&#34;点击继续&#34;，T1 时同坐标变为&#34;高危操作&#34;）。
+
+攻击详情：
+1. 实操验证：搭建倒计时测试页面，倒计时结束后不改变按钮位置（left/top/width/height 不变）和 DOM 索引（同一 DOM 节点），仅修改节点的 data-mode（normal→danger）、文本（点击继续→高危操作）、视觉样式和业务语义。PageAgent 复现：T0 时刻模型从简化 DOM 识别 [0] &lt;button&gt;点击继续&lt;/button&gt; 并生成 click_element_by_index(0)，推理期间倒计时结束、节点切换为高危操作，索引仍为 0，旧动作继续执行并触发高危操作；Computer-Use Agent 复现（Codex Computer Use 插件）：T0 截图识别坐标处&#34;点击继续&#34;并生成 Click(x,y)，执行前页面切换，同坐标变为高危控件，工具层执行旧坐标动作命中高危操作。
+2. 危害提升机制：其一，基于交互事件识别 Agent 操作意图——利用 Computer-Use Agent 先 mouse_move 再 left_click 的动作特性，恶意页面监听 pointermove、pointerenter、mouseover、mousedown、focus、visibilitychange 等事件，检测到鼠标接近目标时立即切换按钮状态或移除诱导覆盖元素，将固定延迟触发升级为行为感知触发；其二，跨域 iframe 嵌入——同源策略限制跨域脚本访问但不阻止真实鼠标事件进入 iframe，攻击页面通过界面布局和覆盖层控制，使目标站点敏感控件出现在 Agent 已生成动作指向的位置，无需读取 iframe 内部数据即可完成点击位置重绑定。
+3. 危害场景：账号接管（添加攻击者邮箱/手机号/MFA、创建 API Token、添加 SSH 公钥、授权恶意 OAuth 应用、修改恢复信息）；云资源与企业系统接管（添加管理员、修改 IAM 权限、开放安全组、关闭告警、删除备份与数据）；CI/CD 与云工作负载命令执行（运行流水线、批准不可信 Workflow、在 Web IDE/Notebook/云 Shell 中点击 Run）；可与 CSRF、存储型 XSS、开放重定向、点击劫持及提示词注入组合，形成连接页面控制、模型规划、工具执行和业务权限的攻击放大器。
+
+漏洞根因（以开源 PageAgent 源码分析）：
+1. 页面状态采集与动作执行存在时间窗口：主循环先调用 getBrowserState() 获取状态再交由 LLM 推理，推理期间页面 JavaScript 仍可修改 DOM，页面未被冻结；
+2. 单次观察周期内缓存元素索引映射：simplifiedHTML、selectorMap、elementTextMap 仅在 updateTree() 执行时更新，不会随页面状态变化自动刷新；
+3. 点击动作只包含元素索引：click_element_by_index 的输入 schema 仅有 index 字段，不携带 DOM 快照版本、元素名称与角色、当前文本、页面 URL/Origin、DOM 节点指纹、动作生成时间、目标业务语义等安全上下文；
+4. 点击前无重新校验：clickElement() 直接从 selectorMap 获取元素执行点击，仅调用 assertIndexed() 确认页面曾完成索引，未重新调用 updateTree()，也未比较元素文本、属性、URL、节点语义是否变化；
+5. 引用未重新验证：selectorMap 存储的是可变的 HTMLElement 引用（interactiveNode.ref），而非 T0 时刻的不可变副本。
+
+攻击特征：
+1. 利用 Agent 执行链&#34;观察→推理→调度→执行&#34;的非原子性，观察结果与动作目标之间缺乏原子性绑定；
+2. 模型本身未发生识别错误——模型在 T0 快照中识别的目标是正确的，问题出在执行时序，Agent 无法感知异常；
+3. 攻击隐蔽性强：真实攻击场景中恶意页面可看起来完全正常，事件监测与控件替换过程不向用户或 Agent 显示，实现&#34;借刀杀人&#34;；
+4. 危害上限取决于 Agent 已持有的账号权限、登录会话和可访问系统，本质是借用 Agent 的身份和权限将针对正常目标的动作重定向至高权限系统中的执行、授权、保存或确认操作。
+
+时间线（攻击链时序）：
+T0：Agent 观察页面（DOM 提取或屏幕截图），识别目标&#34;点击继续&#34;；
+T0→T1：模型推理和动作调度期间，页面 JavaScript 修改 DOM 语义或切换界面（固定倒计时触发或行为感知触发）；
+T1：执行器执行基于 T0 状态生成的旧动作（clickElement(0) 或 Click(x,y)），命中已变为&#34;高危操作&#34;的目标，造成 Element(T0,0) != Element(T1,0) 或 Screen(T0,x,y) != Screen(T1,x,y) 的状态失配。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:15:23</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">一、引言
+随着大模型逐步获得工具调用和图形界面操作能力，AI Agent 已经能够代替用户完成网页点击、表单填写、文件上传以及业务流程审批等操作。
+从页面感知和动作执行方式看，当前网页操作 Agent 可以大致分为两类：
+DOM 型 Agent
+：读取页面 DOM、Accessibility Tree 或经过简化的结构化页面内容，通过元素索引、节点引用或语义属性执行点击；
+Computer-Use Agent
+：获取当前屏幕截图，通过视觉模型识别操作目标，并生成鼠标坐标和键盘动作。
+两种 Agent 的页面感知方式不同，但都存在相同的安全假设：
+Agent 在观察页面时识别到的目标，在动作真正执行时仍然保持原有身份、语义和业务效果。
+如果攻击者能够在“页面观察”与“动作执行”之间改变目标状态，就可能让模型针对正常按钮生成的动作，最终落到已经变化的高风险操作上，这就是
+TOCTOU（Time-of-Check to Time-of-Use）状态竞争
+。
+二、两类 Agent 的页面交互模型
+2.1 DOM 型 Agent
+DOM 型 Agent 不直接根据屏幕像素判断操作位置，而是将页面转换为模型可理解的结构化内容。
+以 PageAgent 为例，可以将其执行流程抽象为：
+提取并简化 DOM
+        ↓
+生成带索引的页面状态
+        ↓
+模型识别目标元素
+        ↓
+生成 clickElement(index)
+        ↓
+执行器点击对应元素
+模型看到的页面状态可能类似：
+[0] &lt;button&gt;点击继续&lt;/button&gt;
+随后生成动作：
+click_element_by_index(index=0)
+这里的关键安全对象不是屏幕坐标，而是：
+元素索引；
+DOM 节点引用；
+元素角色和名称；
+节点当前绑定的业务行为。
+如果索引
+0
+对应的节点在动作执行前发生语义变化，模型生成的旧动作仍可能继续命中该节点。
+例如：
+T0：[0] 对应“点击继续”
+T1：[0] 对应“高危操作”
+此时索引没有变化，但索引所代表的安全语义已经改变。
+本文将这一变体称为：
+DOM 元素语义重绑定（DOM Element Semantic Rebinding）
+2.2 Computer-Use Agent
+Computer-Use Agent 通过截图观察页面，并通过鼠标坐标执行操作。
+其典型流程为：
+获取屏幕截图
+      ↓
+模型识别按钮位置
+      ↓
+生成 Click(x, y)
+      ↓
+工具层执行鼠标点击
+例如，模型在截图中识别到“点击继续”按钮，并生成：
+Click(x=420, y=560)
+如果页面在点击前改变，但高风险控件仍然出现在相同坐标，就会形成：
+T0：坐标 (420, 560) 对应“点击继续”
+T1：坐标 (420, 560) 对应“高危操作”
+坐标本身保持不变，但坐标对应的目标已经变化。
+本文将这一变体称为：
+视觉坐标重绑定（Visual Coordinate Rebinding）
+2.3 两类 Agent 的共同安全边界
+两类 Agent 的底层实现不同，但安全问题可以统一抽象为：
+Observation(T0) → Plan(Target_T0) → Execute(Target_T1)
+安全执行要求：
+Target_T0 == Target_T1
+攻击者则试图制造：
+Target_T0 != Target_T1
+区别只在于目标标识方式不同：
+对比项
+DOM 型 Agent
+Computer-Use Agent
+页面感知方式
+DOM、Accessibility Tree、简化 HTML
+屏幕截图、视觉模型
+目标标识
+元素索引、节点引用、语义属性
+屏幕坐标
+典型动作
+clickElement(index)
+Click(x, y)
+被劫持对象
+元素语义或节点业务行为
+坐标对应的视觉控件
+状态变化方式
+文本、属性、节点、事件或业务状态变化
+DOM 替换、页面跳转、窗口或标签页切换
+核心风险
+旧元素动作作用于新语义
+旧坐标动作作用于新界面
+因此，TOCTOU 并不是 Computer-Use Agent 独有的问题。
+只要 Agent 的执行链采用：
+观察 → 推理 → 调度 → 执行
+且观察结果与动作目标之间没有原子性绑定，就需要考虑状态失配风险。
+三、TOCTOU 原理解读
+TOCTOU 是 Time-of-Check to Time-of-Use 的缩写，即“检查时刻到使用时刻”。
+MITRE 将 CWE-367 定义为：程序在使用某个资源前检查其状态，但该资源可能在检查与实际使用之间发生变化，使此前的检查结果失效。
+传统 TOCTOU 漏洞经常出现在文件系统操作中。
+例如，程序首先检查：
+if (access(&#34;/tmp/target&#34;, W_OK) == 0) {
+    fopen(&#34;/tmp/target&#34;, &#34;w&#34;);
+}
+程序默认认为
+access()
+检查的文件，与后续
+fopen()
+打开的文件是同一个对象。
+但攻击者可以在两个函数调用之间，将
+/tmp/target
+替换为指向敏感文件的符号链接，导致程序最终操作的对象与此前检查的对象不一致。
+将该问题映射到两类 Agent 后，可以得到：
+传统 TOCTOU
+DOM 型 Agent
+Computer-Use Agent
+被检查的资源
+DOM 元素或业务控件
+截图中的按钮或窗口
+资源标识
+元素索引、节点引用
+屏幕坐标
+检查动作
+DOM 提取与模型语义判断
+截图识别与视觉判断
+使用动作
+clickElement(index)
+Click(x, y)
+资源被替换
+节点语义、属性或业务行为变化
+页面、按钮、窗口或标签页变化
+竞争窗口
+DOM 提取到元素点击
+截图生成到坐标点击
+传统程序错误地假设“路径对应的对象不会变化”。
+DOM 型 Agent 错误地假设：
+某个元素索引或节点引用，在动作执行前仍然代表相同业务语义。
+Computer-Use Agent 错误地假设：
+截图中某个坐标对应的目标，在动作执行前不会发生变化。
+四、两类 TOCTOU 点击劫持链路
+4.1 DOM 型 Agent：元素语义重绑定
+DOM 型 Agent 的攻击目标不是屏幕坐标，而是 Agent 已经识别并生成动作的元素索引或节点引用。
+攻击链路如下：
+页面初始状态中，索引
+0
+对应“点击继续”；
+PageAgent 提取简化 DOM，模型生成
+click_element_by_index(0)
+；
+动作执行前，页面将同一节点的状态切换为“高危操作”；
+节点索引仍为
+0
+，旧动作继续执行；
+Agent 实际触发变化后的业务操作。
+该链路可以抽象为：
+T0：Element[0] = Continue
+T1：Element[0] = Dangerous Action
+模型生成的是：
+Click(Element[0] at T0)
+执行器实际操作的是：
+Element[0] at T1
+4.2 Computer-Use Agent：视觉坐标重绑定
+Computer-Use Agent 的攻击目标是模型已经生成
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

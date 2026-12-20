@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PWN-AI 系列之特殊令牌注入 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>PWN-AI 系列之特殊令牌注入</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：PWN-AI 系列之 Special Token 注入</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-10
+ · 作者：BeforeRain · <a href="https://xz.aliyun.com/news/91104" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+本文是&#34;PWN-AI&#34;系列技术文章，灵感来源于苹果 iOS 历史上特殊字符导致应用崩溃/手机重启的漏洞（如特定字符串触发闪退、特定内容短信导致重启、特定命名破坏 WiFi 功能等）。作者由此联想到大模型每天处理海量异构用户输入，是否同样存在可打崩推理服务的特殊字符，并引用了 Black Hat Europe 2025 上披露的研究《Token Injection: Crashing LLM Inference With Special Tokens》，系统介绍了通过注入 Special Token 使大模型推理服务崩溃的攻击技术。
+
+时间线：
+- Black Hat Europe 2025：相关研究正式公开披露；
+- vllm v0.11.0：文中测试并剖析漏洞的版本（部署 Qwen/Qwen3-VL-32B-Instruct-FP8 模型）；
+- vllm v0.11.1：官方修复版本，规范了 mrope 计算并加入空图像/空视频 list 的安全校验；
+- ollama 0.11.5：文中测试版本，存在 runner crash 问题但危害有限；
+- 2026-01-10：本文发布。
+
+攻击原理：
+1. 大模型推理链路：用户输入 → 消息构建 → Chat Template 格式化（插入 &lt;|im_start|&gt; 等 special tokens）→ Token 化 → 模型推理 → 概率计算 → 采样 → 解码 → 输出；
+2. Special Token 是模型训练时预置的特殊标记（如 &lt;|im_start|&gt;/&lt;|im_end|&gt; 消息边界、&lt;|vision_start|&gt;/&lt;|vision_end|&gt; 视觉内容标记、&lt;|image_pad|&gt;/&lt;|video_pad|&gt; 多模态占位符等），用于识别对话轮次边界、角色切换与多模态内容定位，各模型的 special token 集合互不相同；
+3. 根本原因是&#34;指令与用户输入数据未隔离&#34;：推理服务在输入预处理阶段未过滤用户输入中的 special token，恶意 token 直接流入模型推理流程；
+4. 典型攻击场景：用户未提供任何图像/视频，但在文本中注入多模态 special token（如 &lt;|vision_start|&gt;&lt;|video_pad|&gt;&lt;|vision_end|&gt; 或 &lt;|vision_start|&gt;&lt;|image_pad|&gt;&lt;|vision_end|&gt;），导致推理服务处理异常直至崩溃。
+
+攻击详情：
+1. 影响范围：该研究在 6 个开源推理框架和 6 个云平台上测试，均可造成 DoS，部分服务直接 crash，属于通杀型漏洞；
+2. vllm 漏洞剖析（v0.11.0）：攻击者通过 /v1/chat/completions 接口在 text 字段注入 &lt;|vision_start|&gt;&lt;|video_pad|&gt;&lt;|vision_end|&gt;。漏洞位于 M-RoPE 多模态位置编码计算过程：GPUModelRunners 初始化 mrope 时，若请求无图片/视频，会向 get_input_positions_tensor 传入空 list；计算 mrope 时会根据 image_token_id 和 video_token_id 从 input_tokens 中统计图像/视频数量，攻击者通过注入 special token 控制 video_nums/image_nums 为非 0 值，后续代码越界读取空 list，导致推理服务崩溃。v0.11.1 已修复；
+3. ollama 测试（0.11.5）：注入 &lt;start_of_image&gt;&lt;image_soft_token&gt;&lt;end_of_image&gt; 可使 runner crash，但仅能 DoS 单个 runner，服务会自动重建 runner，仅增加请求延时（叠加 OLLAMA_KEEP_ALIVE 5 分钟机制），危害相对有限，这也可能是 ollama 未及时修复的原因。
+
+攻击特征：
+1. 攻击向量：通过标准 API 的文本字段注入 special token，无需绕过认证等前置条件，攻击门槛低、构造简单；
+2. 攻击效果：DoS/服务崩溃，属于可用性破坏，而非数据窃取或模型行为操纵；
+3. 通用性强：跨多个开源框架与云平台均有效，根因是共性的&#34;指令与数据未隔离&#34;设计缺陷，且文中还观察到 GLM Coding 整理 chat_template 时将工具调用 token 幻觉替换的现象，侧面印证指令与数据混淆的普遍风险；
+4. 与传统提示词注入的区别：本文攻击目标是打崩推理服务基础设施（类似输入校验缺失导致的越界/崩溃漏洞），而非通过自然语言指令操纵模型输出；
+5. 防御方案：漏洞作者建议开启 split_special_tokens 在 tokenize 阶段将 special token 切分（作者认为会影响其原有功能、可行性存疑），更可行的方案是通过大模型防火墙对用户输入做一层过滤，校验 special token 与实际输入图像/视频的一致性。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T00:51:50</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>PWN-AI 系列之 Special Token 注入</p>
+    <div class="analysis" style="white-space:pre-wrap;">引子
+大家可能刷到过苹果手机爆出的一些特殊字符导致应用崩溃或手机重启的bug/漏洞。
+例如：搜索
+””::
+导致闪退、收到特定内容的短信导致手机重启、特定命名玩坏 wifi 功能等等。
+点这里看看案例
+那么我最近也在思考，大模型每天处理那么多用户各种各样的输入，会不会也存在一些特殊字符导致大模型推理服务崩溃呢？
+查了查相关资料，发现已经有相关研究登上
+Black Hat Europe 2025
+了，本文就来带大家看看，
+这篇工作
+是怎么通过输入打崩大模型推理服务的。
+前置知识
+大模型是如何处理用户输入的？
+下面是大模型从接收用户输入到给出输出的大致流程，简单来说就是通过预处理对齐输入格式、转为token、模型推理、从token转换为输出。
+阶段
+输入
+输出
+说明
+1. 用户输入
+用户文本
+原始请求
+如：&#34;你好&#34;
+2. 消息构建
+用户文本
+消息对象
+添加 role、content 等字段
+3. Chat Template
+消息列表
+格式化文本
+插入
+&lt;|im_start|&gt;
+等 special tokens
+4. Token化
+格式化文本
+Token ID 数组
+分词并映射到词汇表 ID
+5. 模型推理
+Token ID
+Logits
+Transformer 前向传播，输出 vocab_size 个分数
+6. 概率计算
+Logits
+概率分布
+Softmax 归一化，总和为 1
+7. 采样
+概率分布
+新 Token ID
+Top-k / Top-p / 温度采样选择
+8. 解码
+Token ID
+文本
+将 ID 转回文本
+9. 输出生成
+文本
+最终响应
+返回给用户
+我们想找的就是可以让大模型无法处理的特殊字符，那么毫无疑问，
+special tokens
+成为了我们的首要关注点。
+Special Token 是干嘛的？
+我们先看看
+Chat Template
+干了什么？它的输入为消息列表：
+{
+    &#34;messages&#34;: [
+      {
+        &#34;role&#34;: &#34;user&#34;,
+        &#34;content&#34;: [
+          {
+            &#34;type&#34;: &#34;image&#34;,
+            &#34;image&#34;: &#34;https://example.com/photo.jpg&#34;
+          },
+          {
+            &#34;type&#34;: &#34;text&#34;,
+            &#34;text&#34;: &#34;这张图片里是什么动物？&#34;
+          }
+        ]
+      }
+    ]
+  }
+按照
+Chat Template
+处理后变成了下面这个样子：
+&lt;|im_start|&gt;system
+  You are a helpful assistant.&lt;|im_end|&gt;
+  &lt;|im_start|&gt;user
+  Picture 1: &lt;|vision_start|&gt;&lt;|image_pad|&gt;&lt;|vision_end|&gt;
+  这张图片里是什么动物？&lt;|im_end|&gt;
+  &lt;|im_start|&gt;assistant
+可以看到，转换后的输入多了许多
+&lt;|xxx|&gt;
+格式的文本，这些就是
+special_token
+，这些字符是在训练模型时就加入的，每个模型的
+special token
+也各不相同，通过添加这些特殊字符，可以更好地提高模型识别对话轮次边界、角色切换、任务指令等。
+下面是
+Qwen3-VL-32B-Instruct-FP8
+模型的
+chat_template
+，看起来比较复杂，因为要支持工具调用、多模态。
+{%- if tools %}
+    {{- &#39;&lt;|im_start|&gt;system\n&#39; }}
+    {%- if messages[0].role == &#39;system&#39; %}
+        {%- if messages[0].content is string %}
+            {{- messages[0].content }}
+        {%- else %}
+            {%- for content in messages[0].content %}
+                {%- if &#39;text&#39; in content %}
+                    {{- content.text }}
+                {%- endif %}
+            {%- endfor %}
+        {%- endif %}
+        {{- &#39;\n\n&#39; }}
+    {%- endif %}
+    {{- &#34;# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within &lt;tools&gt;&lt;/tools&gt; XML tags:\n&lt;tools&gt;&#34; }}
+    {%- for tool in tools %}
+        {{- &#34;\n&#34; }}
+        {{- tool | tojson }}
+    {%- endfor %}
+    {{- &#34;\n&lt;/tools&gt;\n\nFor each function call, return a json object with function name and arguments within &lt;tool_call&gt; XML tags:\n&lt;tool_call&gt;\n{\&#34;name\&#34;: &lt;function-name&gt;, \&#34;arguments\&#34;: &lt;args-json-object&gt;}\n&lt;/tool_call&gt;\n&lt;|im_end|&gt;\n&#34; }}
+{%- else %}
+    {%- if messages[0].role == &#39;system&#39; %}
+        {{- &#39;&lt;|im_start|&gt;system\n&#39; }}
+        {%- if messages[0].content is string %}
+            {{- messages[0].content }}
+        {%- else %}
+            {%- for content in messages[0].content %}
+                {%- if &#39;text&#39; in content %}
+                    {{- content.text }}
+                {%- endif %}
+            {%- endfor %}
+        {%- endif %}
+        {{- &#39;&lt;|im_end|&gt;\n&#39; }}
+    {%- endif %}
+{%- endif %}
+
+{%- set image_count = namespace(value=
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

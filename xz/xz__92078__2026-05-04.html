@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>2026 SUCTF SU_LightNovel 赛题解题WriteUp - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>2026 SUCTF SU_LightNovel 赛题解题WriteUp</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：2026SUCTF SU_LightNovel WriteWp</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-05-04
+ · 作者：Xiaohao · <a href="https://xz.aliyun.com/news/92078" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">CTF</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：横向移动        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+本文为 SUCTF 2026 CTF 赛题 SU_LightNovel 的官方解题报告。赛题以 pcapng 流量包为载体，完整模拟了攻击者对 wire.com 域（域控 DC01.wire.com）发起的内网横向移动与域渗透攻击。命题延续 2025 年 SU_AD（结合 SMB 协议）的思路并升级难度，融合了 Windows RPC 计划任务远程执行、ADCS 证书滥用、Kerberos U2U（User-to-User）与 TimeRoasting 等域渗透技术。虽以 CTF 形式呈现，但流量中还原的攻击链与真实红队/APT 行动中的横向移动手法高度一致，具有明确的横向移动（Lateral Movement）技术特征。
+
+时间线（攻击链还原）：
+1. 初始凭据阶段：攻击者使用域用户 kanna.seto 的 NTLM 凭据（密码 taylorswift&lt;3，经 ntlmrawunhide.py 提取 + hashcat 离线爆破 NTLMv2 响应还原）完成身份验证；
+2. 远程执行/横向移动阶段：攻击者通过 Task Scheduler RPC 远程操作目标主机计划任务，完整生命周期为 SchRpcRegisterTask（opnum 1，注册含 PowerShell 脚本的任务 XML）→ 运行任务 → 轮询状态 → SchRpcRetrieveTask（opnum 2，取回任务 XML）→ SchRpcDelete（opnum 13，删除任务），该手法等价于 Impacket atexec.py，对应 MITRE ATT&amp;CK T1053.005 计划任务远程执行技术；
+3. 数据窃取阶段：恶意函数 DownloadByPs 将目标主机文件 Base64 编码写入任务 Description 字段，借 SchRpcRetrieveTask 回传实现隐蔽外传（先外传 hint.zip，后外传 AES-CBC 加密的 cert.zip）；
+4. Kerberos 横向移动阶段：攻击者切换为 Kerberos 认证（keytab 密码同为 taylorswift&lt;3），申请 host/dc01.wire.com 服务票据，DCE/RPC 开启 Packet Privacy，stub 数据经 GSSAPI/Kerberos AES256 加密保护；
+5. 域管凭据证据：流量中出现 U2U 特征（TGS-REQ 中 enc-tkt-in-skey: True）的 TGS-REP（frame 795），返回 Administrator 发给自己的票据；解出的 cert.zip 内含 Administrator@WIRE.COM 的 TGT ccache（wiredc.ccache）与 CN=Kanna.seto、由 wire-DC01-CA 签发的域证书（administrator.pfx），表明攻击者已控制域管身份（涉及 ADCS 证书滥用）；
+6. 凭据深度提取阶段：利用 PKINIT 证书预认证协商出的 AS reply key 解密 PAC 中 PAC_CREDENTIAL_INFO，提取 Administrator 的 NTLM Hash 与明文密码（TimeRoasting 类凭据窃取）。
+
+攻击原理：
+- NTLM 离线破解：NTLMv2 响应仅含挑战-响应哈希，可离线字典爆破；
+- 计划任务 RPC 横向移动：MSRPC Task Scheduler 接口允许远程注册携带任意 PowerShell 脚本的任务 XML，实现远程代码执行；
+- 隐蔽外传通道：窃取文件经 Base64/AES-CBC（密钥 PYake61OOYCKw0zg+oT/Qg==，前 16 字节为 IV）加密后藏入任务 Description 字段随正常 RPC 回包外传；
+- Kerberos 流量解密：通过 keytab 衍生 subkey 解密 GSSWrapToken 封装的 RPC stub，需正确处理 RRC 轮转与 EC 填充（AES256-CTS-HMAC-SHA1-96）；
+- U2U 攻击：enc-tkt-in-skey=True 时服务票据改用 TGT Session Key 加密而非服务账号长期密钥，持有 TGT 会话密钥即可解密票据 enc-part 并解析 PAC；
+- PKINIT 凭据提取：AS-REP enc-part 使用证书预认证协商的 AS reply key 加密，PAC_CREDENTIAL_INFO.SerializedData 内含 NTLM_SUPPLEMENTAL_CREDENTIAL（NTHash/明文密码）。
+
+攻击详情：
+- 涉及账号：kanna.seto（初始失陷域用户）、Administrator@WIRE.COM（域管）；
+- 涉及资产：DC01.wire.com（域控兼 CA 服务器 wire-DC01-CA）、192.168.183.132（攻击流量源）；
+- 关键 RPC 操作码：SchRpcRegisterTask(1)、SchRpcRetrieveTask(2)、SchRpcDelete(13)、SchRpcRename(14)、SchRpcEnableTask(19)；
+- 关键密钥/凭据：NTLM 密码 taylorswift&lt;3、AES 密钥 PYake61OOYCKw0zg+oT/Qg==、Kerberos subkey（6c729591...d8d1f2）、TGT session key（e7d900a2...d27f352）、AS reply key（01ea8c39...acd080a）、藏头诗密码（濑户环奈倾城绝色）；
+- 最终战利品：域管 TGT 票据缓存、域内 pfx 证书、Administrator NTHash 与明文密码。
+
+攻击特征：
+- 流量特征：NTLMSSP 认证后紧跟 MSRPC Task Scheduler 操作序列；Kerberos over TCP（tcp.stream=5，frame 844-2652）；DCE/RPC 开启 Packet Privacy（GSSAPI 加密 stub）；
+- 行为特征：注册-运行-轮询-取回-删除的计划任务完整生命周期（用后即删）；任务 Description 字段异常携带大体积 Base64 数据（数据外传隐蔽通道）；U2U 票据请求（enc-tkt-in-skey=True）；PKINIT 证书认证；
+- 检测建议：重点监控对 Task Scheduler RPC 接口的远程调用（尤其注册后短时间内删除的行为）、任务 XML 中异常大的 Description 字段与内嵌 PowerShell 脚本、U2U 票据请求、域管证书与 TGT 的异常使用。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T21:56:09</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>2026SUCTF SU_LightNovel WriteWp</p>
+    <div class="analysis" style="white-space:pre-wrap;">官方wp：
+https://blog.0ran9e.cn/posts/ctf/suctf2026/
+附件和解题过程文件：
+https://img.enxiaohao.cn/CTFAttachments/SU_LightNovel.zip
+2025的SU_AD是结合SMB来考的，2026的SU_LightNovel更进一步，结合了windows的rpc计划任务流量，还融入了ADCS、U2U和TimeRoasting攻击的部分偏域渗透的知识，难度又有提升。
+有关Kerberos通信协议的具体原理和过程不过多解释，有需要可以看
+https://www.roguelynn.com/words/explain-like-im-5-kerberos
+和
+https://blog.enxiaohao.cn/posts/Pentration/DomainPentration
+NTLMHash解密
+最开始的第一部分是使用的NTLM进行的身份验证
+ntlmrawunhide.py+hashcat直接解
+kanna.seto::wire.com:e9b597a6e03a5122:c4ec074163bee82d9f829d1aa22de185:0101000000000000402a64de67addc01393769656779706e000000000200080057004900520045000100080044004300300031000400100077006900720065002e0063006f006d0003001a0044004300300031002e0077006900720065002e0063006f006d000500100077006900720065002e0063006f006d0007000800402a64de67addc010900120063006900660073002f0044004300300031000000000000000000:taylorswift&lt;3
+后面的流量是Windows主机通过 Task Scheduler RPC远程操作计划任务的流量，有关的操作类型对应：
+SchRpcRegisterTask (opnum 1)：创建或覆盖注册任务
+这是最常见的大包，请求里通常带完整任务XML
+SchRpcRetrieveTask (opnum 2)：取回任务XML
+SchRpcDelete (opnum 13)：删除任务
+SchRpcRename (opnum 14)：重命名任务
+SchRpcEnableTask (opnum 19)：启用/禁用任务
+这个流量包的主要流程：客户端远程连接目标主机的任务计划服务，注册任务、运行任务、轮询任务状态、取回任务 XML、最后删除任务
+先配置好NTLMSSP的首选项之后，wireshark能在frame 42和759解出任务的xml，提取出来：
+tshark -o &#34;ntlmssp.nt_password:taylorswift&lt;3&#34; -r suctf-ad.pcapng -Y &#34;frame.number==42&#34; -T fields -e frame.number -e dcerpc.decrypted_stub_data | xxd -r -p
+解密
+decodetext = base64.b64decode(payload1).decode(&#34;utf-16le&#34;)
+分析一下这个脚本，最后做的是
+DownloadByPs($taskname)
+,
+跟进看一下这个函数，看到把目标计算机上的内容base64编码后放到task description中去
+把759的task description解一下，解码之后确实能观察到是zip，提取
+尝试发现这个压缩包的密码和之前的一样，
+taylorswift&lt;3
+然而这个hint.zip里没有有用的东西，也就是说前面使用ntlm验证的内容是无效的，只有后面使用Kerberos验证的内容才是有效的
+Kerberos通信解密
+筛选一下Kerberos认证的记录，发现一共有两次记录。
+第一次Kerberos通信，所有的内容都集中在tcp.stream=5（frame844-2652）里面：
+这里尝试之后发现制作keytab的密码也是
+taylorswift&lt;3
+，制作好之后导入首选项即可
+首先，frame 869左右完成了Kerberos认证，申请的服务票据是
+host/dc01.wire.com
+完成认证之后在frame 844-879完成了Kerberos的认证挂到到rpc上
+frame 881-2572：SchRpcRegisterTask request 注册了一个任务
+frame 2636-2644 ：SchRpcRetrieveTask 取回任务结果xml
+一样，提取出计划任务的xml
+tshark -o kerberos.decrypt:TRUE -o kerberos.file:login.keytab -r suctf-ad.pcapng -Y &#34;frame.number==2644&#34; -T fields -e dcerpc.decrypted_stub_data | xxd -r -p
+try {
+    $description = $definition.RegistrationInfo.Description
+    $decryptedDescription = Decrypt-Data $encryptionKey $description
+    # base64 decode get raw data and save it to file
+    $decodeData = ConvertFrom-Base64 $decryptedDescription
+    # if target path not exists, create it
+    $dir = Split-Path $target_path
+    if (!(Test-Path -Path $dir)) {
+        New-Item -ItemType Directory -Path $dir
+    }
+    $decodeData | Set-Content -Path &#34;C:\cert.zip&#34; -Encoding Byte
+    $result = &#34;[+] Success.&#34;
+}
+这里实现的是从task description中提取并上传一个aes加密了的文件，具体对description操作的逻辑是：
+外层 Base64 解码
+前 16 字节取 IV
+用
+PYake61OOYCKw0zg+oT/Qg==
+做 AES-CBC 解密
+解出来还是一段 Base64
+再 Base64 解码得到原始 zip
+那么cert.zip肯定就是在前面的任务注册的包中，实际上之前我们成功提取的3个xml内容由于整个包的内容比较少，wireshark能够自动帮我们重组好并解密，但是这个地方的这个任务注册的包明显是太大了，wireshark不能自动帮我们重组解密，所以这
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

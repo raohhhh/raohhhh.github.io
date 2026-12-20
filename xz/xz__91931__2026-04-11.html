@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>某攻防钓鱼样本分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>某攻防钓鱼样本分析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-04-11
+ · 作者：蓝*澪 · <a href="https://xz.aliyun.com/news/91931" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、防御规避、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】本文是对某次攻防演练（红蓝对抗）中投放的钓鱼样本的逆向分析报告。样本以压缩包形式投递，包含LNK快捷方式与Word文档诱饵，攻击链为典型的&#34;LNK钓鱼 + 白加黑侧加载 + shellcode分离免杀 + 反沙箱 + 计划任务持久化 + CobaltStrike远控&#34;组合，作者评价其具备一线红队水准。文章虽原始标签为二进制安全，但内容核心围绕主机侧恶意样本的威胁分析、防御规避技术与持久化机制展开，与主机安全类标签高度契合。
+
+【时间线】
+1. 用户解压压缩包并点击LNK，LNK执行命令指向Setup.exe（带有效签名的白文件）；
+2. 第一次执行：初始化反沙箱操作（线程状态检查、退出代码验证、休眠2秒）→ 将木马文件移动至C:\ProgramData\Sangfor目录隐藏 → 通过PowerShell创建名为WpdfUpdate_XXX的Windows计划任务（每隔59分钟执行一次Setup.exe）→ 创建success标记文件确认维权成功 → 执行ProgramData目录中的Setup.exe并退出当前进程；
+3. 第二次执行（用户手动或计划任务触发）：反沙箱初始化 → 判断自身位于C:\ProgramData目录 → 优先加载data.db，失败则寻找分片文件data_1.db~data_9.db，将shellcode写入内存 → 16字节块XOR解密（疑似CBC模式）→ 分配可执行内存并创建线程执行shellcode上线；若data文件均不存在，则回退加载error.log中的明文shellcode；
+4. 上线的shellcode为CobaltStrike Beacon，通过HTTPS域前置与C2通信。
+
+【攻击原理】
+- 白加黑（DLL侧加载）：Setup.exe与Script.dll为带有效数字签名的白文件，SetupXML.dll为无签名恶意黑DLL，由白进程加载执行，滥用签名信任绕过检测；
+- 分离免杀：shellcode与加载器分离，存储于data_x.db伪装文件中，且支持分片存储（data_1.db~data_9.db），大幅降低静态检出率；
+- 两阶段执行规避：首次运行仅做持久化而不执行恶意代码，依赖时间差与计划任务触发第二阶段，规避沙箱动态检测；
+- 域前置：C2流量伪装为访问douyin.com、bytedance.com、coze.cn等合法大厂域名的HTTPS请求，真实C2通过Host头（yzf4c3q35g.coze.site）路由。
+
+【攻击详情】
+- 导入表高危函数组合：CreateFileW+GetFileSize+ReadFile（文件读取）、VirtualAlloc+WaitForSingleObject（内存分配与执行）、GetSystemInfo+GetSystemTimeAsFileFileTime+Sleep（反沙箱延时），导入表未做隐藏处理；
+- 持久化细节：PowerShell创建计划任务WpdfUpdate_XXX，59分钟周期执行白文件Setup.exe，并以success文件作为维权成功标记；
+- Shellcode解密：16字节块XOR加密，可能采用CBC模式；
+- CS配置提取：通信协议HTTPS、端口443，域前置douying.com，URI伪装为jquery-3.3.1/3.3.2.min.js前端库路径，Malleable C2指令包含Base64 URL-safe解码与随机密钥XOR，进程注入采用NtMapViewOfSection及RtlUserThreadStart/CreateThread/NtQueueApcThread-s/CreateRemoteThread/RtlCreateUserThread，SpawnTo为dllhost.exe（sysnative/syswow64），代理行为使用IE设置，DNS策略为round-robin；
+- 检出情况：微步沙箱1/28、VT 0/71，LNK有告警但黑DLL未报毒，无加壳，免杀效果显著；
+- 动态分析：断点定位解密后的可执行内存并转储，得到最终shellcode文件。
+
+【攻击特征】
+1. LNK钓鱼投递+Word文档诱饵；
+2. 白加黑侧加载，滥用有效数字签名；
+3. 反沙箱三板斧：sleep延时、线程状态检查、退出代码验证；
+4. 计划任务持久化（59分钟周期，伪装为WpdfUpdate更新任务）；
+5. shellcode分离、分片存储、XOR/CBC加密，并设error.log明文回退路径；
+6. 伪装深信服（Sangfor）安全软件目录C:\ProgramData\Sangfor；
+7. CS域前置伪装抖音/字节跳动/Coze域名，URI伪装jQuery前端库；
+8. 极低检出率（VT 0/71、微步1/28）；
+9. 文末彩蛋：分析者忘记禁用计划任务，导致分析虚拟机直接上线攻击队C2，侧面印证该攻击链的有效性。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T22:15:42</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">基础静态分析
+拿到样本解压目录看只有lnk和一个Word文档，基本确定为LNK钓鱼马了，看下lnk执行的命令：如下图
+打开查看目录结构发现LNK执行命令指向exe，查看属性发现存在有效签名，判断为白加黑木马，目录中文件如下：
+data_1.db    猜测为shellcode
+Script.dll   有效签名白DLL
+Setup.exe    有效签名白文件
+SetupXML.dll 无签名黑DLL
+微步沙箱检测
+die分析
+pestudio分析
+简要总结：
+钓鱼木马、微步检测到LNK告警但黑DLL没有报毒，VT静态检测也没报毒，无加壳，shellcode做了分离处理，免杀效果不错，有一线红队水准！
+微步检测：1/28检出率
+VT检测：0/71检出率
+基础行为分析
+DLL导入表挺多高危函数，DLL导入表没有做隐藏处理。
+CreateFileW + GetFileSize + ReadFile  //获取文件写入
+VirtualAlloc + WaitForSingleObject   //内存执行操作
+GetSystemInfo + GetSystemTimeAsFileTime + Sleep  //猜测反沙箱
+简要总结
+从导入表来看，基本确定为黑DLL，再根据使用的导入函数，熟悉微软API的师傅大概明白这个木马做了什么操作，那么下面就来详细分析！
+样本详细分析
+第一次用户执行样本
+首先进行初始化反沙箱操作：线程状态检查、退出代码验证、sleep延时。
+sub_10004330()函数下图进行移动木马文件到C:ProgramDataSangfor目录进行隐藏：
+下面木马样本进行powershell维权，进行持久化操作，创建名为WpdfUpdate_XXX的Windows计划任务，每隔59分钟执行一次白文件程序（Setup.exe）
+维权成功后会创建标记文件success，成功维权。最后执行C:ProgramDataSangfor目录中的Setup.exe，退出当前进程。重新执行一遍Setup.exe。
+第二次样本自执行
+首先进行初始化反沙箱操作后，判断当前木马是否在C:ProgramData，在的话执行下一步shellcode上线：sub_10003620()函数。
+下图获取路径C:ProgramDataSangfor。
+首先尝试加载data.db文件，如果加载成功就把data.db的shellcode写入到内存中。
+如果找不到就尝试寻找分片文件 data_1.db ~ data_9.db，把文件中的shellcode写入到内存中。
+然后从内存中进行解密shellcode，16字节块XOR加密，可能使用CBC模式。
+总结来看sub_10003620()函数负责从本地C:ProgramDataSangfor目录文件系统中加载并解密恶意shellcode代码的。
+下图就是加载解密后的shellcode进行线程执行上线，但木马逻辑中还有备用加载error.log文件的shellcode上线操作，进入的逻辑是要求找不到data_1.db等文件才会进入。
+总结分析
+进程链信息：
+首次执行 (用户运行恶意程序)
+    ├─ 休眠2秒
+    ├─ 复制自身到C:\ProgramData\Sangfor\
+    ├─ 创建计划任务持久化
+    └─ 返回0，不执行恶意代码
+    
+第二次执行 (或者计划任务触发)
+    ├─ 检查线程状态
+    ├─ 延迟对抗沙箱
+    ├─ 尝试加载data_x.db（加密Shellcode）
+    ├─ 失败则加载error.log（明文Shellcode）
+    ├─ 分配可执行内存
+    ├─ 创建线程执行Shellcode
+    └─ 等待执行完成
+动态样本分析
+写到这里其实已经明了，剩下就是提取解密后的shellcode即可！
+断点到执行内存部分，找到这块要执行的解密内存。
+转储内存即可得到shellcode文件。
+逮捕CS
+域前置：douying.com
+ICO
+家族：	CobaltStrike	通信协议：	HTTPS
+
+C2地址：	https://www.douyin.com:443/goofy/slardar/fe/sdk/plugins/jquery-3.3.1.min.js	端口：	443
+
+URL：	
+www.douyin.com/goofy/slardar/fe/sdk/plugins/jquery-3.3.1.min.js
+code.coze.cn/goofy/slardar/fe/sdk/plugins/jquery-3.3.1.min.js
+www.bytedance.com/goofy/slardar/fe/sdk/plugins/jquery-3.3.1.min.js
+
+架构：	-	请求头：	Mozilla/5.0 (Windows NT 6.3; Trident/7.0; rv:11.0) like Gecko
+
+HostHeader	Host: yzf4c3q35g.coze.site	ProcinjectAllocationmethod	NtMapViewOfSection
+
+smbFrameHeader	0005800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000	bStageCleanup	True
+
+SpawntoX64	%windir%\sysnative\dllhost.exe	ProxyBehavior	Use IE settings
+
+PublicKey	30819f300d06092a864886f70d010101050003818d00308189028181009570af62e7e3449494cf83d795d53d4693d36a0931ff0da8fbded70bef0e50949dba0e83dddd79334169390d50763ef07b6bca40a7be91d3661e9a7a76d580a9bbb86ec7f000dd6a4fe62d66bf517f72880361665659d9c76c50470a92d612e71411355b08f72c546799aae61a32cecaa5b396c9e680115cc3ddea049e6ed09b0203010001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

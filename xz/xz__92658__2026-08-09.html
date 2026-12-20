@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Windows11 0day内核提权漏洞分析与利用（CVE-2026-62737） - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>Windows11 0day内核提权漏洞分析与利用（CVE-2026-62737）</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-08-09
+ · 作者：用户lb3tyjtIxQ · <a href="https://xz.aliyun.com/news/92658" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：权限提升        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+本文并非真实攻击事件报告，而是一篇原创0day漏洞挖掘与分析技术文章，属于主机安全领域的本地提权类内核漏洞研究。作者披露了自行发现的Windows 11内核提权0day漏洞（CVE-2026-62737），漏洞存在于Windows自带内核驱动ExecutionContext.sys（高性能I/O的CPU调度器、网络栈高性能数据路径的上下文调度器，与NDIS密切相关），实测可在Windows 11 25H2最新版本触发，利用效果为本地提权（低权限用户提升至SYSTEM权限）。文章同时分享了AI时代利用大模型辅助内核0day挖掘的方法论。
+
+二、时间线
+- 2026-08-09：文章发布，披露CVE-2026-62737漏洞细节与PoC思路
+- 漏洞影响范围：Windows 11 24H2/25H2最新版本
+- 作者承诺后续提供PoC源码和dump文件
+
+三、攻击原理
+1. 代理层访问控制失效（KLoader路径绕过ACL）：ndis.sys创建\Device\kloader并支持\\.\kloader\{GUID}路径语法，将create/IOCTL请求转发给注册模块的设备对象。ExecutionContext设备本身受ACL保护，低权限用户无法直接打开，但通过注册表定位其模块GUID（{9C0B898D-6275-48EC-81B4-E5EDBE44B535}）后，可经KLoader代理路径以低权限成功打开并下发IOCTL——代理层未对目标设备重新执行授权判断，导致&#39;设备有ACL不等于不可达&#39;，ACL保护被从背后绕过。
+2. 任务队列回调指针未校验（RIP劫持）：IoctlExecutionContextQueueTask（IOCTL 0x22AC54）将用户输入的两个QWORD原样写入内核任务对象的task-&gt;Argument和task-&gt;Callback字段，无任何校验；消费端KernelModeExecutionContext::KernelThread系统线程取任务后，仅检查Callback &gt;= MmSystemRangeStart（纯数值范围检查，无法证明地址归属与调用授权）便直接执行Callback(Argument)，造成内核间接调用目标完全受控，RIP与第一参数（rcx）同时受控。
+3. 系统性设计缺陷：同驱动内EnterKernel（Fast I/O路径）与SetKmNotifications（IOCTL 0x22AC4C注册通知回调）存在相同的&#39;用户输入→回调指针仅做地址范围检查即调用&#39;模式，共至少三处，属于协议设计层面允许用户携带原始内核函数指针的系统性错误。
+
+四、攻击详情
+- 触发链（route B）：CreateFileW打开KLoader代理路径 → IOCTL 0x22EC40初始化上下文（需通过严格前置校验：有效用户buffer指针、真实线程/事件句柄） → IOCTL 0x22AC54注入恶意任务（任务入队但工作线程不醒） → 通过0x226C5C注册NDIS用户线程退出回调，利用短生命周期线程退出触发ExecutionContextUserThreadExit → FreeUserModeResources清理路径置位上下文事件唤醒内核工作线程 → KernelThread消费任务执行Callback(Argument)，触发链闭合。
+- PoC验证：Callback设为0xFFFFF80041414141（数值在内核范围但无映射），Argument设为0x1122334455667788，运行触发蓝屏；转储分析显示rip=fffff800`41414141、rcx=11223344`55667788，崩溃栈为nt!KiPageFault → 0xfffff800`41414141 → ExecutionContext!KernelModeExecutionContext::KernelThread+0xd7 → nt!PspSystemThreadStartup，RIP与RCX同时命中预设标记值，证据闭环。
+- 提权利用链：因24H2/25H2中NtQuerySystemInformation已无法被本地用户调用，需搭配一个内核基址泄露漏洞绕过KASLR；用户态VirtualAlloc+VirtualLock布局ROP链（SMAP关闭、内核可读），Callback指向nt pivot gadget（mov rsp, rcx; ret）将栈切换至用户内存中的ROP链，全程不碰用户代码页从而绕过SMEP；内核ROP执行PsLookupProcessByProcessId定位自身EPROCESS，读取nt!PsInitialSystemProcess的System Token并替换自身进程Token（fast-ref原值照拷），最后PsTerminateSystemThread干净退出工作线程，用户态OpenProcessToken验证后CreateProcess获得SYSTEM shell。
+
+五、攻击特征
+- 典型本地提权内核漏洞：攻击起点为低权限本地用户，终点为SYSTEM权限，标题即明确&#39;内核提权&#39;
+- 利用代理层（KLoader）绕过设备ACL的访问控制失效模式，体现&#39;一个组件替另一个组件接待调用方&#39;架构中ACL只绑最终对象、代理层忘记重新授权的系统性风险
+- 用户态可控内核函数指针，仅MmSystemRangeStart数值范围校验即间接调用，无地址归属与授权验证
+- 漏洞约束条件：单漏洞无法独立完成提权，需组合内核基址泄露漏洞绕过KASLR
+- 规避利用缓解措施：纯内核ROP绕过SMEP、利用SMAP关闭状态驻留用户内存ROP链
+- 恶意任务唤醒依赖&#39;用户线程退出回调&#39;这一非常规清理路径，体现对内核线程调度机制的深入理解
+- 提权落地采用经典Token替换技术（System Token窃取），并以PsTerminateSystemThread实现工作线程干净退出
+- 文章还体现AI辅助漏洞挖掘新范式：以&#39;低权限用户态真实可达的内核路径&#39;为入口筛选方向（选择NDIS这类网络栈枢纽），再由高阶大模型完成调用链梳理与代码缺陷审计</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:10:00</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">写这篇文章，是想在 AI 爆发的当下，给想要挖掘 0day 的师傅或者小白提供一个思路。该漏洞为原创并本人挖掘出的漏洞，实测能在Windows11 25H2最新版本使用，后续我会提供poc源码和dump文件。
+漏洞编号:CVE-2026-62737
+漏洞产品:Windows 11最新版本
+利用效果：本地提权
+漏洞约束条件：需要一个泄露内核基址的漏洞结合才能绕过KASLR实现本地提权
+poc效果:dump文件已经贴出，直接蓝屏终止。
+1. 漏洞原理
+一个低权限本地用户，本应无法打开受 ACL 保护的
+ExecutionContext
+设备，却可以借助
+ndis.sys
+暴露的 KLoader 代理路径绕到设备背后；随后，攻击者可把两个完全受控的 64 位值写入内核任务队列，其中一个被解释为参数，另一个被解释为函数指针。更致命的是，内核工作线程只检查这个指针是否高于
+MmSystemRangeStart
+，便直接执行
+Callback(Argument)
+。该内核漏洞已经被确认为高危内核提权漏洞，该漏洞存在于Windows自带的Kernel Driver,ExecutionContext.sys驱动中，是高性能I/O的CPU调度器，也是为网络栈高性能数据路径提供的上下文调度器，跟NDIS密切相关。我也会详细的讲述整体的漏洞挖掘思路和分析过程。
+2. 漏洞挖掘和漏洞分析
+其实在AI爆发的时间段，对安全研究，漏洞挖掘的冲击力是最大的，如果说用古法技术挖掘漏洞或者说fuzz技术上挖掘，时间更长，反而容易撞洞。该漏洞是我在研究内核模块NDIS的时候，发现了一条用户态可达的KLoader路径，随着这个路径去找，发现可以关联上ExecutionContext.sys驱动，于是针对该驱动详细的代码审计，发现了在该驱动中的任务队列机制中，IoctlExecutionContextQueueTask（IOCTL 0x22AC54）把用户输入的两个QWORD 原样写进内核任务（task-&gt;Argument、task-&gt;Callback），消费端 KernelModeExecutionContext::KernelThread 取任务后，只检查 Callback &gt;= MmSystemRangeStart 就直接执行 Callback(Argument)。从而造成内核间接调用目标可被用户控制。实现RIP劫持，最终会导致本地提权。
+在如今AI时代中，对于代码缺陷的整体调用路径已经可以让AI完全取代，不需要自己手搓poc，因为找调用关系是非常耗时间并且最终不一定能够成功构造poc，在挖掘内核0day的时候，入口点就必须是用户态低权限的整体可达内核权限的路径，随后去让AI去仔细的审计代码上的严重缺陷，针对低阶模型的审计和高阶模型的审计，不是一个量级的，举个例子，deepseek-V4-pro-预览版，glm5.2对比K3，并不是一个量级的，低阶模型需要skill和插件的引导，但高阶模型不需要，反而在高阶模型中，人的引导会降低他的思考发散程度。
+接下来将详细的讲述如何一步一步挖掘到此的
+2.1 起点：为什么是 NDIS，而不是某个&#34;看起来好挖&#34;的驱动
+挖内核洞的第一步不是打开 IDA，而是选方向。筛选标准只有一条：入口必须是低权限本地用户真实可达的内核路径。管理员才能触发的洞，评级和价值都要打折；而&#34;低权限可达&#34;这四个字，决定了要去盯系统和用户态之间的所有交界——设备对象、ALPC、RPC、过滤驱动回调，还有就是 NDIS 这种承上启下的网络栈枢纽。
+选择 NDIS 还有一个现实考虑：它是 Windows 里最老牌的组件之一，承载了 Miniport、协议驱动、Filter、NetAdapterCx 等大量第三方和微软自己的模块，模块之间的注册、代理、转发关系非常复杂。凡是&#34;一个组件替另一个组件接待调用方&#34;的架构，都是访问控制最容易出系统性错误的地方，因为 ACL 往往只绑在最终对象上，而代理层经常忘记重新做授权判断。这个洞最后就是出在这个问题上。
+2.2 在 ndis.sys 里翻到 KLoader
+在 ndis.sys 里梳理入口函数时，一组 KLoader 相关的函数引起注意：
+ndisKLoaderCreateControlDeviceObject
+ndisKLoaderIrpCreateHandler
+ParseModuleID
+顺着读下去，逻辑很清晰：NDIS 会创建
+\Device\kloader
+和对应的 DOS 设备符号链接，并且支持一种按 GUID 访问已注册模块的路径语法：
+\\.\kloader\{GUID}
+ndisKLoaderIrpCreateHandler
+会解析这个路径里的 GUID（
+ParseModuleID
+干的就是这件事），找到注册模块，把 create/IOCTL 请求转发给目标模块的设备对象。
+值得停下来想的是代理层这个位置：代理层替目标模块接待调用方，如果 KLoader 不做和目标设备一致的访问检查，那么任何&#34;本来打不开&#34;的设备，只要它注册成了 KLoader 模块，就等于被代理从背后重新暴露给了低权限用户。
+2.3 注册表坐实目标：GUID 指向 ExecutionContext
+有了代理路径，下一步是看哪些模块注册在里面。注册表给出了答案。直接搜索显示的是没有权限，但键是真实存在的，用完整路径直接查子键就能读到，父键只是限制了枚举：
+HKLM\System\CurrentControlSet\Control\KLoader\Modules\
+  {9C0B898D-6275-48EC-81B4-E5EDBE44B535}
+    ServiceName = ExecutionContext
+打开
+\\.\kloader\{9C0B898D-6275-48EC-81B4-E5EDBE44B535}
+，低权限下成功，还能正常下发 IOCTL。
+到这里，该路径就确认了：ExecutionContext 这个驱动，被 KLoader 以低权限可达的方式重新暴露了。设备有 ACL 不等于不可达，ACL 只保护了直接打开的那一条路。
+2.4 枚举 IOCTL 面：从 WDF 分发函数入手
+确定可达之后，进入对 ExecutionContext.sys 的代码审计。它是 WDF 驱动，入口很自然地从
+EvtIoDeviceControl
+开始。分发函数处理的 IOCTL 并不多，逐个列出：
+排查优先级按风险排：凡是接收用户输入并创建/注册内核对象的排最前，纯配置读写的 knob 类排最后。所以第一个细读的就是 Initialize 和 QueueTask。
+2.5 QueueTask：两个 QWORD 的原样写入
+IoctlExecutionContextQueueTask
+的反编译，核心部分如下：
+用户输入缓冲区的前两个 64 位值，不经任何处理写进一个 64 字节的池对象，然后入队。单看这一段还不能定性，&#34;写入两个 QWORD&#34;本身不危险，危险取决于消费端怎么解释它们。所以继续追消费端。
+2.6 KernelThread 里那行&#34;唯一的检查&#34;
+消费端是
+KernelModeEx
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

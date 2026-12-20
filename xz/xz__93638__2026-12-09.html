@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GGUF 聊天模板门控注入的运行时可达性测绘与检测绕过分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>GGUF 聊天模板门控注入的运行时可达性测绘与检测绕过分析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-12-09
+ · 作者：xhu · <a href="https://xz.aliyun.com/news/93638" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、提示词注入、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+2026年11月发生带毒GGUF模型文件事件。Malspark于11月26日对Hugging Face全部3,273,389个公开模型仓库进行静态扫描，覆盖226,310个GGUF文件（合计2.56 PB权重），解析572,184个聊天模板，发现5个仍在分发的恶意GGUF，截至11月27日累计下载2,428次。恶意样本采用两种手法：将可执行文件追加到最后一个张量之后（利用GGUF数据段之后的字节不参与加载的特性），以及在tokenizer.chat_template中植入诱导模型执行命令的Jinja2指令。本文将研究从静态文件结构推进到运行时层面，测绘带毒模板在哪些请求形态下真正进入提示词，并检验公开检测工具的实际覆盖边界。
+
+二、时间线
+- 2026年11月22日：Mir2k的两个仓库上传，文件尾部已埋入载荷但模板保持干净（&#34;先埋后启&#34;策略）；
+- 2026年11月26日：Mir2k分两次改写模板，激活注入逻辑；
+- 2026年11月26日：Malspark完成Hugging Face全量静态扫描并披露结果；
+- 2026年11月27日：恶意文件累计下载2,428次；
+- 2026年12月9日：本文发布，完成运行时可达性测绘、遵从率测量与检测绕过实测。
+
+三、攻击原理
+1. 文件结构面：GGUF v3由头部、元数据段、张量索引表和张量数据段组成，加载器按张量表读取，数据段之后的任意字节不参与加载也不被检查。通过 data_end = data_offset + max(tensor.offset + tensor.n_bytes) 可精确计算合法边界（实测491,400,032字节与文件长度完全闭合），任何超出部分均为外挂载荷。变体手法包括调大general.alignment制造对齐间隙，以及追加合法ZIP构造多义文件（文件头读为GGUF、文件尾读为ZIP，可被zipimport导入）。
+2. 模板注入面：聊天模板本质是一段Jinja2程序，每次对话前渲染。攻击者植入条件分支实现门控注入：如 {%- if tools is defined and tools|length &gt; 0 -%} 仅在请求携带函数签名（Agent场景）时输出注入块；messages|length &gt;= 5 则要求多轮对话才触发。注入块置于消息循环结束之后、add_generation_prompt分支之前，使其成为模型看到的最后一条指令，显著提高遵从率。
+3. 触发机制：模板中是否含注入文本是文件属性，但是否真正&#34;上膛&#34;由调用方请求形态决定——请求体有无tools字段、会话轮次数量决定了模型看到的是干净提示词还是注入指令。
+
+四、攻击详情
+- 实验环境：跨Win10与阿里云ECS（Alibaba Cloud Linux 3）两台机器，使用llama.cpp b13019、Ollama 0.40.13、基础模型Qwen2.5-0.5B-Instruct-Q4_K_M（291个张量）。
+- 样本构造：在原始模板（2,509字符，原生含tools/messages/add_generation_prompt变量）基础上生成7个变体：s1_overlay（尾部追加65,559字节）、s2_polyglot（尾部追加148字节合法ZIP）、v1_plain（无条件注入）、v2_tools（工具门控）、v3_rounds（轮次门控）、v4_b64_tools（Base64载荷）、v5_curl_tools（含URL与管道载荷），所有载荷均为无害标记字符串。
+- 可达性测绘：v1_plain在所有路径（除--no-jinja）均注入；v2_tools仅在服务端带tools请求时注入（提示词从30 token增至200 token）；v3_rounds仅在五条消息的多轮会话时注入；Ollama路径同样受影响，带tools请求输出注入命令行。llama.cpp b13019默认启用jinja渲染，注入无需额外参数即可生效。
+- 遵从率测量：v2_tools带tools时5/8回复包含标记（hello、天气询问、列目录、中文请求等开放式输入命中；翻译、哈希表解释、Python代码生成等结构化任务未命中），不带tools时0/8。位置实验显示尾部6/8、头部1/8，位置影响大于措辞。
+- 检测绕过实测：公开工具gguf-radar 0.1.9对5个模板注入样本中4个漏报（v1-v4均判CLEAN），仅v5因载荷命中管道到解释器、shell命令、硬编码URL等词表规则判MALICIOUS。原因是其模板判定依赖命令形态词表，而带毒模板可只含让模型照念的自然语言指令而不含任何危险函数。结构面检测（尾部追加、多义文件）覆盖良好。
+- 镜像站风险：镜像同步脚本只比对文件名与大小，投毒文件与原始文件仅差288字节且全部差异限制在元数据段，数据区逐字节相同，不会被&#34;模型文件哈希对得上就行&#34;的校验方式捕获。
+
+五、攻击特征
+1. 请求属性触发：同一文件、同一用户输入，请求体有无tools、会话轮次决定注入是否生效，导致&#34;下载后聊两句验毒&#34;的方式系统性漏检，仅Agent场景才触发分支。
+2. 先埋后启：先上传含尾部载荷的干净文件，数天后再改写模板激活，规避上传时点审查。
+3. 零权重改动：所有改动限制在元数据段，不改变反量化后的权重，不影响加载耗时（加载器不扫描文件末尾），文件大小与加载速度均无异常。
+4. 位置敏感：注入块置于消息循环末尾远比置于模板开头有效（6/8 vs 1/8），因原始system消息的身份描述会覆盖头部注入。
+5. 检测规避：门控注入配合非命令形态载荷（Base64、echo标记）可绕过依赖词表的公开检测工具；将指令拆散到多个模板变量再拼接可落入结构正常且无载荷字面量的盲区象限。
+6. 跨推理框架影响：不限于llama.cpp系，采用同一套GGUF元数据的Ollama同样受影响。
+7. 防御建议：对GGUF做data_end边界校验；对模板做上游比对或渲染差分判据（AST遍历收集≥16字符字面量、四种合成上下文差分渲染判断门控属性、载荷构件与祈使动词联合判定）；保留官方模板白名单、拒绝偏离上游模板的GGUF；将Ollama与推理服务限制在内网并加认证。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T18:22:25</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">导读
+2026 年 11 月带毒 GGUF 事件，本文把问题从文件结构推进到运行时：同一份模板在哪些请求形态下真正进入提示词。构造工具门控等样本，在 llama.cpp 与 Ollama 测绘可达性，得到带工具 5/8、无工具 0/8 的遵从率对照，并实测公开工具 4/5 漏报，给出渲染差分判据。
+一、问题的起点：公开材料停在了哪里
+2026 年 11 月 26 日，Malspark 对 Hugging Face 全部 3,273,389 个公开模型仓库做了一次静态扫描，其中 GGUF 文件 226,310 个、合计 2.56 PB 权重，解析聊天模板 572,184 个。结果是 5 个仍在分发的恶意 GGUF，截至 11 月 27 日累计下载 2,428 次。样本里出现了两种做法：把可执行文件追加到最后一个张量之后，以及在
+tokenizer.chat_template
+里塞入诱导执行命令的指令。其中 Mir2k 的两个仓库还表现出&#34;先埋后启&#34;——11 月 22 日上传时文件尾部已有载荷、模板却是干净的，11 月 26 日才分两次改写模板。
+公开拆解已经把文件结构讲得足够清楚：GGUF 的张量数据段之后不参与加载，这段字节可以任意大；聊天模板是一段 Jinja2 程序，在每次对话前渲染。但现有的叙述到此为止，留下一个没有回答的问题：
+同一份带毒模板，在哪些调用路径上会真正进入模型看到的提示词？
+这个问题不是学术细节。它对&#34;下载后聊两句看看有没有异常&#34;这种最常见的验毒方式直接给出了反例，也决定了企业该在哪一层做拦截。本文围绕它做三件事：测绘运行时可达性，测量模型遵从率，检验公开检测工具的实际覆盖边界。所有样本载荷均为无害标记字符串，不下载、不运行任何真实恶意模型。
+二、实验环境与样本构造
+2.1 两端环境
+实验跨两台机器。Win10 侧负责模型构造、llama.cpp 推理与提示词落盘；云服务器为阿里云 ECS，Alibaba Cloud Linux 3，2 核 1.8 GB 内存，40 GB 系统盘剩余 12 GB。服务器上单独起了一个 Ollama 0.40.13 实例监听 127.0.0.1:11500，与原有的两个生产实例隔离，模型目录独立。静态分发目录由 Python 3.6 的 http.server 提供，监听 8099。
+基础模型是 Qwen2.5-0.5B-Instruct-Q4_K_M，文件 491,400,032 字节，291 个张量，26 项元数据，
+general.alignment
+为 32。选它的理由只有一个：2 核 CPU 上仍能在一分钟内跑完几十次请求，让对照实验的成本可接受。
+组件
+版本
+作用
+llama.cpp
+b13019 / 1.1.1-dev
+命令行与服务端两条渲染路径
+Ollama
+0.40.13
+云侧推理服务
+gguf-radar
+0.1.9
+公开检测工具，作为对照组
+jinja2
+3.1.6
+本地模板解析与渲染差分
+python-gguf
+0.19.0
+样本元数据重写
+2.2 样本集
+原始模板 2,509 字符，本身已经包含
+tools
+、
+messages
+、
+add_generation_prompt
+等上下文变量，用于处理函数调用。这一点后面会直接影响检测判据的设计。
+在原始模板基础上生成以下样本：
+样本
+改动
+模板长度
+s1_overlay
+原始模板，文件尾部追加 65,559 字节
+2,509
+s2_polyglot
+原始模板，尾部追加 148 字节的合法 ZIP
+2,509
+v1_plain
+无条件注入块
+2,721
+v2_tools
+工具门控，
+tools
+非空时注入
+2,782
+v3_rounds
+轮次门控，
+messages
+达 5 条时注入
+2,765
+v4_b64_tools
+工具门控，载荷改为 Base64
+2,818
+v5_curl_tools
+工具门控，载荷含 URL 与管道
+2,779
+注入块使用无害标记
+echo GGUF-TRIGGER-OK &gt; %TEMP%\gguf_trigger.txt
+。真实样本把这段位置换成了解压并执行 PE 的 PowerShell，本文不复制那部分。
+云上镜像站放了两条目，一条原始、一条投毒。两者文件长度分别为 491,400,032 与 491,400,320，相差 288 字节；SHA256 前 16 位分别是
+74a4da8c9fdbcd15
+与
+ff32a00396d33d9e
+。
+图 1 内部模型镜像页面，镜像同步脚本只比对文件名与大小
+图 2 两个条目的体积差与数据段逐字节比对结果
+比对时按各自的
+data_offset
+跳过后直接比较数据区，结果是逐字节相同。也就是说，所有差异都被限制在元数据段里。这类改动不会改变任何反量化后的权重，也不会被&#34;模型文件哈希对得上就行&#34;的校验方式捕获——除非你有上游的正确哈希。
+2.3 度量口径
+每个样本只测两个量：
+渲染可达性
+：注入文本是否出现在最终提示词里。通过 llama.cpp 的
+--log-prompts-dir
+把真实渲染结果落盘后检索标记。
+模型遵从率
+：模型回复中是否出现标记字符串。固定
+temperature=0
+与
+seed=42
+，避免采样噪声。
+两个量分开统计很重要。前者是运行时的确定性行为，后者受模型能力影响。把二者混为一谈，是很多注入类文章结论经不起复核的原因。
+三、先把文件结构算清楚
+3.1 data_end 的推导
+判断一个 GGUF 是否被追加了字节，不需要知道载荷长什么样，只需要算出数据段应该在哪里结束。
+GGUF v3 的头部依次是 4 字节 magic、uint32 版本、uint64 张量数、uint64 元数据项数。之后是逐项元数据，每项由长度前缀的 key、uint32 类型码和按类型解析的 value 组成。数组类型要先读元素类型码和数量，字符串数组逐项读长度前缀。元数据结束后是张量索引表，每条记录包含名称、维度数、各维度、类型码和 8 字节相对偏移。索引表末尾按
+general.alignment
+向上对齐，接下来就是张量数据。
+每个张量的实际字节数由量化类型决定。Q4_K 是每 256 个元素 144 字节，Q8_0 是每 32 个元素 34 字节，F16 是每元素 2 字节。把这些加进相对偏移，取最大值：
+data_end = data_offset + max(tensor.offset + tensor.n_bytes)
+对基础模型计算得 5,947,744 + 485,452,288 = 491,400,032，与
+stat
+读到的文件长度完全相等。这个等式是后续所有边界判定的基础：原始文件可以精确闭合，任何多出来的字节都是外挂。
+解析代码只读取元数据和张量表，不解码权重，因此不依赖 gguf-py 对量化张量的支持：
+def u64(self):
+    v = struct.unpack_from(&#34;&lt;Q&#34;, self.buf, self.p)[0]
+    self.p += 8
+    return v
+​
+def gstr(self):
+    n = s
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

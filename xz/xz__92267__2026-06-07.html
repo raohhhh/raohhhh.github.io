@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>突破 Next.js 边界与利用 Chrome DevTools 斩获 Root 权限 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>突破 Next.js 边界与利用 Chrome DevTools 斩获 Root 权限</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-06-07
+ · 作者：时时安全 · <a href="https://xz.aliyun.com/news/92267" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">渗透测试</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：横向移动、权限提升        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+本文是一篇典型的渗透测试实战记录（目标 IP 10.129.245.214 属于 HackTheBox 靶场网段），目标为一套基于 Next.js 框架构建的 &#34;ReactorWatch | Core Monitoring System&#34;（核心监控系统）Web 应用。文章完整记录了从信息收集、初始突破、横向移动到最终权限提升获取 root 的完整攻击链，核心内容覆盖主机安全领域中的横向移动与权限提升两类攻击技术。
+
+时间线：
+- 2026-06-07 07:23 (+08)：nmap 端口扫描，发现 22（SSH）与 3000（Web）端口开放；
+- whatweb 指纹识别确认目标为 Next.js 应用；
+- 使用 NextRce 工具利用 Next.js 已知 RCE 漏洞获得反弹 shell（初始访问）；
+- 落地后发现数据库文件，提取 MD5 哈希并破解出 engineer 用户口令 reactor1；
+- 通过 SSH 以 engineer 身份登录（横向移动）；
+- ps aux 发现以 root 运行、监听本地 9229 端口的 Node.js 调试服务；
+- 端口转发后经 chrome://inspect 连接调试器，执行命令获得 root（权限提升）。
+
+攻击原理：
+1. 初始访问：Next.js 存在公开的远程代码执行漏洞，攻击者借助自动化利用工具直接获得命令执行能力并反弹 shell；
+2. 凭据获取与横向移动：应用数据库以 MD5 弱哈希存储用户口令，攻击者离线破解 engineer 用户口令后，利用开放的 SSH 服务横向移动至该用户账户，完成从 Web 服务上下文到普通用户账户的横向扩展；
+3. 权限提升：目标主机存在以 root 权限运行且开启 Inspector 调试模式（监听 9229 端口）的 Node.js 服务。Node Inspector 基于 Chrome DevTools Protocol (CDP)，一旦攻击者可连接该调试端口，即可在调试控制台执行任意 JavaScript（如 require(&#39;child_process&#39;).execSync），从而以 root 身份执行任意系统命令。
+
+攻击详情：
+- 信息收集：nmap 发现 22/ssh 与 3000 端口；whatweb 识别出 X-Powered-By[Next.js]、x-nextjs-cache、x-nextjs-prerender 等指纹特征，确认框架为 Next.js；
+- 漏洞利用：使用 GitHub 公开的 NextRce 工具成功触发 Next.js RCE 并获得反弹 shell；
+- 横向移动：在当前目录发现数据库文件，成功连接后查询用户表，口令以 MD5 存储；admin 口令未能破解，engineer 口令破解为 reactor1，随后通过 SSH 成功登录 engineer 账户；
+- 权限提升：ps aux 发现以 root 运行的 Node 服务监听本地 9229（Node Inspector 默认调试端口），通过端口转发将 9229 暴露至本地，浏览器访问 chrome://inspect 连接目标进程，在控制台执行 require(&#39;child_process&#39;).execSync(&#39;id&#39;).toString() 确认获得 root 权限。
+
+攻击特征：
+- 完整攻击链：Web RCE 初始访问 → 数据库凭据获取（MD5 离线破解）→ SSH 横向移动 → Node Inspector 调试滥用实现权限提升，符合 MITRE ATT&amp;CK 中横向移动与权限提升战术的典型路径；
+- 全程使用公开或合法工具（nmap、whatweb、NextRce、Chrome DevTools），权限提升阶段滥用合法调试功能而非落地恶意文件，具有 Living-off-the-Land 属性，传统基于恶意文件特征的检测手段难以发现；
+- 目标弱点组合特征：已知框架 RCE 漏洞未修复、MD5 弱哈希口令存储、root 权限服务在生产环境误开启 --inspect 调试端口且未做访问控制（9229 仅应绑定 127.0.0.1 并禁止生产环境开启）。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T21:23:38</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">信息收集
+sudo nmap 10.129.245.214 
+Starting Nmap 7.95 ( https://nmap.org ) at 2026-06-07 07:23 +08
+Nmap scan report for 10.129.245.214
+Host is up (0.10s latency).
+Not shown: 998 closed tcp ports (reset)
+PORT     STATE SERVICE
+22/tcp   open  ssh
+3000/tcp open  ppp
+
+Nmap done: 1 IP address (1 host up) scanned in 1.79 seconds
+然后直接访问3000端口
+发现是一个监控系统，看一下指纹信息
+whatweb http://10.129.245.214:3000/                                                           
+http://10.129.245.214:3000/ [200 OK] Country[RESERVED][ZZ], HTML5, IP[10.129.245.214], Script, Title[ReactorWatch | Core Monitoring System], UncommonHeaders[x-nextjs-cache,x-nextjs-prerender,x-nextjs-stale-time], X-Powered-By[Next.js]
+发现一个很明显的next.js，直接用next.js 的漏洞利用工具尝试
+https://github.com/ynsmroztas/NextRce/blob/main/README.md
+漏洞利用
+发现可以成功利用，那么就可以直接反弹shell
+横向移动
+然后发现当前目录下面有一个数据库文件
+可以成功连接，然后就可以查询用户了
+发现是md5,尝试去解密
+engineer
+reactor1
+admin用户的没有查到，但是engineer用户查到了，成功使用ssh连接
+node inspect提权
+使用
+ps aux
+发现
+这个服务是本地9229端口，是以root用户运行的，那么端口转发一下，然后google浏览器进行连接
+chrome://inspect
+然后点击控制台就可以进行调试了
+require(&#39;child_process&#39;).execSync(&#39;id&#39;).toString()
+成功拿到权限</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

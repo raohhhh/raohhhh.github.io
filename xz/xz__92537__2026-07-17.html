@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LiteLLM AI 网关攻击面分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>LiteLLM AI 网关攻击面分析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-07-17
+ · 作者：zhousir · <a href="https://xz.aliyun.com/news/92537" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+本文是对开源 AI 网关 LiteLLM（v1.40.0）的系统性安全审计与攻击面分析。LiteLLM 是目前最流行的开源 AI 网关，核心功能是将用户 API 请求转发至 100 多个 LLM Provider（OpenAI、Anthropic、DeepSeek 等），同时承担 API Key 管理、速率限制与用量追踪。2026 年 4 月至 6 月间，LiteLLM 被曝出 12 个安全漏洞（3 个 Critical、5 个 High、2 个 Medium、2 个 Low），其中认证绕过类占比最高（6/12），表明 AI 网关作为企业接入大模型 API 的关键中间层，其安全研究仍处于早期阶段。作者通过源码审计（proxy_server.py 共 14608 行 FastAPI 代码）结合真实环境 curl 验证，完整复现了多条攻击链。
+
+【时间线】
+- 2026-04-20：SSTI 漏洞（GHSA-xqmj-j6mv-4862，High）披露；
+- 2026-05-28：Host Header 注入认证绕过（GHSA-4xpc-pv4p-pm3w，Critical）披露；
+- 2026-06-30：单日披露 4 个漏洞，疑似有安全团队进行系统性审计；
+- 2026-04 至 06：累计披露 12 个 CVE，含 OIDC 缓存键碰撞（GHSA-jjhc，Critical）、MCP OAuth2 回退缺陷（GHSA-7488，High）等；
+- 2026-07-17：本文发布，作者完成对 v1.40.0 的攻击面验证。
+
+【攻击原理】
+文章基于 LiteLLM 三层架构逐层剖析攻击面：
+1. API 入口层——_types.py:254-261 定义的公开路由无需认证即可访问，形成信息泄露面；
+2. 认证与路由层——API Key 校验存在缺陷：OIDC 缓存键使用可预测字段哈希导致不同用户 token 碰撞；FastAPI 的 request.url.hostname 取自 Host 头而非真实地址，导致 Host Header 注入绕过；MCP 端点 OAuth2 流程未严格校验 state 一致性；
+3. Provider 层——api_base 参数从 proxy_server.py:4104-4105 直接透传至 litellm.acompletion，经 router.py:2810-2818 仅做环境变量替换，全程无 URL 格式校验、无内网 IP 黑名单、无协议限制、无域名白名单，构成可完全控制&#39;发货地址&#39;的 SSRF；
+4. SSTI→RCE——/prompts 端点使用未沙箱化的 Jinja2 默认 Environment 渲染模板，攻击者可通过 subclasses() 链访问 os 模块执行命令；
+5. 凭证泄露——DEBUG 日志全量记录请求体（proxy_server.py:4055），/spend/logs 返回 SHA-256 截断 hash 前缀，可支撑离线爆破与横向探测。
+
+【攻击详情】
+- 信息收集阶段（无需任何认证，三个请求一分钟内完成）：/health/readiness 暴露 litellm_version 可直接匹配 CVE；/routes 返回比 openapi.json 更全的端点地图（含未收录的内部端点）；/openapi.json 提供完整参数格式；首页直接挂 Swagger UI 交互文档。
+- SSRF 验证：将 api_base 指向 127.0.0.1:22 与 10.255.255.1:8080 均超时，证明请求被真实转发；通过本地 18999 端口 HTTP 回显服务及响应头 x-litellm-model-api-base 双重证据 100% 确认 SSRF 生效。作者对比 main 分支 router.py:3034 确认截至分析时点仍未加任何 SSRF 防护。
+- 实际攻击场景：云 Metadata 窃取（api_base 指向 169.254.169.254，腾讯云/阿里云/AWS 通用，可获取临时云凭证）；内网 Redis 探测（10.0.0.1:6379）；内网端口扫描（按每秒 10-15 次请求速率，约 2 小时可扫完 /16 网段 443 端口，还原内网拓扑）。
+- 完整攻击链：Host Header 注入绕过 API Key 验证 → SSTI 获取 RCE → 沙箱逃逸突破容器，各漏洞单独修复但未升级的企业该链依然存在。
+- Host Header 注入在 v1.40.0 已修复（返回 405 而非 401/200），SSTI 端点仍被 admin 认证锁定，需先通过凭证泄露获取 master_key。
+
+【攻击特征】
+1. 认证体系是最薄弱环节：12 个 CVE 中认证绕过占一半，且存在&#39;中心化凭证&#39;设计缺陷——master_key 一旦泄露，/spend/logs、/config/update、/key/generate、/user/new 等所有 admin 端点同时沦陷；
+2. 区别于普通 SSRF 的核心特征：api_base 是 AI 网关的核心业务参数（网关的全部工作就是转发到该地址），无法通过关闭功能或简单加白名单修复——多 Provider 场景下白名单维护成本高，修复需在 Router 转发前做 DNS 解析与 IP 范围校验；
+3. 攻击链路更长：客户端→网关→Provider 每一跳均产生新攻击面，api_base、model、prompt 等参数天然具备&#39;把请求发到别处&#39;的能力；
+4. 攻击门槛低：信息收集阶段零认证、零成本，仅需 curl 即可完成版本探测、路径枚举与 payload 构造；
+5. 隐蔽性强：利用 /spend/logs 探测 key 是否注册不消耗 token、不触发 rate limit，比直接调用 chat/completions 更隐蔽。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:30:58</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">复现环境：Ubuntu 22.04，LiteLLM v1.40.0，通过 pip 安装。验证工具 curl 和 python3，无需额外依赖。
+写在前面
+我部署了一个 LiteLLM 到云服务器上，准备测它的安全配置。装好之后还没开始测，先翻了翻源码——14608 行 Python，FastAPI 框架，路由、认证、API Key 管理全在里面。
+一开始我只想看看有没有明显的配置问题，结果从公开路由列表开始，一路追到 SSRF、日志泄露、认证绕过。中途还翻了 router.py 的配置解析逻辑，发现了一组支持环境变量引用的设计特性——验证花了整整一个晚上。
+这篇文章记录这次分析的全过程，每条发现都有源码定位、真实环境输出、curl 验证命令。
+一、LiteLLM 是什么
+产品定位
+LiteLLM 是目前最流行的开源 AI 网关。它的核心功能是把用户的 API 请求转发到 100 多个 LLM Provider（OpenAI、Anthropic、DeepSeek 等），同时处理 API Key 管理、速率限制、用量追踪这些事。说白了就是公司接大模型 API 时绕不过去的一个中间层。
+让我关心它的原因很简单：2026 年 4 月到 6 月之间，LiteLLM 被曝出 12 个安全漏洞，其中 3 个 Critical。这个频率说明 AI 网关的安全研究才刚刚起步。对比传统 API 网关（如 Kong、Apisix）的发展轨迹——它们也是在经历了几年的安全事件积累后才有成熟的安全基线。AI 网关还在这个过程的早期。
+三层架构
+第一层是 API 入口层，FastAPI 接收所有 HTTP 请求，包括 /chat/completions、/completions、/embeddings 这些端点。第二层是认证和路由层，请求先经过 user_api_key_auth 验证 API Key，然后 Router 选 LLM Provider，支持负载均衡、故障转移、冷却管理。第三层是 Provider 层，通过 litellm.acompletion 调用后端 LLM。
+理解这三层架构对后续分析很重要——因为每一层都可能成为攻击面。入口层的问题是无认证公开路由，认证层的问题是 API Key 校验不严谨，Provider 层的问题是不校验 api_base 参数。
+核心代码分布在四个文件：
+proxy_server.py（14608 行）—— 主服务，路由、认证、请求处理
+_types.py —— 路由分类、公开路由列表、权限模型
+auth_checks.py —— API Key 校验
+router.py —— 模型路由、负载均衡
+为什么要关心 AI 网关安全
+传统 API 网关处理的是 HTTP API 调用，攻击面相对固定：认证绕过、SQL 注入、参数篡改。AI 网关不一样——它对接的不是你自己的服务，而是外部 LLM Provider。这意味着它的请求路径更长：客户端→网关→Provider，每一跳都有新的攻击面。
+还有一点：AI 网关天然需要的参数——api_base、model、prompt——这些参数本身就具有&#34;把请求发到别处&#34;的能力。如果攻击者能控制 api_base，就相当于控制了网关的发货地址。这个设计差异是整个安全分析的起点。
+环境搭建
+pip install litellm[proxy]==1.40.0
+装了两次才成功。直接 pip install litellm 然后启动，报 ImportError 说缺 fastapi。回头看文档才发现，LiteLLM 核心和 proxy 是分开的——如果你只跑 SDK 调用（不掉 HTTP 服务），装核心就行；要跑 HTTP 网关必须装
+litellm[proxy]
+。
+cat &gt; config.yaml &lt;&lt; &#39;EOF&#39;
+general_settings:
+  master_key: &#34;sk-tes...ysis&#34;
+litellm_settings:
+  drop_params: true
+model_list:
+  - model_name: test-model
+    litellm_params:
+      model: openai/gpt-3.5-turbo
+      api_key: &#34;***&#34;
+      api_base: &#34;https://api.openai.com/v1&#34;
+EOF
+
+litellm --config ./config.yaml --port 4000
+LiteLLM 默认监听 0.0.0.0:4000。这意味着服务器上的防火墙如果没配好，外网也能访问。我测的时候防火墙是开着的，但很多开发者直接在本地开裸机测试，忘了配 iptables。
+二、光 CVE 就有 12 个
+在动手测之前，我先拉了 GitHub Security Advisory 上 LiteLLM 的所有安全通告。12 条，3 个 Critical，都集中在 2026 年 4 月到 6 月。
+按严重性分：3 个 Critical（全是认证绕过），5 个 High（RCE、SSTI、权限提升、密码泄露），2 个 Medium（沙箱逃逸、文件写入），2 个 Low（文件读取、绕过）。
+按类型分：认证绕过 6/12 占比最高，说明 LiteLLM 的认证体系是最薄弱的一环。SQL 注入和 SSTI 属于输入校验问题。RCE 和文件操作属于后端执行安全问题。还有一个值得注意的趋势——2026 年 6 月 30 日一天就披露了 4 个漏洞，说明当时的披露节奏很快，可能是有安全研究团队在做系统性的审计。
+认证层的漏洞集中在三个入口：
+OIDC 缓存键碰撞（GHSA-jjhc，Critical）
+：LiteLLM 支持 OIDC 做单点登录。OIDC 认证完后会缓存用户 token 提高性能。问题出在缓存键的生成逻辑——它用了一组可预测的字段做哈希。两个不同用户在某些条件（比如同样的角色、同样的 endpoint 权限）下，缓存键会碰撞。A 用户登录后，B 用户拿到的是 A 的 token。这是个经典的&#34;缓存层设计缺陷&#34;，和 Redis 缓存未授权一个道理——缓存的 Key 设计不够细粒度。
+Host Header 注入（GHSA-4xpc，Critical）
+：FastAPI 有个特点——
+request.url.hostname
+取的是 Host 头里的值，不是实际的目标服务器地址。LiteLLM 在某些认证路径中依赖这个值做路由判断。攻击者随便改个 Host 头就能绕过校验。v1.40.0 已修复，但这个漏洞的根因在 FastAPI 框架层——框架不会帮你区分&#34;用户传来的 Host&#34;和&#34;你服务的真实地址&#34;。
+MCP OAuth2 回退（GHSA-7488，High）
+：MCP（Model Context Protocol）端点在 OAuth2 流程中有个状态管理缺陷。OAuth2 标准要求用随机 state 参数防 CSRF，但 LiteLLM 的某个实现分支没有严格校验 state 的一致性。
+把几个关键漏洞串联一下：攻击者先用 Host 
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>基于 ETW 与行为序列的轻量级 EDR 系统 xedr 设计与实现 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>基于 ETW 与行为序列的轻量级 EDR 系统 xedr 设计与实现</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-11-30
+ · 作者：一个番号而已哇 · <a href="https://xz.aliyun.com/news/93454" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">安全工具</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、LotL攻击、恶意进程检测        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">本文并非攻击事件分析类文章，而是一篇主机威胁检测系统（轻量级 EDR）的设计与实现技术分享，属于主机安全防御工具类文章，无攻击事件背景与攻击时间线，以下从检测系统设计与检测能力角度分析。
+
+【文章背景】
+作者为安全运营人员，因实际痛点（日志不能出内网、商业 EDR 采购与私有化周期长、规则与审批无法定制）自行开发轻量 EDR 系统 xedr（Go 语言编写，开源），将杀软告警、Sysmon、ELK、脚本狩猎等分散能力整合进单一控制台，覆盖采集、检测、调查、处置全链路。
+
+【主机威胁检测——核心匹配点】
+- 采集层：Windows Agent 通过 ETW 订阅进程创建/退出/映像加载（Event ID 1/2/5）、TCP v4/v6 外联（12/28）、文件创建（30）、DNS 查询与缓存应答（3008/3020，含 ClientPID）实现近实时采集；周期清单模块覆盖服务、计划任务、启动项、驱动、补丁、防火墙、USB 等 19 类主机资产；可选 Sysmon 增强层补充远程线程、进程访问（含 LSASS）、注册表写入、管道创建、驱动加载等高价值攻击事件；ETW 会话不可用时以 6 秒进程快照差分兜底补进程创建/退出。
+- 检测层：时间线事件入库时逐条规则匹配；行为序列检测要求步骤顺序且进程/外联事件同 PID；进程血缘关联；外联基线与异常外联检测（新目的地、内网扫描识别）；Beacon 行为观察；DNS 狩猎；ATT&amp;CK 框架映射。
+- 处置层：分析员提交、管理员审批后才下发处置命令，中断的杀进程/断网指令不自动重试，处置经人工把关。
+
+【恶意进程检测——匹配点】
+- 进程创建事件富化父进程名、命令行、用户、提权状态与完整性级别（queryTokenMeta），告警严格对齐同一 PID，可追溯父进程、命令行及后续外联是否同源；
+- 异常进程页面按进程树聚合已有信号实时计算风险分数；
+- 可疑路径进程检测：映像位于 Temp/Downloads/Public 等投放区时告警升级为 medium；
+- 短命进程父进程解析失败时留空处理（宁缺勿错），降低误报；进程退出补 exit_code 与存活时长，避免开机刷出数千条存量进程事件。
+
+【LotL 攻击检测——匹配点】
+- LOLBin 检测依赖命令行采集：对 wscript.exe/cscript.exe（重试 6 次、间隔 50ms）、cmd.exe/powershell.exe/pwsh.exe/mshta.exe（重试 5 次、间隔 45ms）等经典 LOLBin 与脚本宿主增加命令行查询重试，防止短命脚本进程命令行丢失；
+- enrichLOLBinFields 对进程事件进行 LOLBin 特征字段富化；
+- 投放区内 .ps1/.vbs/.js/.hta/.bat/.cmd/.scr 等脚本文件创建直接标记 high 严重级别。
+
+【其他检测能力】
+- 未签名 DLL/驱动加载检测：ETW 回调内禁止同步 PowerShell 验签（仅用缓存+异步预热，避免拖慢应用启动），系统目录与投放区未签名 DLL 上报 high；该数据源是异常进程规则&#39;未签名模块&#39;条件的必要依赖；
+- 文件事件仅保留可执行/脚本扩展名且路径位于投放区，同时记录文件创建者 PID 供 FIM 回填进程归属；
+- 外联事件去重（同进程+目的 IP+端口 10 分钟合并）、丢弃回环地址、DNS 缓存反查域名写入 domain 字段。
+
+【工程设计特征】
+- 采集与检测解耦：规则在控制台修改无需重编译 Agent，采集间隔经心跳策略下发；
+- 可靠 outbox：事件先落盘（SQLite WAL）再异步发送，uuid 幂等去重，失败指数退避，行数/字节超限时丢弃低优先级最旧事件，绝不阻塞采集，断网时事件持续写入本地队列；
+- 鉴权：终端独立凭据（Bearer + X-Agent-Id）优先，回退安装时共享 token；心跳携带本地策略版本与已应用版本，用于服务端识别&#39;假上线&#39;；
+- 性能保护：轻模块启动 45 秒后采集，软件/补丁/驱动等重模块错开至 90 秒后且模块间再错开 20~25 秒，避免 Agent 一上线打满 CPU。
+
+综上，文章主题为基于 ETW 与行为序列的主机威胁检测系统设计，检测能力明确覆盖恶意进程检测与 LOLBin/LotL 检测，与标签库主机安全类目下的&#39;主机威胁检测&#39;&#39;恶意进程检测&#39;&#39;LotL攻击&#39;三个子标签匹配。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T18:30:30</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">开源地址：
+https://github.com/k872351/xedr
+本人从事安全运营工作，业余时间借助 AI 写了一套轻量 EDR，叫
+xedr
+。现在这版是 demo，功能不多，后面可能会重构。欢迎指点。
+仓库：
+https://github.com/k872351/xedr
+关键词：
+EDR、ETW、进程血缘、规则匹配、行为序列、ATT&amp;CK
+一、为什么自己做
+单位里常碰到的情况是：日志不能出内网，商业 EDR 的采购和私有化都要等，规则和审批又改不到产品里面。用杀软告警、Sysmon、ELK 和脚本也能看，但装机、告警、狩猎、改规则分散在几套系统里。
+xedr 把这些收进一个控制台。默认端口 8100，数据放在 SQLite，也可以换 MySQL。
+采集
+：Windows / Linux Agent，服务名 ForensicAgent / forensic-agent
+检测
+：规则、行为序列、恶意文件、异常进程、外联、文件
+调查
+：威胁事件、主机时间线、狩猎、DNS 狩猎、ATT&amp;CK
+运营
+：安装包、凭据、灰度升级、审计、账号
+从终端到处置，数据走这条路：
+Agent（ETW / 快照差分 / 可选 Sysmon）
+  → /api/agent/v2/events/batch
+  → 时间线、进程实体
+  → 规则、行为序列、血缘、外联基线
+  → 威胁事件
+  → 审批后的处置命令回到终端
+二、总体结构
+动手前先定了五件事。
+数据留在自己机器上。
+终端只连控制台。
+采集和检测分开。
+Agent 负责看见并送上来。规则在控制台改，改一条特征不用重新编译 Agent。
+终端先保证能干活。
+ETW 回调里不跑 PowerShell 验签。软件、补丁这类重清单错开时间采。断网先写入本地队列。
+告警对上同一个进程。
+要能看到父进程、命令行，以及后面的外联是不是同一个 PID。
+处置经过人。
+分析员提交，管理员批准后才下发。同一条杀进程、断网的指令如果执行到一半中断，不会自动再执行一次。
+终端采集、控制台判定、审批后回推，这三块是分开的。调查页按问题拆开，读的是同一份时间线和威胁事件：这条告警怎么来的，看威胁视图；进程树上的分数，看异常进程；目的地是不是新的、有没有扫内网，看异常外联。时间线、日志、狩猎用来翻还没写成告警的记录。
+图 1  总体结构。调查按问题拆开；下面一排是概览、资产、规则和部署
+近实时只订进程、外联、热目录文件和 DNS。软件、补丁、驱动按模块、按间隔采。两条线进同一个本地队列，控制台暂时连不上，已经采到的事件还在。
+图 2  近实时和周期清单分开，先入本地队列再上报
+时间线入库时按事件类型逐条对规则。行为序列另外要求步骤顺序，进程和外联还要同一个 PID。异常进程页上的分数，是打开页面时按进程树把已有信号加出来的。
+图 3  一条时间线事件从入库到写成威胁事件
+三、Agent 采集、队列与上线
+Agent 用 Go 写，代码在
+agent/
+。采集分两条线：
+线
+触发
+采什么
+代码
+近实时
+ETW / 可选 Sysmon / 安全日志
+进程创建退出、命令行、DLL/驱动加载、TCP 外联、热目录文件、DNS、登录、服务/任务
+etw_native_windows.go
+、
+winevent_parse_windows.go
+周期清单
+心跳策略里的间隔
+主机信息、进程/网络/监听快照、服务、计划任务、启动项、用户、软件、补丁、驱动、网卡、组、防火墙、共享、证书、USB
+config.go
+的
+defaultModules
++
+agent_loop.go
+调度
+默认清单模块（
+agent/config.go
+）：
+func defaultModules() []string {
+    return []string{
+        &#34;sysinfo&#34;, &#34;service&#34;, &#34;task&#34;, &#34;startup&#34;, &#34;network&#34;, &#34;process&#34;, &#34;file&#34;, &#34;user&#34;,
+        &#34;software&#34;, &#34;hotfix&#34;, &#34;listen&#34;, &#34;driver&#34;, &#34;netif&#34;, &#34;groups&#34;,
+        &#34;firewall&#34;, &#34;shares&#34;, &#34;certs&#34;, &#34;usb&#34;,
+    }
+}
+旧
+agent.json
+里写死了模块列表时，新版本会自动补上
+driver/netif/groups/firewall/shares/certs/usb
+，并剔除已下线的浏览器模块。调度在
+agent/agent_loop.go
+：轻模块启动约 45 秒后开始采，软件/补丁/驱动等重模块错开到 90 秒以后，避免一上线就把 CPU 打满；Linux 则几秒内把进程、网络、服务送上来，新入网主机不用等半小时。
+heavyFirst := map[string]bool{
+    &#34;software&#34;: true, &#34;hotfix&#34;: true, &#34;driver&#34;: true, &#34;netif&#34;: true, &#34;groups&#34;: true,
+    &#34;firewall&#34;: true, &#34;shares&#34;: true, &#34;certs&#34;: true, &#34;usb&#34;: true,
+}
+// Windows：轻模块 boot+45s 起，重模块 boot+90s 起，模块之间再错开 20~25s
+// Linux：sysinfo 1s、process 3s、network 5s、service 8s ...
+runDue := func(force bool) {
+    for _, mod := range cfg.Modules {
+        if last, ok := lastRun[mod]; ok &amp;&amp; !force &amp;&amp; time.Since(last) &lt; ivOf(mod) {
+            continue
+        }
+        reportModule(box, inv, aidNow(), mod, deltaCap.Load() &amp;&amp; box.useV2.Load())
+        lastRun[mod] = time.Now()
+    }
+}
+周期间隔由控制台策略经心跳下发（
+intervals_sec
+），改间隔不用重新编译 Agent。快照差分另有一条 6 秒 ticker，ETW 不可用时用它补进程创建和退出。
+3.1 近实时采哪些字段
+ETW 只订这些 ID（
+agent/etw_native_windows.go
+）：
+var etwWantIDs = map[string]map[uint16]bool{
+    &#34;process&#34;: {1: true, 2: true, 5: true}, // Start / Stop / ImageLoad
+    &#34;network&#34;: {12: true, 28: true},        // TCP v4 / v6 connect
+    &#34;file&#34;:    {30: true},                  // C
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

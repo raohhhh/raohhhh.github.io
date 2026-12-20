@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI模型持久化保存引发的模型格式漏洞（MFV）剖析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>AI模型持久化保存引发的模型格式漏洞（MFV）剖析</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：由AI模型持久化保存导致的Model Format Vulnerability辟析</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-15
+ · 作者：LeeH · <a href="https://xz.aliyun.com/news/91225" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+随着大语言模型（LLM）技术的普及，模型共享生态（HuggingFace、ModelScope等平台）快速发展。为便于模型分享，训练后的模型通常以序列化形式保存在特定文件格式中（如.safetensors、.gguf、.h5等），第三方获取模型后在加载过程中执行反序列化操作。该过程在非沙箱环境中执行不可信的外部文件内容，形成了AI浪潮下特有的新型攻击面——MFV（Model Format Vulnerability，模型格式漏洞），可导致任意代码执行等严重危害。
+
+时间线：
+- CVE-2022-22821：NVIDIA NeMo框架因模型压缩包解压时未过滤entry中的路径穿越字符导致zip slip漏洞
+- CVE-2024-34359：llama-cpp-python加载GGUF模型时chat_template经Jinja2渲染导致任意代码执行
+- CVE-2024-34997：joblib反序列化漏洞（SNYK-PYTHON-JOBLIB-6913425）
+- 2026-01-15：本文发布，系统性梳理MFV漏洞类型与利用方式
+
+攻击原理：
+MFV漏洞分为两大类：反序列化漏洞与后门攻击（含数据中毒等）。文章重点剖析反序列化威胁，包含四条具体攻击路径：
+1. Archive Slip（压缩包穿越）：模型以ZIP等压缩格式存储，解压时entry中含&#34;..&#34;、&#34;/&#34;、&#34;~&#34;、&#34;$&#34;、&#34;D:&#34;等跨目录特殊字符导致目录穿越，实现另类的&#34;任意文件上传&#34;；
+2. Model Config Executable（配置可执行）：模型元数据以YAML/JSON存储，使用Hydra框架解析配置时，instantiate机制通过_target_字段定位函数（如os.system），经_locate逐级import_module导入后由_call_target执行，造成任意代码执行；
+3. GGUF Model Template（模板注入）：llama-cpp-python从GGUF元数据读取tokenizer.chat_template并传给Jinja2ChatFormatter，Jinja2模板引擎未在沙箱环境执行，恶意模板代码在问答时触发（类SSTI漏洞）；
+4. Pickle系反序列化：Pickle及其变种、PyTorch（torch.save/torch.load）、numpy（allow_pickle=True）、joblib底层依赖Pickle，反序列化时自动执行__reduce__魔术方法实现命令执行。
+
+攻击详情：
+典型攻击场景为攻击者向HuggingFace或ModelScope上传含恶意代码的权重文件，受害者下载后使用NeMo、ml-flextok等基于Hydra框架的加载器解析模型元数据配置时触发恶意代码。文中给出多个PoC：构造__reduce__返回(os.system, (&#39;whoami&#39;,))的恶意类，经pickle.dump序列化后由NumpyArrayWrapper.read_array触发系统命令；PyTorch中OverwriteFile模块的__reduce__返回(os.system, (&#39;touch /tmp/poc&#39;,))，经torch.save/torch.load触发文件写入。Hydra攻击链详细拆解为：_prepare_input_dict_or_list将配置转为Dict → OmegaConf处理 → instantiate_node实例化 → _resolve_target解析_target_字段 → _locate按&#34;.&#34;分割逐级import_module导入模块 → _call_target结合参数执行函数。
+
+攻击特征：
+- 供应链攻击属性：以模型共享平台为传播载体，针对AI模型供应链实施攻击；
+- 触发时机隐蔽：恶意代码在模型加载或推理问答阶段触发，而非传统Web请求入口；
+- 传统漏洞范式迁移：zip slip、反序列化、SSTI等经典漏洞范式迁移至AI模型文件场景，属于AI安全领域的新型攻击模式（与Agent Security、MCP Security并列的新攻击范式）；
+- 危害严重：各攻击路径均可导致任意代码执行或任意文件写入；
+- 根因共性：外部输入可控且未在沙箱环境执行、未对_target_等关键字段进行安全校验。
+
+注：文章虽提及chat template与系统提示词，但其漏洞本质是Jinja2模板注入（SSTI）导致的代码执行，而非提示词注入；标题中的&#34;持久化&#34;指模型权重序列化保存，与主机安全中的恶意软件持久化机制无关，故不匹配相应标签。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T00:26:24</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>由AI模型持久化保存导致的Model Format Vulnerability辟析</p>
+    <div class="analysis" style="white-space:pre-wrap;">Intro
+随着AI相关技术特别是大语言模型的逐步火热，衍生出一系列传统安全中不存在的一些攻击模式，例如Agent Security、MCP Security等等攻击范式，本文主要集中的是随着AI浪潮带来的MFV(Model Format Vulnerability)，核心是对不可信的外部文件内容在非沙箱环境中进行执行，造成了代码执行漏洞的危害
+What
+首先我们来熟悉一下什么是
+MFV
+漏洞
+为便于进行模型的share过程，我们通常会将训练后的机器学习模型、深度学习模型甚至大语言模型通过序列化的方式将其保存在一个特定的文件格式中，例如现在LLM常用的
+.safetensors
+、
+.gguf
+的模型文件格式，又比如机器学习中常用的
+.h5
+模型格式文件，在第三方获取到分享的模型之后在模型的加载过程中对其中的键值对进行反序列化操作，同样的，也是因为反序列化这一操作，导致存在有安全漏洞的产生，可能导致任意代码执行等危险
+当前针对
+MFV
+漏洞核心存在有两类漏洞类型：
+Deserialization
+: 也即是反序列化的方式，因为在进行模型模型加载过程中对存储的对象进行反序列化操作还原对象的过程中，对于精心制作的模型，在反序列化的过程中将会执行对应的恶意代码
+Backdoors
+：对于后门攻击其包含了多种中毒方式，包含有数据中毒等等攻击方式，其主要是在原始模型的基础上嵌入了一些隐藏的恶意功能
+Deserialization Threats
+Archive Slip
+在传统的Web漏洞中存在一类漏洞利用方式，也即是
+zip slip
+漏洞，其成因是由于在对zip压缩包进行解压缩的过程中，未对压缩包中包含的
+entry
+进行安全过滤，其存在有类似于
+..
+这类似跨目录的标识符作为
+entry
+导致能够进行一种另类的&#34;任意文件上传&#34;。
+而在AI机器学习领域中同样存在有开放框架使用
+ZIP
+等压缩包格式的文件进行模型数据的存储，同样这些漏洞格式也会造成
+archive slip
+漏洞，具体的过程可描述为在进行模型加载的过程中，对模型进行反序列化的操作过程中，同样的如何遭遇了类似于
+..
+、
+/
+、
+~
+、
+$
+、
+D:
+这类在不同的操作系统代表不同含义的特殊字符，可能会导致目录穿越等
+例如NVIDIA的
+NeMo
+框架
+其所对应的漏洞CVE-2022-22821则是由于这个原因导致的
+zip slip
+漏洞
+https://github.com/NVIDIA-NeMo/NeMo/security/advisories/GHSA-rpx7-33j2-xx9x
+Model Config Executable
+在模型加载的过程中，对于模型的配置同样也是外部可控的一点，若采用了类似于
+Hydra
+这类存在有动态执行方法能力的框架进行配置文件的加载，若加载了一些其中注入有特定的恶意代码的模型文件，在进行模型加载的过程中，使用
+Hydra
+框架对配置进行解析，将会导致任意代码执行等漏洞
+简单了解一下什么是
+Hydra
+：
+https://github.com/facebookresearch/hydra
+Hydra是一个由Facebook团队开源的用于优雅配置复杂应用程序的Python框架，主要包括以下核心功能
+分层配置系统
+- 从多个源创建复杂配置
+命令行覆盖
+- 通过命令行轻松修改配置值
+动态 Tab 补全
+- 配置选项的命令行自动补全
+远程执行
+- 本地运行或远程启动应用程序
+多任务执行
+- 从单个命令使用不同配置运行多个作业
+插件架构
+- 通过插件扩展功能，支持优化、作业启动等
+之后就是简单的使用
+Hydra
+：
+可以通过如上方式进行配置文件的加载，其核心是通过
+@hydra.main()
+这一个装饰器进行配置文件的初始化
+而回到我们的AI模型相关场景，当攻击者向第三方平台，例如hunggingface或者ModelScope上传了一个包含有恶意代码的权重文件，攻击者采用了
+Safetensors
+采用YAML或者JSON的格式去存储模型元数据，受害者在下载了该模型准备使用类似于
+NeMo
+以及
+ml-flextok
+这类使用了
+Hydra
+框架进行模型元数据配置文件的加载以及解析时将会执行其中的恶意代码逻辑
+我们可以将以上场景抽象为以下的代码：
+创建一个
+yaml
+文件用于模拟携带有恶意代码的模型文件
+创建一个python代码利用hydra进行配置文件的加载以及对象的实例化进行代码执行
+其也能够观察到系统命令的执行，导致了文件写入
+分析其成因，进入到
+instantiate
+函数中，查看其实例化过程
+根据配置文件的数据类型的不同进行不同的处理，这里命令执行我们构建的yaml文件是Dict数据类型
+首先使用
+_prepare_input_dict_or_list
+将配置文件转化成一个Dict字典
+在经过
+OmegaConf
+对字典进行处理后，核心使用
+instantiate_node
+去对节点进行实例化操作
+其中对于
+_target_
+这一个特殊的key对应的value使用
+_resolve_target
+进行解析
+该函数中传递的
+target
+值则为我们上面实例中配置文件中的
+_target_
+字段值，也即是
+os.system
+，其通过
+_locate
+进行待实例化的类和函数
+其通过
+.
+进行划分，一步一步使用
+import_module
+进行模块的导入
+在获取到了
+target
+对应的函数后，回到步骤3中展示的函数，调用
+_call_target
+函数结合传递的参数进行函数的执行
+通过以上对于
+Hydra
+框架中对序列化的配置文件的对象进行反序列化的过程导致的恶意代码实例的分析，我们可以明白造成该类漏洞的原因是由于外部输入可控以及未对
+_target_
+进行安全校验直接进行函数定位
+GGUF Model Template
+GGUF
+文件格式由
+llama.cpp
+团队创建，其通常用于保存模型的训练数据，该文件格式针对模型的快速加载和存储进行优化。
+chat template
+在大语言模型中较为常见，通过系统提示词以及用户提示词提升LLM的回复效果屡见不鲜，同样的，在LLM中常用的GGUF格式文件中同样有着
+chat template
+的身影。提到
+template
+，就不得不联想到传统安全中的一类漏洞，也即是SSTI漏洞，其是由于模板内容可控的同时，渲染模型所采用的模板引擎执行时未在沙箱环境中执行，导致了任意代码执行的产生。对于Python语言来讲，常见开发框架
+Django
+、
+Flask
+等都基于jinja2模板引擎进行模板渲染。
+同样的，GGUF格式文件同样使用了
+Jinja2
+模板引擎进行提示词的格式化，所以导致了在加载带有Jinja模板恶意代码的GGUF文件时将会执行恶意代码
+同样对于这类漏洞的实例可以参考
+CVE-2024-34359
+class Llama:
+    &#34;&#34;&#34;High-level Python wrapper for a llama.cpp model.&#34;&#34;&#34;
+
+    __backend_initialized = False
+
+    def __init__(
+ 
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

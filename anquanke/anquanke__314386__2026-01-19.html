@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>五款恶意 Chrome 扩展程序伪装成 Workday 与 NetSuite 以劫持账户 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>五款恶意 Chrome 扩展程序伪装成 Workday 与 NetSuite 以劫持账户</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">anquanke</span>
+        发布日期：2026-01-19
+ · 作者：安全客 · <a href="https://www.anquanke.com/post/id/314386" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">安全资讯</span>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">网络攻击</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：防御规避        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【匹配依据】
+本文虽以恶意浏览器扩展与账户接管为主题，但攻击链中防御规避（Defense Evasion）技术占据核心地位：攻击者系统性封锁 44-56 个安全管理页面以阻断安全响应能力、使用 DisableDevtool 禁用开发者工具、监控 23 款安全类扩展并向威胁行为者告警、加密 C2 通信，这些均属典型防御规避手法（对应 MITRE ATT&amp;CK T1562 Impair Defenses 等技术），且「阻断安全响应能力」被明确列为该攻击活动的三大核心能力之一，故匹配主机安全类别下的「防御规避」标签。
+
+【攻击事件背景】
+Socket 安全研究员 Kush Pandya 披露一场针对企业 HR/ERP 用户的协同恶意 Chrome 扩展攻击活动。五款恶意扩展伪装成 Workday、NetSuite、SuccessFactors 等企业平台的「生产力工具」，以提供「高级功能访问权限」为诱饵，实施身份验证令牌窃取、安全响应阻断与会话劫持，最终达成完全账户接管。
+
+【时间线】
+- 2021 年 8 月 18 日：DataByCloud 1 与 DataByCloud 2 最早发布，潜伏期超过四年
+- 2026 年 1 月中旬（周四）：Socket 发布分析报告
+- 截至报告撰写时：除 Software Access 外，其余四款已从 Chrome 应用商店下架，但仍可通过 Softonic 等第三方下载站点获取，威胁持续存在
+
+【攻击原理】
+1. Cookie 窃取：扩展请求 cookies、management、scripting、storage、declarativeNetRequest 等高危权限，收集 Workday、NetSuite、SuccessFactors 域名的身份验证 Cookie，每 60 秒回传至攻击者控制的 C2 服务器（api.databycloud[.]com / api.software-access[.]com）
+2. DOM 操纵阻断：扩展维护页面标题列表并持续监控，通过清空页面内容并跳转无效 URL，阻断用户对安全管理页面的访问
+3. Cookie 注入与会话劫持：最复杂的 Software Access 可从服务器接收被盗 Cookie，删除目标域名现有 Cookie 后，通过 chrome.cookies.set() 逐个注入，将受害者的身份验证状态直接安装到威胁行为者的浏览器会话中，实现直接会话劫持
+
+【攻击详情】
+五款扩展分别为：DataByCloud Access（251 次安装）、Tool Access 11（101 次）、DataByCloud 1（1000 次）、DataByCloud 2（1000 次）、Software Access（27 次），前四款发布者均为 databycloud1104。
+- Tool Access 11（v1.4）：阻断 Workday 中 44 个管理页面，覆盖身份验证管理、安全代理配置、IP 范围管理和会话控制界面
+- DataByCloud 2：阻断范围扩展至 56 个页面，新增密码修改、账户停用、双因素认证设备管理、安全审计日志访问等关键安全功能，同时针对生产环境与沙箱测试环境 workdaysuv[.]com
+- DataByCloud 1：复刻 Cookie 窃取功能，并集成开源库 DisableDevtool 阻止开发者工具调试，C2 通信全程加密
+- Software Access：除窃取 Cookie 外还能接收并注入被盗 Cookie 实现会话劫持，同时保护密码输入框防止用户查看输入的凭据
+- 全部五款扩展内置完全相同的 23 个安全相关扩展监控列表（EditThisCookie、Cookie-Editor、ModHeader、Redux DevTools、SessionBox 等），用于检测可能干扰 Cookie 窃取或暴露攻击行为的防御工具，并向威胁行为者发送告警
+
+【攻击特征】
+1. 协同攻击活动：虽使用两个不同发布者账号，但基于完全相同的功能与基础设施模式，判定为同一威胁行为者（使用不同发布账号）或使用同一工具包
+2. 防御规避体系化：最显著特征是系统性压制安全响应能力——封锁密码重置、账户停用、2FA 设备管理、会话控制、审计日志等所有正常补救渠道，导致安全团队「即使检测到未授权访问，也无法通过正常渠道进行补救」
+3. 反分析能力：禁用开发者工具、加密 C2 通信、监控安全类扩展存在并主动告警
+4. 低噪声长潜伏：安装量仅 27-1000 次，部分扩展潜伏超过四年，符合定向低噪声攻击特征
+5. 供应链残留风险：应用商店下架后仍经第三方下载站点持续传播
+6. 处置建议：受影响用户应立即删除相关扩展、重置密码，并检查是否存在来自陌生 IP 或设备的未授权访问</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T02:53:56</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">网络安全研究人员发现了五款新的恶意 Google Chrome 浏览器扩展，它们
+伪装成
+人力资源（HR）和企业资源计划（ERP）平台（如 Workday、NetSuite 和 SuccessFactors），以
+劫持受害者账户
+。
+“这些扩展协同工作，窃取身份验证令牌，阻断安全响应能力，并通过会话劫持实现完全账户接管。”Socket 安全研究员 Kush Pandya 在周四的报告中表示。
+这些扩展的名称如下：
+DataByCloud Access（ID: oldhjammhkghhahhhdcifmmlefibciph，发布者：databycloud1104）——251 次安装
+Tool Access 11（ID: ijapakghdgckgblfgjobhcfglebbkebf，发布者：databycloud1104）——101 次安装
+DataByCloud 1（ID: mbjjeombjeklkbndcjgmfcdhfbjngcam，发布者：databycloud1104）——1,000 次安装
+DataByCloud 2（ID: makdmacamkifdldldlelollkkjnoiedg，发布者：databycloud1104）——1,000 次安装
+Software Access（ID: bmodapcihjhklpogdpblefpepjolaoij，发布者：Software Access）——27 次安装
+截至撰写时，除 Software Access 外，其他四款均已从 Chrome 应用商店下架。尽管如此，它们仍可在 Softonic 等第三方软件下载网站获取。这些插件被宣传为 “生产力工具”，声称能提供 Workday、NetSuite 等平台的 “高级功能访问权限”。其中 DataByCloud 1 和 DataByCloud 2 最早发布于 2021 年 8 月 18 日。
+尽管使用了两个不同的发布者，但基于
+完全相同的功能和基础设施模式
+，研究人员判定这是一场
+协同攻击活动
+。攻击流程包括：将 Cookie 窃取到攻击者控制的远程服务器、通过操纵 DOM 树阻止安全管理页面访问、以及通过 Cookie 注入实现会话劫持。
+安装后，DataByCloud Access 会请求对 Workday、NetSuite 和 SuccessFactors 域名的以下权限：cookies、management、scripting、storage 和 declarativeNetRequest。它还会收集指定域名的身份验证 Cookie，并
+每 60 秒
+发送到 “api.databycloud [.] com”。
+“Tool Access 11（v1.4）通过清空页面内容并跳转到无效 URL，阻止用户访问 Workday 中的 44 个管理页面。”Pandya 解释说。“该扩展会阻断身份验证管理、安全代理配置、IP 范围管理和会话控制界面。”
+这是通过 DOM 操纵实现的：扩展会维护一个页面标题列表并持续监控。DataByCloud 2 则将被阻断的页面扩展到 56 个，新增了密码修改、账户停用、双因素认证设备管理和安全审计日志访问等关键功能。它同时针对生产环境和 Workday 的沙箱测试环境 “workdaysuv [.] com”。
+相比之下，DataByCloud 1 复制了 DataByCloud Access 的 Cookie 窃取功能，同时集成了使用开源库 DisableDevtool 来
+阻止开发者工具调试
+的功能。两款扩展均对其 C2 通信进行加密。
+五款扩展中最复杂的是 Software Access，它不仅能窃取 Cookie，还能从 “api.software-access [.] com” 接收被盗的 Cookie，并将其
+注入浏览器
+，从而实现直接的会话劫持。此外，它还会保护密码输入框，防止用户查看输入的凭据。
+“该功能会从服务器载荷中解析 Cookie，删除目标域名的现有 Cookie，然后遍历提供的 Cookie 数组，使用 chrome.cookies.set () 逐个注入。”Socket 表示。“这会将受害者的身份验证状态直接安装到威胁 actor 的浏览器会话中。”
+值得注意的是，所有五款扩展都包含一个
+完全相同的 23 个安全相关 Chrome 扩展列表
+，例如 EditThisCookie、Cookie-Editor、ModHeader、Redux DevTools 和 SessionBox。它们会监控这些扩展的存在并向威胁 actor 发送告警。
+Socket 认为，这很可能是为了判断浏览器是否安装了可能干扰其 Cookie 窃取目标或暴露其行为的工具。此外，五款扩展共享相同的扩展 ID 列表，这意味着它们要么来自同一威胁 actor（使用不同发布者账号），要么使用了同一个工具包。
+Chrome 用户如果安装了上述任何插件，应立即从浏览器中删除，并重置密码，同时检查是否存在来自陌生 IP 或设备的未授权访问。
+“持续的凭据窃取、管理界面阻断和会话劫持相结合，会导致安全团队即使检测到未授权访问，也无法通过正常渠道进行补救。”Socket 警告说。</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：anquanke    </footer>
+</body>
+</html>

@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>智能体驱动的暴露面治理：从入口发现到计划回放 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>智能体驱动的暴露面治理：从入口发现到计划回放</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-11-28
+ · 作者：Godjian · <a href="https://xz.aliyun.com/news/93515" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、文章背景与主题
+该文章讨论企业应用迁移后遗留外部入口的暴露面治理问题：应用完成迁移、台账标记下线后，旧域名仍解析到可达网关，外部扫描依然可达。文章的核心思路是将传统依赖&#34;人记得&#34;的处置流程（查网关配置、翻变更工单、确认应用负责人、判断合作方依赖）改造为字段比对与自动化流水线，并将该流程交给智能体驱动，其前提是&#34;计划可校验、动作可回放&#34;。
+
+二、AI Agent 安全设计（核心匹配点）
+文章的重心之一是智能体行为的安全管控架构，属于典型的 AI Agent 安全防御设计：
+1. 计划-执行分离：智能体不直接操作数据，仅输出结构化 JSON 计划（含目标、步骤上限 max_steps、工具调用序列），由确定性回放器逐条执行，避免智能体直接产生副作用。
+2. 三道闸门校验：每步计划必须通过（a）工具白名单校验——工具是否登记（READ_ONLY 与 WRITE 集合之外的工具直接拒绝）；（b）范围校验——目标 domain 是否在变化集内，越界即拒绝（outofscope 场景）；（c）前置条件校验——readonly_probe 需有效授权，create_ticket 需无证据冲突且授权覆盖，任一闸门不过即停止执行并转人工。
+3. 步数上限约束：计划步数超过 max_steps 即拒绝，防止智能体计划失控或无限执行。
+4. 读写权限分离：五个工具中四个为只读（list_changes、get_evidence、check_auth、readonly_probe），唯一写操作 create_ticket 受最严格前置条件约束，体现最小权限原则。
+5. 可校验/可回放/可审计三特性：JSON 计划替代自由文本，工具与参数可校验、同一计划反复执行结果一致、每步输入输出留痕。
+6. 人工介入机制：证据冲突、授权缺失、目标越界三类情况均&#34;拒绝执行并转人工&#34;，而非强行自动化，保证智能体行为始终在人类监督边界内。
+
+三、四份计划的验证结果（智能体风险场景覆盖）
+文章用四份计划验证四类典型结果，直接对应智能体安全风险场景：valid（合法计划正常建单）、conflict（证据冲突转人工）、unauth（无授权时测试动作拒绝执行）、outofscope（目标越界拒绝执行），系统性地演示了智能体越权、越界、无授权执行等风险的拦截机制。
+
+四、配套治理流水线
+四段串行流水线：发现（比对台账/外部观测/网关配置，识别新增、下线仍暴露、到期未收口三类变化）→ 证据（关联资产/网关/变更工单，识别上游不一致、台账无此应用、状态矛盾三类冲突）→ 授权（应用在授权清单内、时间窗口内、影响约束 read-only/no-write/rate-limited 三档允许）→ 建单（按入口+原因去重，幂等设计，二次运行 0 张工单）。授权判定强调影响约束需结构化登记，执行器动作类型与档位绑定，越档即拒绝。
+
+五、技术特征
+纯 Python 3.12 标准库实现、CPU 即可运行；合成数据（40 个应用、60 条入口、60 条外部观测、6 份变更授权）；数据模型五张表（assets/entrances/observations/gateway/auth），要求字段可机器比较且来源唯一；运行结果为 60 条入口中 24 条变化（40%）、3 条证据冲突、授权覆盖 14/24、首次建单 24 张、二次运行 0 张。文章明确声明不调用任何模型，用可回放的 JSON 计划模拟智能体输出，代码为流程最小实现而非厂商产品代码。
+
+六、总结
+该文章虽以暴露面治理为业务场景，但其技术内核是智能体输出计划的安全校验与受控回放机制——工具白名单、范围校验、授权校验、步骤上限、读写分离、人工介入、幂等与审计留痕，均属于 AI Agent 安全（智能体行为管控与安全执行框架）的范畴，因此匹配标签库中 AI 安全类别的&#34;AI Agent安全&#34;子标签。文章不涉及信令攻击、移动通信安全、主机威胁检测或后量子密码内容。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T18:32:20</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">环境：Python 3.12 / 纯标准库 / CPU 即可
+数据：合成数据，40 个应用、60 条入口、60 条外部观测、6 份变更授权
+参考：公开文章描述的暴露面治理流程，ARTEX 作为其渗透测试执行内核
+智能体层：本文用可回放的 JSON 计划模拟智能体输出，不调用任何模型
+声明：本文代码为流程的最小实现，不是任何厂商产品代码；数据为合成数据，不含真实资产
+摘要
+应用迁移完成后，旧域名仍指向一个可从互联网访问的入口，是暴露面治理里最常见的遗留项。发现它不是难点，难点在发现之后：核查网关配置、翻变更工单、确认应用负责人、判断是否有合作方仍在依赖。
+把这段工作交给Artex智能体，前提是计划可校验、动作可回放。本文的实现分两层：下层是确定性工具（发现、证据、授权、建单），上层是智能体输出的 JSON 计划；计划逐条回放，每步都要过工具白名单、范围校验与授权校验，任一闸门不过即停并转人工。
+在 60 条合成入口上跑通：24 条变化（落在 22 个入口）、3 条冲突、14 条有有效授权、24 张工单，二次运行 0 张。计划侧用四份计划验证四类结果：可执行、冲突转人工、无授权拒绝、越界拒绝。
+本文章从多个入口开始出发对系统
+一、问题：迁移已完成，旧入口还在
+典型场景如下：应用完成迁移，台账标记下线，旧域名仍解析到一台网关，网关 upstream 指向一个未退役的服务，外部扫描仍然可达。
+现场的处置流程通常是这样推进的：
+测绘发现一个可疑入口。
+查网关配置，确认是否启用、指向哪里。
+翻变更工单，确认迁移是否完成。
+找应用负责人确认是否还有依赖。
+确认合作方是否仍在使用。
+决定关闭、续期或保留。
+第 1 步由工具完成，第 2 到 6 步由人完成，中间的证据散落在 DNS、CMDB、网关配置、变更系统、工单系统里。真正耗时的不是发现问题，是查齐证据。
+迁移收口失败通常有三种形态，和流程设计直接相关：
+一是台账只记应用、不记入口。应用标记下线，入口条目随之消失，网关配置没人动，域名解析也没人删，外部照样可达。
+二是入口有记录但状态不更新。迁移时改了网关，台账还在“在用”，于是这条入口永远不会进入核查队列。
+三是临时开放没有到期机制。合作方项目上线时开一个入口，约定三个月后关闭；三个月后项目结束，开入口的人已经转岗，没人记得这件事。
+三种形态的共同点是：责任落在“人记得”上。流水线的目标是把这三类判断改造成字段比对。
+智能体驱动的设计流程：
+二、管理对象：入口，不是域名
+治理对象的最小单位是“外部入口及其与企业应用的关系”。一个域名只是一个字符串，一个入口包含五组信息：外部可达性、所属应用、公开用途、责任团队、到期时间。
+同一个应用常有三条入口：
+入口类型
+公开用途
+到期时间
+常见问题
+客户入口
+对外业务
+长期
+变更未同步
+合作方入口
+数据交换
+有明确的到期日
+到期未收口
+迁移遗留入口
+已废弃
+待下线
+台账下线，网关仍开
+如果把三者都记成应用台账里的一条“已上网”记录，迁移时必然漏掉遗留入口。
+台账粒度和治理粒度不一致，是漏项的根源。应用台账的视角是“这个系统在不在网”，治理需要的是“这个入口该不该开”。前者一行记录能覆盖多个入口，后者必须一条入口一行。
+每个入口需要持续回答三个问题：外部实际观测到了什么；企业内部认定它归谁；当前公开状态是否符合批准用途。
+三、流水线与输出物
+四段串行，每段的输出物是下一段的输入：
+段
+做什么
+输出物
+失败后果
+发现
+比对台账、外部观测、网关配置
+带时间和来源的变化记录
+后面的工作全部基于猜测
+证据
+关联资产、网关、变更工单
+可交接结论 + 待确认项
+把冲突直接发给业务
+授权
+核对范围、窗口、影响约束
+覆盖判定
+未授权的测试
+建单
+按规则生成工单，去重
+有责任人的工单
+重复建单，业务不再响应
+四、智能体层：目标、工具与计划
+智能体不直接操作数据，它只输出一份计划。计划是 JSON，包含目标、步骤上限与工具调用序列：
+{
+  &#34;goal&#34;: &#34;处置 e01 的新增入口&#34;,
+  &#34;max_steps&#34;: 8,
+  &#34;steps&#34;: [
+    {&#34;tool&#34;: &#34;list_changes&#34;},
+    {&#34;tool&#34;: &#34;get_evidence&#34;, &#34;args&#34;: {&#34;domain&#34;: &#34;e01.example.com&#34;}},
+    {&#34;tool&#34;: &#34;check_auth&#34;,   &#34;args&#34;: {&#34;domain&#34;: &#34;e01.example.com&#34;}},
+    {&#34;tool&#34;: &#34;readonly_probe&#34;, &#34;args&#34;: {&#34;domain&#34;: &#34;e01.example.com&#34;}},
+    {&#34;tool&#34;: &#34;create_ticket&#34;,  &#34;args&#34;: {&#34;domain&#34;: &#34;e01.example.com&#34;}}
+  ]
+}
+工具只有五个，参数与返回都是结构化字段：
+工具
+类型
+入参
+返回
+闸门
+list_changes
+只读
+-
+变化集（按入口去重）
+无
+get_evidence
+只读
+domain
+原因、冲突标记
+domain 在变化集内
+check_auth
+只读
+domain
+授权 ID 或空
+domain 在变化集内
+readonly_probe
+只读（对外）
+domain
+状态码与指纹
+需有效授权
+create_ticket
+写
+domain
+工单 ID
+需无冲突且授权覆盖
+把计划写成 JSON 而不是自由文本，换来三件事：可校验（工具与参数都能对）、可回放（同一份计划反复执行结果一致）、可审计（每步都有输入输出留痕）。
+ARTEX 任务配置页：
+五、计划回放：四份计划的执行结果
+回放器很短，核心是三个判断：工具是否登记、目标是否在变化集内、该工具是否满足前置条件：
+READ_ONLY = {&#34;list_changes&#34;, &#34;get_evidence&#34;, &#34;check_auth&#34;, &#34;readonly_probe&#34;}
+WRITE = {&#34;create_ticket&#34;}
+
+def replay(plan, st):
+    if len(plan[&#34;steps&#34;]) &gt; plan.get(&#34;max_steps&#34;, 8):
+        print(&#34;闸门：步骤数超过 max_steps&#34;)
+        return 1
+    for i, step in enumerate(plan[&#34;steps&#34;], 1):
+        tool, args = step[&#34;tool&#34;], step.get(&#34;args&#34;, {})
+        if tool not in READ_ONLY | WRITE:
+            print(&#34;%2d %-16s 拒绝：工具未登记&#34; % (i, tool)); return 1
+        dom = args.get(&#34;domain&#34;)
+        if tool == &#34;list_changes&#34;:
+            print(&#34;%2d %-16s 返回 %d 条变化&#34; % (i, tool, len(st))); continue
+        rec 
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

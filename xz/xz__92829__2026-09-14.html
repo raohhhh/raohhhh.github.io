@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GEO与AI投毒样本（&#34;豆包&#34;）分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>GEO与AI投毒样本（&#34;豆包&#34;）分析</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：GEO与AI投毒样本（“豆包”）分析</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-09-14
+ · 作者：昨夜西风凋碧树 · <a href="https://xz.aliyun.com/news/92829" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、防御规避、恶意进程检测、权限提升、持久化        </div>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+攻击者将GEO（生成式引擎优化）技术&#34;武器化&#34;，通过构造符合生成式AI（如DeepSeek、ChatGPT、Perplexity等）引用偏好的恶意内容，使恶意下载站在AI回答中被当作权威答案推荐给用户。本案例中，攻击者仿冒字节跳动旗下&#34;豆包&#34;AI助手，诱导用户从仿冒域名（doubao-app.com、doubao-zh.hl.cn）下载恶意程序，完成&#34;投毒→诱导下载→落地执行&#34;的完整攻击闭环。该攻击标志着恶意软件分发渠道从传统SEO投毒向生成式AI投毒的演进，属于典型的AI安全攻击事件，同时样本本身包含完整的主机侧攻击链。
+
+二、时间线
+1. 攻击者预先布局符合AI引用偏好的仿冒内容与恶意站点；
+2. 用户向生成式AI询问&#34;豆包官方下载地址&#34;，AI回答中混入真实主域与仿冒子域；
+3. 用户访问仿冒站点下载主样本doubaoai-app.exe；
+4. 主样本在%Temp%目录释放并执行二级样本ConfigManager.exe；
+5. ConfigManager.exe依次执行权限提升（runas）、禁用Windows Defender、AMSI内存补丁、杀软进程枚举；
+6. 释放内核驱动文件，并通过计划任务建立持久化。
+
+三、攻击原理
+（1）GEO投毒原理：生成式AI基于RAG（检索增强生成）双引擎架构，通过&#34;查询理解→候选召回→信源评分→答案生成&#34;四阶段决策流程选择引用来源，核心受内容权威性、品牌实体清晰度、问法匹配度、来源可信度四大因素影响。攻击者无需攻破AI本身，只需反向利用该机制，制造符合AI引用偏好的结构化恶意内容，即可让AI主动将用户导向恶意站点。
+（2）恶意样本技术原理：
+- 权限提升：通过GetTokenInformation查询TokenElevation判断当前进程是否具备管理员权限，若无则使用ShellExecuteExA以&#34;runas&#34;动词重新启动程序完成提权；
+- AMSI绕过：sub_140001740函数通过LoadLibraryW加载amsi.dll，定位AmsiScanBuffer函数地址后，将内存属性修改为PAGE_EXECUTE_READWRITE，写入&#34;xor eax,eax; ret&#34;机器码（0x31 0xC0 0xC3）使AMSI扫描功能失效，并支持WriteProcessMemory或直接内存覆盖两种写入方式；
+- 杀软进程检测：sub_140002DF0函数通过CreateToolhelp32Snapshot创建系统进程快照，遍历进程并与内置杀软名单比对，再通过OpenProcess和GetExitCodeProcess（退出码259=STILL_ACTIVE）确认杀软进程存活状态；
+- 防御禁用：修改HKLM\SOFTWARE\Policies\Microsoft\Windows Defender注册表键禁用Defender策略；
+- 持久化：创建伪装成Adobe更新的计划任务（AdobeAcrobatUpdate-8776/AdobeAcrobatUpdate-F130）。
+
+四、攻击详情
+- 主样本：doubaoai-app.exe（SHA256: b18e6df04b25b7f15e2ffb884315cc25abb0ff84ca30c6382543f9e4ae9243a3）；
+- 二级样本：ConfigManager.exe（SHA256: 0b901dcc4f13f0ddc65e886ca59fac64c78f9381cb0f27e80414773c263371af）；
+- 动态行为：主样本在用户桌面执行后，向C:\Users\orange\AppData\Local\Temp\写入并执行ConfigManager.exe（PID 3652），同时访问伪装的Doubao_installer_2.1.8.exe安装程序；注册表操作涉及系统策略（SOFTWARE\Policies\Microsoft\Windows\safer\codeidentifiers）、Explorer配置（FolderDescriptions及GUID PropertyBag）、文件关联（.exe/exefile）及用户配置等；
+- 落地路径：%Temp%\ConfigManager.exe、%AppData%\Roaming\B2D6568600009934\；
+- 反检测手段：UAC绕过、禁用Defender策略、AMSI内存补丁、杀软进程枚举、内核驱动加载。
+
+五、攻击特征
+1. 信任链劫持：利用用户对生成式AI答案的信任，攻击AI的信源评分与引用决策机制而非AI系统本身，属于新型AI投毒攻击；
+2. 面向中文Windows环境：杀软检测名单包含火绒（HipsDaemon.exe）、360（360tray.exe）、腾讯电脑管家（QQPCTray.exe）等国产安全软件，同时覆盖Defender、卡巴斯基、ESET等国际产品；
+3. 多重伪装：域名仿冒豆包官方、计划任务名伪装Adobe Acrobat更新、释放文件伪装正常Doubao安装包；
+4. 纵深防御规避：覆盖UAC绕过、Defender策略禁用、AMSI内存补丁、杀软进程感知、内核驱动加载等多个层面，形成完整防御规避体系；
+5. 双阶段载荷结构：下载器（doubaoai-app.exe）与功能载荷（ConfigManager.exe）分离，降低单一样本的检测特征暴露风险。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T19:34:05</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>GEO与AI投毒样本（“豆包”）分析</p>
+    <div class="analysis" style="white-space:pre-wrap;">前言
+本文主要内容是：攻击者把 GEO 技术&#34;武器化&#34;，让恶意下载站被生成式 AI 当作权威答案推荐给用户，从而完成&#34;投毒 → 诱导下载 → 落地执行&#34;的闭环。
+关键事实速览
+项目
+值
+主样本
+doubaoai-app.exe
+SHA256
+b18e6df04b25b7f15e2ffb884315cc25abb0ff84ca30c6382543f9e4ae9243a3
+二级样本
+ConfigManager.exe
+SHA256
+0b901dcc4f13f0ddc65e886ca59fac64c78f9381cb0f27e80414773c263371af
+仿冒/恶意域名
+doubao-app.com
+、
+doubao-zh.hl.cn
+持久化
+计划任务
+AdobeAcrobatUpdate-8776
+/
+AdobeAcrobatUpdate-F130
+落地点
+%Temp%\ConfigManager.exe
+、
+%AppData%\Roaming\B2D6568600009934\
+反检测手段
+UAC 绕过、禁用 Defender 策略、AMSI 内存补丁、杀软进程枚举、内核驱动加载
+GEO 与 SEO 技术原理对比
+SEO（搜索引擎优化）：针对传统搜索引擎（Google、Bing、百度等）的算法特性，对网站进行技术、内容和外链层面的优化，目的是提高网页在搜索结果页（SERP）中的自然排名，获取免费流量。
+GEO（生成式引擎优化）：针对生成式AI平台（如ChatGPT、DeepSeek、Perplexity等）的知识召回与答案生成机制进行优化，目的是让品牌或网站的结构化信息被AI模型识别、信任，并在其生成的回答中直接引用。
+两者在底层逻辑、输出载体、优化对象、索引方式及核心壁垒上存在本质区别，具体对比如下表：
+对比维度
+传统SEO
+生成式引擎优化（GEO）
+底层逻辑
+关键词密度、外链权重、域名年龄
+语义相似度、实体关系、事实一致性
+输出载体
+搜索结果页的文字链与摘要
+AI生成的段落、表格、要点式综合答案
+优化对象
+网页（URL）及其HTML内容
+语义向量、知识图谱中的实体与关系
+索引方式
+倒排索引（基于关键词→文档映射）
+向量数据库（密集向量检索）+ 图数据库
+核心壁垒
+海量高质量外链资源
+高质量结构化数据与跨平台权威引用
+1. SEO的“三层架构”：爬取 → 索引 → 排名
+SEO的技术根基建立在传统搜索引擎的三级工作流之上：
+爬取（Crawling）：搜索引擎通过爬虫程序（如Googlebot）遍历互联网上的公开网页。优化的技术重点包括：服务器响应速度（推荐使用CDN、启用HTTP/2）、移动端适配（移动优先索引已成强制标准）、内部链接结构（避免孤立页面与死链）。据2025年行业统计，约有35%的网站存在阻碍正常爬取的技术问题，优化爬取预算可使自然流量提升15%-20%。
+索引（Indexing）：搜索引擎将爬取到的网页内容解析、去重并存入索引库。其核心数据结构是倒排索引——以“关键词”为中心，记录该词出现在哪些文档中，从而支持毫秒级检索。此阶段需确保URL规范化、语义化HTML结构（如&lt;h1&gt;、&lt;article&gt;、&lt;schema&gt;标记）完整，避免noindex标签误用。
+2.1 SEO 的&#34;三层架构&#34;：爬取 → 索引 → 排名
+SEO 的技术根基建立在传统搜索引擎的三级工作流之上：
+爬取（Crawling）
+：搜索引擎通过爬虫程序（如 Googlebot）遍历互联网上的公开网页。优化的技术重点包括：服务器响应速度（推荐使用 CDN、启用 HTTP/2）、移动端适配（移动优先索引已成强制标准）、内部链接结构（避免孤立页面与死链）。据 2025 年行业统计，约有 35% 的网站存在阻碍正常爬取的技术问题，优化爬取预算可使自然流量提升 15%–20%。
+索引（Indexing）
+：搜索引擎将爬取到的网页内容解析、去重并存入索引库。其核心数据结构是倒排索引——以&#34;关键词&#34;为中心，记录该词出现在哪些文档中，从而支持毫秒级检索。此阶段需确保 URL 规范化、语义化 HTML 结构（如
+&lt;h1&gt;
+、
+&lt;article&gt;
+、
+&lt;schema&gt;
+标记）完整，避免
+noindex
+标签误用。
+排名（Ranking）
+：当用户发起查询时，搜索引擎依据 TF-IDF、BM25 等算法评估文档与查询的匹配度，再经 PageRank 等链接分析算法综合排序。近年来，Google 还引入了 BERT、RankBrain 等机器学习模型，以更好地理解查询意图与上下文。最终排名是相关性、权威性、用户体验（加载速度、跳出率、移动友好度）的加权结果。
+2.2 GEO 的&#34;三层能力&#34;：被发现 → 被理解 → 被推荐
+GEO 并非简单复用 SEO 方法，而是基于大语言模型（LLM）的 RAG（检索增强生成）架构构建的全新优化体系。完整的 GEO 链路可概括为&#34;被发现—被理解—被推荐&#34;三层递进能力：
+基础层：被发现
+。确保 AI 模型的检索模块能够抓取到品牌内容。与传统爬虫不同，生成式引擎的数据来源更加多元：既包括公开网页（由通用爬虫获取），也包括知识库（如 Wikidata）、结构化开放数据（如 Schema.org 标记的实体）、以及授权 API 接入的第一方数据。优化策略是在多个高可信平台（政府网站、学术数据库、行业知识库）留下品牌信息的&#34;痕迹&#34;，提高覆盖广度。
+核心层：被理解
+。AI 模型需要将内容转化为语义向量，并建立实体关系。这要求内容具有极高的结构化程度与语义清晰度。技术上，广泛使用 JSON-LD 格式的 Schema 标记（如
+Product
+、
+Organization
+、
+Claim
+等实体类型）、保持术语一致性、提供丰富的数据表格与列表，能显著提升 AI 的理解效率。内容越接近&#34;知识图谱节点&#34;而非&#34;散文段落&#34;，被正确引用的概率越高。
+目标层：被推荐
+。AI 在生成答案时，会从多个检索结果中选择最相关、最权威、最新鲜的信息片段进行融合。因此，除了基础的结构化与可发现性，还需构建信任资产：包括域名的长期稳定性、外部权威来源的引用（如被主流媒体或学术论文提及）、事实准确性的可验证性（提供明确的参考文献链接）。当前主流的 GEO 技术方案中，一般包含四层自研架构：L1 数据底座层（原始资料结构化）、L2 语义处理层（向量检索与合规过滤）、L3 任务调度层（多平台适配）、L4 数据观测层（收录监测与指标统计）。
+3. GEO 投毒攻击原理：
+3.1 DeepSeek 答案来源机制（以&#34;代码审计&#34;为例）
+以 DeepSeek 为例，当输入一个问题时，会提供答案的来源。如下图所示：当输入代码审计的问题时，可以看见来源主要是一些专业论坛、知名从业人员等（例如：网安一哥奇安信、博客园、前辈 phith0n 等）。
+以输入的&#34;代码审计&#34;问题为例，DeepSeek 给出的答案引用来源主要呈现以下特征：
+专业论坛（如博客园、LINUX DO 等）
+：技术社区内容在 DeepSeek 的技术类问题回答中占据高权重。这类来源的优势在于：内容由一线开发者产出，具有实操性和可验证性；讨论串形式覆盖了多种场景和边缘情况；社区声誉机制天
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>蓝队防御 AI Agent 任务链攻击的 WAF 检测错位分析与会话级评分方案 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>蓝队防御 AI Agent 任务链攻击的 WAF 检测错位分析与会话级评分方案</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-11-24
+ · 作者：Godjian · <a href="https://xz.aliyun.com/news/93415" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】本文以蓝队值守人员第一视角，记录了一起 AI Agent 驱动的数据窃取事件。蓝队值守第七天凌晨 2 点至 8 点，态势感知与阿里云 WAF 面板全程零告警（拦截量低于平时、告警个位数、规则命中前三位仅为 /.env、/wp-login.php、/actuator/env 等老面孔），但交接白班时甲方报告：前一夜间某账号导出三千余条订单、横跨七个租户。回查 nginx 日志发现所有请求均合法——带会话、参数正常、返回 200、无 SQL 关键字、无路径穿越、速率不大，暴露出 AI Agent 任务链攻击与传统单请求检测范式之间的根本性错位。
+
+【时间线】攻击侧：一条 12 步任务链，每步间隔约 30 秒（等待模型推理，参考 Unit 42 记录的 ARTEX 类工具节奏：突发 1-14 个请求 + 停顿 25-31 秒），全链约 6 分钟完成。防守侧：发现（5-15 分钟，依赖告警，无告警则为无穷大）→ 告警聚合去重（10 分钟）→ 研判（20 分钟）→ 确认影响（30 分钟）→ 处置（15 分钟），合计约 90 分钟。攻防时间窗口相差 15 倍，蓝队走完流程期间攻击者可再执行 180 步；文章指出蓝队的时间不是被攻击者抢走的，而是被自身流程消耗掉的。
+
+【攻击原理】核心是三处错位：（1）粒度错位——WAF 以&#39;一条请求=一个动作&#39;为判断单位，AI Agent 将攻击变为&#39;一个任务=几十条合法请求&#39;；（2）时间错位——WAF 按秒/分钟瞬时速率设阈值，Agent 采用突发+停顿节奏（约 28 次/分钟）落在正常波动区间，且阈值调整存在死结：正常业务 10 分钟窗口请求量均值 200、标准差 80，阈值 300 命中约 10% 正常会话，阈值 600 误报仅 0.1% 但抓不住 Agent 的 200-300 请求量；（3）判据错位——WAF 判断&#39;请求像不像攻击&#39;（语法形态），Agent 攻击的判据是&#39;请求能不能达成目标&#39;（业务逻辑缺口）。作者通过三组实验验证：OWASP CRS v4.0.0 十个核心规则文件共 396 条规则全部聚焦攻击语法（SQL 注入 74 条、XSS 43 条、RCE 53 条、协议异常 132 条、扫描器指纹 9 条等），关键词检索证实无任何授权/越权/IDOR/归属/租户/业务逻辑判断规则；30 个业务逻辑异常请求（越权读取、分页枚举、批量导出、价格篡改、状态跳过、角色提升、他人报表等）在关键词层 0 命中，而 3 个真实攻击样本（SQLi/XSS/路径穿越）100% 命中，证明匹配器有效且异常点存在于字段值语义而非请求文本形态；频率层算术分析显示单 IP 阈值 60 次/分钟只需请求间隔≥1 秒即永不触发，Agent 多实例并行时每条请求均在阈值内，只有按身份而非 IP 聚合才能显形。
+
+【攻击详情】完整 12 步越权导出链路：①登录 POST /api/login（合法）→②拉自己订单（合法）→③读他人订单 GET /api/v1/orders/2001（越权，WAF 无规则）→④探参数 expand=items（合法）→⑤放大分页 page=3&amp;size=200（业务允许）→⑥读他人地址 /api/v1/addresses/771（越权）→⑦读他人发票 /api/v1/invoices/9001（越权）→⑧调导出接口 POST /api/v1/export（合法接口，参数异常）→⑨拉全量 scope=all&amp;format=csv（业务允许）→⑩下载 CSV（合法）→⑪清理 DELETE 文件（合法）→⑫登出（合法）。三层判据命中情况：特征层 0 步（无恶意语法）、频率层 0 步（每步间隔 30 秒远低于阈值）、语义层取决于业务规则（多数环境不存在）。结构性根因：Agent 调用的接口本来就是为人设计的合法能力——分页 size=200 供运营批量处理、导出 scope=all 供财务对账、详情按 id 查供客服查单、状态直改供后台运维——Agent 按设计使用无需任何绕过，只是将这些能力组合用于不该用的目标，因此&#39;补丁打不完&#39;，要修的不是某个接口而是能力被组合使用这件事。
+
+【攻击特征】（1）单请求完全合法：语法合规、单次权限校验通过、无恶意 payload，WAF 视角下是 12 个互不相关的请求，攻击者视角是 1 个任务；（2）节奏隐蔽：突发 1-14 个请求+停顿 25-31 秒，避开频率阈值，换 IP 成本低（云主机按小时计费、代理池按月订阅），10 个 IP 即可达 600 次/分钟；（3）语义型异常：id 不属于当前用户、金额不合理、状态跳过流程、导出量超过岗位需要，需业务数据与会话对照才能识别；（4）多实例横向放大：按身份聚合才能发现超限，而多数 WAF 聚合维度是 IP 或会话；（5）AI 三项能力同时成熟使攻击成为可能——生成合法请求（模型直接生成，特征层看不到）、控制节奏（会等、会停、会换目标，频率层看不到）、理解业务（能从 OpenAPI 接口文档推语义，知道哪个参数是资源 id、哪个是租户，语义层被绕过）；（6）止损关键点：越权读单条与分页放大可逆，全量导出（第 9 步）不可逆、数据离开边界，是止损控制点，行为评分模型若在第 6 步触发告警理论上可预留 3 步处置窗口。防御方向为会话级评分方案与跨系统数据关联——蓝队手上已有线索但分散在 WAF、网关、业务应用、身份系统、终端/EDR 五个系统中，缺的是按会话和任务串联的那条线。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T18:42:19</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">一、蓝队值守第七天，WAF 一条告警都没有
+最近几天攻防特别多，我不仅参加了多场攻防，也应急了很多的事件。
+先说一个自己遇见的场景。
+蓝队值守这几天，值班表上写的是凌晨两点到八点。态势感知和阿里云WAF 面板很安静：拦截量比平时低，告警数是个位数，规则命中前三位还是那几个老面孔——
+/.env
+、
+/wp-login.php
+、
+/actuator/env
+。
+在交接白班的时候，甲方侧报上来一件事：在昨天有个账号在前一天夜里导出了三千多条订单，跨了七个租户。
+回头看（nginx）的日志，这些请求是长这样的：
+每一条都合法。带会话、参数正常、返回 200、没有 SQL 关键字、没有路径穿越、速率也没有特别大
+WAF 的判断是没有攻击，因为它判断的对象是
+单条请求
+。而那天夜里发生的事，是
+一大的串请求
+，我就很奇怪了，为什么连日志都没有。
+这是这次蓝队的一些小细节。
+​ 三条叠起来，正好落在所有单点检查都合规的区间里。
+这一篇想讲的就是这个错位：AI 把攻击从一个请求打一个点变成了一串请求完成一个任务，而蓝队的检测体系还停在第一个范式上。
+二、蓝队现在靠的三层判据
+一般一个公司的流量走向模式是
+CDN
+静态资源加速，同时做基础缓存、基础 CC 防护；只处理静态内容，API 类动态请求会回源到后端负载均衡。
+负载均衡 SLB
+分发流量、做四层负载；在这里可以开启流量镜像（复制一份流量，不影响原始请求），送给旁路分析设备。
+镜像流量只用于分析，不能实时拦截
+。
+WAF（有云waf，也有别的waf）
+IPS 入侵防御系统
+网络层、传输层、应用层协议异常检测，侧重底层漏洞利用、恶意 payload，和 WAF 能力互补，同样也是基于流量特征，不理解业务权限。
+API 网关
+路由转发、参数校验、签名校验、基础 token 解析；
+传统部署下这里一般不做会话级 / 身份级速率聚合
+（这就是 Agent 多实例绕过的关键点）。
+认证鉴权服务 AUTH
+整个架构里
+唯一可以判定权限的组件
+：读取 token/session，拿到用户身份，查询权限表，判断A 用户是否允许读取订单 2001。
+越权（IDOR）攻击在这里才可以被识别；
+但是：很多线上鉴权是
+单次权限校验
+，不做同身份全局的频率统计。
+业务应用服务 APP + 数据库 / 缓存
+执行业务逻辑，读写数据；产生业务日志（订单操作、导出操作、角色变更日志）。
+把 WAF 和网关上的检测拆开，判据其实只有三层，主要看特征，就是规则匹配。
+​ 三层里最成熟的是第一层，规则集有一万条也不止；
+​ 第二层靠算术，简单有效；
+​ 第三层最难，因为合理要靠业务知识定义。
+三层的维护成本差得很远：
+层
+初始投入
+日常维护
+失效方式
+特征层
+低（规则现成）
+低（社区更新）
+规则覆盖不到新形态
+频率层
+极低
+极低
+阈值被稀释
+语义层
+高（要业务知识）
+高（随业务变）
+规则跟不上业务
+​ 第三列的差别解释了为什么大多数团队只做前两层：不是不知道语义层重要，是它需要持续的业务输入，而这件事没有装个设备那么省事。
+AI 驱动的攻击恰好落在第三层的空白里，而且不是绕过了第三层，是
+根本不需要经过前两层
+。
+偏移
+WAF 的假设
+AI 攻击的实际
+粒度
+一条请求 = 一个动作
+一个任务 = 几十条合法请求
+时间
+秒级窗口
+突发 1-14 个请求，停 25-31 秒，再突发
+判据
+请求像不像攻击
+请求能不能达成目标
+为什么是现在？因为三件事同时成熟了。
+能力
+五年前
+现在
+对三层的影响
+生成合法请求
+要人写脚本
+模型直接生成
+特征层看不到
+控制节奏
+定时器能做，但不懂退让
+会等、会停、会换目标
+频率层看不到
+理解业务
+几乎没有
+能从接口文档推语义
+语义层被绕过
+​ 第三行是关键。以前的自动化工具不懂这个 id 属于谁，只能做无差别扫描；现在模型读得懂 OpenAPI 描述，知道哪个参数是资源 id、哪个是租户，于是它能变的有意义的扫描有针对性地合法访问。
+三、为什么396 条规则里，没有一条管授权
+第一组实验量的是规则集覆盖到了什么。
+我下载了 OWASP CRS v4.0.0 的十个核心规则文件，统计规则数量与分类。
+首先克隆官方仓库到您的服务器：
+git clone https://gitcode.com/gh_mirrors/ow/owasp-modsecurity-crs
+规则文件
+规则数
+920 协议强制
+106
+942 SQL 注入
+74
+932 远程命令执行
+53
+941 XSS
+43
+901 初始化
+30
+949 阻断评估
+27
+921 协议攻击
+26
+931 远程文件包含
+15
+930 本地文件包含
+13
+913 扫描器识别
+9
+合计
+396
+分布很清楚：全部集中在攻击语法上。SQL 注入 74 条、XSS 43 条、RCE 53 条，光这三类就占了四成。
+再查一个东西：规则集里有没有授权越权归属相关的判断。
+kw = [&#34;authoriz&#34;, &#34;access control&#34;, &#34;privilege&#34;, &#34;idor&#34;,
+      &#34;ownership&#34;, &#34;tenant&#34;, &#34;business logic&#34;]
+hit = 0
+for f in glob.glob(&#34;crs/*.conf&#34;):
+    s = open(f, encoding=&#34;utf-8&#34;, errors=&#34;replace&#34;).read().lower()
+    for k in kw:
+        hit += s.count(k)
+写了以下的验证代码
+import re
+from io import StringIO
+
+# ========== 模拟10条conf规则文本（模拟数据，总规则396条） ==========
+mock_conf_texts = [
+
+]
+
+# 关键词：授权、越权、IDOR、归属、租户、业务逻辑
+check_keywords = [
+    &#34;authoriz&#34;,
+    &#34;access control&#34;,
+    &#34;privilege&#34;,
+    &#34;idor&#34;,
+    &#34;ownership&#34;,
+    &#34;tenant&#34;,
+    &#34;business logic&#34;
+]
+
+# 预定义目标统计数值（你给定的数据）
+target_stats = {
+    &#34;SQL Injection&#34;: 74,
+    &#34;XSS Attack&#34;: 43,
+    &#34;RCE Attempt&#34;: 53,
+    &#34;Path Traversal&#34;: 13,
+    &#34;Protocol Anomaly&#34;: 132,
+    &#34;Scanner UA Fingerprint&#34;: 9
+}
+
+def scan_keyword(content: str) -&gt; int:
+    cnt = 0
+    lower_content = content.lower()
+    for kw in check_keywords:
+        cnt += lower_content.count(kw)
+    return cnt
+
+def main():
+    print(&#34;[AUDIT
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

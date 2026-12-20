@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Linux内核漏洞分析之CVE-2026-74610 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>Linux内核漏洞分析之CVE-2026-74610</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-08-25
+ · 作者：用户662gjNPWLn · <a href="https://xz.aliyun.com/news/92741" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：权限提升        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+本文并非针对真实攻击事件的分析，而是一篇Linux内核漏洞研究文章，分析对象为CVE-2026-74610——Linux内核kTLS（内核TLS）子系统TX发送路径中的漏洞。该漏洞利用效果为本地提权，PoC可触发内核空指针解引用。kTLS是Linux内核中在内核层完成TLS记录加解密的子系统，其TX路径使用sg散射链表（环形结构，遍历范围由start和end字段决定）管理待加密数据的页片段。
+
+【时间线】
+文章发布于2026-08-25，属于漏洞原理分析与PoC构造类技术文章，文中未涉及漏洞披露、补丁发布等具体时间节点。
+
+【攻击原理】
+漏洞根源在于kTLS TX路径对sg散射链表槽位耗尽的检测不严谨：
+1. 在tls_sw_sendmsg_locked中，走MSG_SPLICE_PAGES（splice）路径时，tls_sw_sendmsg_splice之后会调用sk_msg_full检测槽位是否填满；但普通send路径（sk_msg_memcopy_from_iter填充数据）之后并未调用sk_msg_full检测，存在检测遗漏，即漏洞所在；
+2. sk_msg_page_add添加页后通过sk_msg_iter_next对sg.end自增，当end达到NR_MSG_FRAG_IDS时回绕为0（散射链表为环形设计，属正常实现功能）；
+3. 攻击者通过特定调用序列使满载的sg散射链表end溢出回绕到0，被错误当作空/未满状态，从而绕过sk_msg_full检测；
+4. 后续tls_push_record中sg_mark_end错误标记end槽位，加密操作遍历散射链表时，sg_next因sg_is_last检测命中而返回NULL，最终触发空指针解引用。
+
+【攻击详情】
+PoC触发序列：
+(1) 建立本地TCP回环连接，通过setsockopt(TCP_ULP, &#34;tls&#34;)及TLS_TX配置kTLS（TLS 1.2 + AES-GCM-128）；
+(2) 使用pipe+write+splice循环填充sg散射链表槽位，数量控制在&#34;距填满还差1个&#34;，避免提前触发sk_msg_full检测；
+(3) 使用普通send发送1字节（MSG_MORE），恰好填满最后一个槽位——该路径缺少sk_msg_full检测；
+(4) 再次splice写入，触发sk_msg_page_add中sg.end溢出回绕至0，绕过后续sk_msg_full检测；
+(5) 最后使用普通send（无MSG_MORE）触发记录加密推送，tls_push_record将end错误标记为链表末尾，加密读取目标长度为0x442而第一个sg长度仅0x1，内核调用sg_next继续遍历时因page_link被标记end、sg_is_last返回NULL，导致空指针解引用（Kernel Oops，无需KASAN即可触发）。
+调试观察显示：msg_pl的sg散射链表槽位已全部占满，却因end回绕被错误当作空包状态。
+
+【攻击特征】
+- 漏洞类型：内核空指针解引用（sg散射链表环形缓冲区状态破坏），利用效果为本地提权，属于典型的内核内存破坏类提权漏洞；
+- 攻击前置条件：攻击者需已在目标主机上具备本地代码执行能力，通过用户态socket API（send/splice）即可触发，无需特殊权限；
+- 利用原语：sg散射链表溢出回绕造成的状态混乱，结合send与splice混合调用序列绕过完整性检测；
+- 该类内核漏洞是本地权限提升攻击的常见向量，攻击者在获得低权限初始立足点后，可利用此类内核漏洞将权限提升至root。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T19:49:10</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">漏洞编号:CVE-2026-74610
+漏洞产品:Linux内核ktls子系统
+利用效果：本地提权
+poc效果：触发Kernel Oops空指针解引用（复现环境可参考之前写的文章包括内核镜像这里不再赘述[空指针解引用无需kasan也会触发]）
+​
+漏洞原理
+漏洞主要源于ktls的TX路径对sg散射链表的检测不严谨，普通发送路径将数据存入sg之后未使用sk_msg_full检测sg散射链表槽位是否耗尽
+static int tls_sw_sendmsg_locked(struct sock *sk, struct msghdr *msg, size_t size)
+{
+	......
+	struct sk_msg *msg_pl, *msg_en;
+	struct tls_rec *rec;
+	bool full_record;
+	......
+
+	while (msg_data_left(msg)) {
+		......
+		if (ctx-&gt;open_rec)
+			rec = ctx-&gt;open_rec;
+		else
+			rec = ctx-&gt;open_rec = tls_get_rec(sk);
+
+		msg_pl = &amp;rec-&gt;msg_plaintext;
+		msg_en = &amp;rec-&gt;msg_encrypted;
+
+		orig_size = msg_pl-&gt;sg.size;
+		full_record = false;
+
+		......
+
+alloc_encrypted:
+		ret = tls_alloc_encrypted_msg(sk, required_size);
+
+		......
+
+		if (try_to_copy &amp;&amp; (msg-&gt;msg_flags &amp; MSG_SPLICE_PAGES)) {
+			ret = tls_sw_sendmsg_splice(sk, msg, msg_pl, try_to_copy, &amp;copied);
+			......
+			if (sk_msg_full(msg_pl)) {
+				full_record = true;
+				......
+			}
+			if (full_record || eor)
+				goto copied;
+			continue;
+		}
+
+		......
+
+		if (try_to_copy) {
+			ret = sk_msg_memcopy_from_iter(sk, &amp;msg-&gt;msg_iter,
+						       msg_pl, try_to_copy);
+			if (ret &lt; 0)
+				goto trim_sgl;
+		}
+
+		tls_ctx-&gt;pending_open_record_frags = true;
+		copied += try_to_copy;
+
+copied:
+		if (full_record || eor) {
+			ret = bpf_exec_tx_verdict(msg_pl, sk, full_record, ...);
+			......
+		}
+
+		continue;
+		......
+	}
+	......
+}
+后续splice触发的tls_sw_sendmsg_splice调用sk_msg_page_add出现溢出导致回绕，绕过了sk_msg_full的检测
+static int tls_sw_sendmsg_splice(struct sock *sk, struct msghdr *msg,
+				 struct sk_msg *msg_pl, size_t try_to_copy,
+				 ssize_t *copied)
+{
+	struct page *page = NULL, **pages = &amp;page;
+
+	do {
+		ssize_t part;
+		size_t off;
+
+		part = iov_iter_extract_pages(&amp;msg-&gt;msg_iter, &amp;pages,
+					      try_to_copy, 1, 0, &amp;off);
+		if (part &lt;= 0)
+			return part ?: -EIO;
+
+		if (WARN_ON_ONCE(!sendpage_ok(page))) {
+			iov_iter_revert(&amp;msg-&gt;msg_iter, part);
+			return -EIO;
+		}
+
+		sk_msg_page_add(msg_pl, page, part, off);
+		msg_pl-&gt;sg.copybreak = 0;
+		msg_pl-&gt;sg.curr = msg_pl-&gt;sg.end;
+		sk_mem_charge(sk, part);
+		*copied += part;
+		try_to_copy -= part;
+	} while (try_to_copy &amp;&amp; !sk_msg_full(msg_pl));
+
+	return 0;
+}
+使得一个满载的sg散射链表被当成只有一个槽位，后续被错误标记为end，寻址时返回NULL导致的空指针解引用
+​
+漏洞分析
+想要搞懂这个漏洞最主要的是了解sg散射链表的相关原理，首先是怎么占据sg散射链表槽位，当我们使用send发送数据时，就算是分批次发送，形如：
+for(int i = 0; i &lt; 0x10; i++){
+        send(cfd, buf, 1, MSG_MORE);
+    }
+最终也只会占据一个槽位而不是填充满（该漏洞触发的核心在于填充满sg散射链表槽位然后溢出）
+那么想要填充满sg散射链表的槽位则需要走这条代码路径（也就是要用splice）
+static int tls_sw_sendmsg_splice(struct sock *sk, struct msghdr *msg,
+				 struct sk_msg *msg_pl, size_t try_to_copy,
+				 ssize_t *copied)
+{
+	struct page *page = NULL, **pages = &amp;page;
+
+	do {
+		......
+		sk_msg_page_add(msg_pl, page, part, off);
+		......
+	} while (try_to_copy &amp;&amp; !sk_msg_full(msg_pl));
+
+	return 0;
+}
+对应的用户态程序则是形如：
+int pipefd[2];
+    pipe(pipefd);
+    for(int i = 0; i &lt; 0x10; i++){
+        write(pipefd[1], ptr, 0x40);
+        splice(pipefd[0], NULL, cfd, NULL, 0x40, SPLICE_F_MORE);
+    }
+此外，触发漏洞的另一关键则是，溢出后的回绕
+static inline void sk_msg_page
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

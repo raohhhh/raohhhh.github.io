@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>对模型“可迁移性”现象的分析：从FGSM、PGD到黑盒攻击的再梳理 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>对模型“可迁移性”现象的分析：从FGSM、PGD到黑盒攻击的再梳理</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-11-11
+ · 作者：Zh1k · <a href="https://xz.aliyun.com/news/93225" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+本文并非真实攻击事件报告，而是一篇针对AI模型对抗样本攻击的系统性技术分析文章。作者从自身研究历程出发，指出仅关注FGSM、PGD等白盒攻击的理解存在局限：现实攻击者往往无法访问模型内部、查询受限，此时对抗样本能否迁移、查询成本高低、正常功能是否会被组合成新的攻击路径，都会影响风险评估。文章旨在建立“威胁模型—攻击目标—算法选择—防御评估”的整体认知框架，属于典型的AI安全（对抗攻击）技术文章。
+
+【时间线】
+文章发布于2026-11-11。从技术演进脉络看，文章梳理了对抗样本攻击的经典发展路径：FGSM（快速梯度符号法，单步白盒攻击）→ PGD（投影梯度下降，多步迭代白盒攻击）→ 迁移攻击（利用对抗样本跨模型可迁移性）→ 黑盒攻击（查询受限场景下的现实攻击）。文中实验基于MNIST数据集自训练CNN模型完成。
+
+【攻击原理】
+1. 对抗样本基本原理：对原始输入x添加人类难以察觉的微小扰动δ，使模型输出f(x&#39;)产生错误预测，同时保持语义不变。其根源在于模型学到的特征与人类语义不完全一致，且模型在高维空间可能表现出局部线性行为，微小扰动经特征与权重累积足以改变分类结果。
+2. FGSM原理：沿损失函数对输入的梯度符号方向单步推进固定大小扰动，即 x_adv = x + ε·sign(∇x L)，在L∞约束下通过一次反向传播最大化一阶线性近似的损失，计算成本极低。
+3. PGD原理：在迭代攻击基础上加入随机初始化（相当于换起点寻找攻击方向），并在每一步将样本投影回允许的扰动范围（ε球内），多步迭代寻找更强的对抗样本。
+4. 迁移性与黑盒攻击：攻击者无法访问目标模型内部时，可在替代模型上生成对抗样本并利用可迁移性实施攻击，或通过有限查询进行黑盒攻击，这提醒现实攻击可能性不能低估。
+
+【攻击详情】
+- 实验环境：MNIST手写数字数据集（28×28灰度图），PyTorch实现的两层卷积+两层全连接CNN，交叉熵损失，Adam优化器（lr=0.001）训练3轮。
+- FGSM实现流程：复制输入并开启梯度追踪→前向传播→计算交叉熵损失→反向传播求输入梯度→按梯度符号生成ε大小扰动→叠加扰动并clamp到[0,1]像素范围。
+- 实验结果：ε=0时Clean Accuracy为0.9819、ASR为0；ε=0.3时Robust Accuracy骤降至0.0195、ASR高达0.9805，表明单步FGSM即可使模型近乎完全失效。
+- 评估指标体系：Clean Accuracy（原始准确率）、Robust Accuracy（原本正确样本攻击后仍正确的比例）、ASR（攻击成功率，分母为原本预测正确的样本数而非全部样本）。
+
+【攻击特征】
+1. 按攻击者信息能力分类：白盒（掌握模型结构与参数、可计算梯度）、黑盒（仅能提交输入观察输出，如在线图像识别API）、灰盒（掌握部分结构或接口信息）；白盒/黑盒/灰盒描述的是攻击者能力而非算法本身。
+2. 按攻击目标分类：非定向攻击（仅要求预测错误，最大化损失）与定向攻击（指定目标类别，最小化目标类别损失）。
+3. 扰动约束特征：支持L0/L1/L2/L∞范数约束，FGSM和PGD常用L∞约束（如8/255）。
+4. 关键规律：扰动预算ε越大攻击成功率越高但提升空间递减，且图像失真加剧、语义可能受损；对抗扰动并非随机噪声，而是有针对性地利用模型决策机制构造；评估不能只看攻击成功率，需结合原图、对抗图与像素变化综合判断语义保持性。文章核心安全意义在于：模型在正常测试集上准确率高并不代表能抵抗精心构造的攻击输入，对抗样本是评估模型鲁棒性与安全部署风险的重要手段。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T18:55:25</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">引言
+我最初接触对抗样本时，注意力主要放在FGSM、PGD这类白盒攻击上，觉得只要理解了梯度怎么被利用、扰动怎么让模型出错，就对这个问题有了比较完整的认识。后来把迁移攻击和经典黑盒攻击放在同一条线索上重新梳理，我才发现之前的理解偏窄：现实中的攻击者往往看不到模型内部，查询也受限，此时对抗样本能否迁移、查询成本高不高、一些正常功能会不会被组合成新的传递或攻击路径，都会影响风险评估。
+基于这个发现，本文尝试从威胁模型、攻击目标和算法选择入手，把白盒攻击、迁移攻击和黑盒攻击串起来，帮助读者建立“威胁模型—攻击目标—算法选择—防御评估”的整体认识，而不是只盯着攻击成功率。这次研究让我意识到，对抗样本的意义在于更真实地评估模型鲁棒性和安全部署风险：白盒攻击暴露脆弱点，迁移和黑盒攻击提醒我们现实攻击可能性不能低估。
+一、对抗样本与基本概念
+1.1 什么是对抗样本
+什么是人工智能模型
+假设我们训练了一个图像分类模型，能够识别猫、狗等不同物体，模型的工作流程可以简化为：
+输入照片 → 神经网络提取特征 → 输出各类别得分 → 选择预测类别
+在正常情况下可以正确识别，但是如果对输入图片添加一些
+人类几乎无法察觉
+的微小扰动，模型可能就会产生完全不同的预测结果。
+这就是对抗样本攻击的基本思想。
+什么是对抗样本
+英文名称：Adversarial Examples。
+对抗样本是指：
+通过对正常输入数据添加经过特殊构造的扰动，使机器学习模型产生错误预测或攻击者期望的预测结果，同时尽可能保持原始输入的语义不变。
+用一个公式表示：
+其中：
+符号
+含义
+$x$
+原始输入样本
+$\delta$
+对抗扰动（Adversarial Perturbation）
+$x&#39;$
+对抗样本
+$f(x)$
+模型对原始样本的输出
+$f(x&#39;)$
+模型对对抗样本的输出
+攻击的核心目标：
+也就是说，原始输入和对抗样本在语义上基本相同，但是模型预测结果发生了变化。
+这里需要了解：
+对抗样本不是简单地给图片添加随机噪声，而是根据模型的弱点，有目的地构造扰动。
+随机噪声不一定能让模型分类错误，而对抗扰动会利用模型的决策机制，尽可能高效地改变模型预测结果。
+为什么会出现对抗样本攻击
+涉及机器学习模型的一个核心问题：模型学习到的特征不一定与人类理解的语义完全一致。
+例如： 人类识别一只猫，可能会关注：
+耳朵形状。
+眼睛。
+胡须。
+身体轮廓。
+我进一步意识到，神经网络并不一定像人那样“理解”输入，它可能学到大量人类难以直观解释的统计特征。这些特征在正常数据分布下确实能帮助模型分类，但我也认识到，它们可能让模型对某些特定方向上的微小扰动格外敏感。
+早期研究中一个很重要的解释是：模型在高维空间中可能表现出局部线性行为，大量微小扰动经过特征和权重的累积，最后可能足以改变分类结果。
+不过我在研究时也提醒自己，不能把这种解释当成所有对抗样本现象的唯一答案；模型结构、训练数据、决策边界和输入分布等因素，都会影响模型的对抗脆弱性。
+安全意义：
+模型在正常测试集上准确率很高，并不意味着它能够抵抗攻击者精心构造的输入。
+1.2 理解损失函数和梯度
+机器学习模型的分类过程
+假设我们有一个二分类模型：
+类别 0：猫
+类别 1：狗
+模型接收输入：
+经过神经网络计算，输出：
+其中：
+$p_0$：预测为猫的概率。
+$p_1$：预测为狗的概率。
+例如：
+模型认为这张图片是狗的概率为 90%。
+最终预测类别：
+即选择概率最大的类别。下文用 $f(x)$ 表示模型输出，用 $\hat{y}(x)$ 表示最终预测类别；实验代码中的网络输出是 logits，交叉熵函数会在内部处理，不需要提前调用 softmax。
+什么是损失函数
+损失函数用于衡量模型预测结果与真实标签之间的差距。
+机器学习训练的目的，就是不断调整模型内部的参数，使得这个
+“损失值”降到最低
+。对于当前样本，真实类别的预测概率越高，交叉熵损失通常越小。
+假设：
+假设真实类别为 1，也就是狗：
+模型预测：
+模型给真实类别的概率为 0.9，预测正确，损失较小。
+模型预测：
+真实类别的预测概率只有 0.1，模型预测错误，损失也更大。
+分类问题常用交叉熵损失作为损失函数：
+其中：
+$C$：类别数量。
+$y_i$：真实标签的独热编码（通常是 One-hot 编码，正确类别为1，其余为0），从而
+损失 = $-\log(\text{预测正确的概率})$
+。
+$p_i$：模型预测概率。
+解释一下原理：
+在信息论中，一件越不可能发生的事情发生了，它包含的信息量就越大。公式定义为：$I(p)=-\log(p)$
+交叉熵（Cross-Entropy）
+：衡量
+“我们用预测的概率分布去表达真实概率分布时，所需的平均信息量”
+对抗攻击者希望利用这个损失函数，找到一个扰动，使模型的损失增加。
+什么是梯度（Gradient）
+梯度是一个向量，它指出了函数值（比如损失）上升最快的方向。
+对于神经网络：
+表示损失函数关于输入数据 $x$ 的梯度。
+注意，这里不是对模型参数求梯度，而是对输入数据求梯度。
+训练时，我们通常对模型参数求梯度，让损失下降；这里则固定模型参数，修改输入，让损失上升。两者使用的都是梯度，但求导对象和更新方向不同。
+为什么梯度可以用于攻击
+假设我们想让模型分类错误。
+我们可以：
+输入一张正常图片。
+计算模型预测结果。
+计算损失函数。
+求损失函数对输入图片的梯度。
+根据梯度方向修改图片。
+再次输入模型，观察预测结果。
+数学表达：
+我们希望：
+同时限制扰动的大小：
+其中：
+$\epsilon$：扰动预算。
+$p$：使用的范数类型。
+$L$：模型损失函数。
+这就是经典的非定向对抗攻击优化目标。
+简单来说，训练时希望模型少犯错，非定向攻击则故意让模型更容易犯错。
+特别注意： 扰动预算越大，通常越容易改变模型预测，但也可能让输入变化更加明显，所以要限制扰动的大小在预算之内。
+这类只要求预测错误、不指定错误类别的方式，叫作非定向攻击。
+1.3 攻击方式的分类
+按攻击者掌握的信息分类
+白盒攻击（White-box Attack）
+掌握模型内部信息
+攻击者可以获取模型结构、参数，通常还可以计算梯度。
+例如：知道模型使用 ResNet，并可以访问模型权重。
+黑盒攻击（Black-box Attack）
+无法直接访问模型内部
+攻击者无法直接获得模型参数和梯度，可能只能提交输入并观察输出。
+例如：只能通过在线图像识别 API 获取分类结果。
+灰盒攻击（Gray-box Attack）
+掌握部分信息
+攻击者了解模型部分结构、接口或训练信息，但无法完全访问模型内部。
+这里需要特别注意：
+白盒、黑盒和灰盒描述的是攻击者的信息与访问能力，而不是攻击算法本身。
+按攻击目标分类
+（1）非定向攻击（Untargeted Attack）
+攻击者只要求模型预测错误，不关心错误预测成什么类别。
+例如：
+原始图片：猫。
+模型原本预测：猫。
+攻击后预测：狗、兔子、狐狸都可以。
+目标：
+优化目标：
+（2）定向攻击（Targeted Attack）
+攻击者希望模型预测成指定类别。
+例如：
+原始图片：猫。
+攻击目标：狗。
+攻击后必须预测成狗。
+目标：
+其中 $y_t$ 是攻击者指定的目标类别
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

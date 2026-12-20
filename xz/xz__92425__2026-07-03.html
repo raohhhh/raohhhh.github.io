@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>名单类型银狐样本的代码解混淆分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>名单类型银狐样本的代码解混淆分析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-07-03
+ · 作者：T1anwu · <a href="https://xz.aliyun.com/news/92425" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：防御规避、权限提升、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：银狐是国内长期高活跃度的木马家族，常以补贴、发票、名单类社会工程学诱饵针对国内用户投递。本次分析的样本属于名单类型银狐，标题关键字为裁员补贴，即伪装成裁员补贴名单诱导受害者执行，近期仍保持高活跃度。分析发现同一天投放的样本会混用多种强度不一的代码混淆方式，其中最强混淆是此前分析过的混淆方式的增强版，表明攻击者在持续升级其防御规避能力。
+
+时间线：文章发布于2026-07-03，分析对象为近期同一天捕获的多份银狐样本；同批样本同时出现弱、中、强三档混淆，显示攻击者具备成熟的混淆生产流水线并在持续迭代。
+
+攻击原理（混淆与对抗手法）：
+1. 弱混淆：仅做简单字符串混淆，在字符串中每隔一个字符插入&#39;@&#39;，整体逻辑清晰；
+2. 中混淆：字符串放在栈上而不存储在全局，调用的API经过一层函数封装中转（如sub_10001F2F0封装Sleep）；
+3. 强混淆：程序外层为壳，段名为&#39;.fish&#39;；脱壳后先对全局字符串做单字节异或解密；功能函数以类方法形式组织，全部功能函数可在虚函数表中定位；代码中包含大量针对IDA伪代码生成的干扰、基于hash运算并比较结果的软件断点检测（反调试对抗）、返回固定常量的无参函数，以及由参数驱动、算式相互嵌套的VM函数调用。
+
+攻击详情：
+- 解混淆过程：脱壳后先对干扰IDA生成代码的部分做undefine和make code；将软件断点hash检测调用直接patch掉；借助AI编写IDAPython脚本，把常量函数调用替换为mov eax,常量值；再按&#39;lea rcx, dword_XXX → mov r11, cs:off_XXX → call r11&#39;的汇编模式扫描定位VM调用点（单函数发现158处），并从伪代码中解析参数确定的VM调用、计算结果后将call r11改写为mov eax,结果值，多次迭代运行逐层剥离嵌套VM混淆（单轮patch 45处、跳过99处参数不确定的调用），最终代码恢复较高可读性；
+- 还原后的攻击链（以进程注入为例）：先获取SeDebug权限（权限提升），随后查询目标进程内存空间，尝试写入shellcode与跳板shellcode；写入失败则回退为传统NtAllocate_Write注入；写入成功则使用线程池注入（PoolParty）方式启动shellcode；被注入进程随后发起网络通信下载后续载荷，并在C:\Program Files (x86)\Internet Explorer目录释放白加黑文件实现驻留（持久化）。
+
+攻击特征：
+- 防御规避：&#39;.fish&#39;段名壳、全局字符串单字节异或加密、&#39;@&#39;插入式字符串混淆、API多层封装、VM化代码混淆、软件断点hash检测反调试、针对反编译器的伪代码干扰、同批样本多档混淆混用；
+- 权限提升：获取SeDebug权限以获得对目标进程内存的访问能力；
+- 持久化：在Internet Explorer目录释放白加黑（合法程序+恶意DLL侧载）驻留文件；
+- 执行与注入：内存写入+跳板shellcode、PoolParty线程池注入、NtAllocate_Write回退方案；
+- 通信与载荷：被注入进程发起网络通信并下载后续载荷；
+- 诱饵主题：裁员补贴名单；
+- IOC（SHA256）：9f3c5cbdcce59a14297c31eec5e346c78cd422443b753c7d82f3b75c9fbf20b3、e9764a9fe0ed1b364e9e51f7c44ed94b735de70edee80e552a8c29a6492da669、130c7869b687f8a480400550dc7de11fa8cc2bbb8623c67769699634d87440a7。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:47:03</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">背景
+最近笔者分析到一个名单类型的银狐，标题关键字是裁员补贴，依旧高活跃度，分析过程中发现这个样本中的代码混淆是有强有弱，同一天的样本可能会用多种混淆方式，其中最强的混淆是之前
+文章
+分析过的混淆方式的增强版，下文分享一下复原的思路
+去混淆
+下面介绍的混淆类型都是近期同时出现的
+混淆类型1
+只做简单的字符串混淆，在字符串中每隔一个字符插入&#39;@&#39;，整体逻辑清晰明了
+混淆类型2
+字符串放在栈上不存储在全局
+调用的api经过一层封装
+call sub_10001F2F0
+      ⬇
+void __fastcall sub_10001F2F0(DWORD a1)
+{
+  Sleep(a1);
+}
+      ⬇
+void __stdcall Sleep(DWORD dwMilliseconds)
+{
+  __imp_Sleep(dwMilliseconds);
+}
+混淆类型3
+强混淆类型，具有多种对抗手法，程序外层是壳，段名为&#34;.fish&#34;
+脱壳后分析，一开始会对全局的字符串做单字节异或解密
+功能函数以类方法进行调用，在虚函数表中可以找到所有功能函数
+调用流程如下
+下面进入本文正题，对第6个关键函数调用进行分析，进入后查看伪代码，不仅有大量不知名调用，还有针对IDA伪代码生成的混淆
+先把这些干扰ida生成代码的部分，简单地undefine和make code
+复原后如下
+观察代码，其中有大量sub_7FF70F8C4DA0的调用，查看功能是做hash运算后比较结果，针对的是对软件断点的对抗，直接patch掉不影响代码的分析，patch后效果如下，仍然不具备可读性
+代码中还有大量的无参数off_xxxx的调用，查看代码，发现是常量函数，如下所示
+__int64 sub_7FF70F87EFE9()
+{
+  return 7LL;
+}
+用AI编写idapython脚本进行patch，把调用处的call，替换成mov eax,[函数返回的常量值]，结果如下图
+但是现在的代码还是很嘈杂，代码中混入了VM函数的调用，这些VM函数如
+off_7FF70F8E8808((int)&amp;dword_7FF70F9285D0, 7, -97, 9, 7LL);
+通过传入的参数进行不同的计算，各个算式间相互嵌套
+要去除这些VM函数，需要先识别这些函数的调用点，调用处的汇编为(已经进行上诉2次patch后的汇编)，都是先lea rcx，mov r11，随后call r11，ida反编译后dword_7FF70F9285D0可能为qowrd、byte、word、dword，我们直接暴力全部重新定义为dword方便匹配
+.dosx:00007FF70F8599D7                 lea     rcx, dword_7FF70F9285D0
+.dosx:00007FF70F8599DE
+.dosx:00007FF70F8599DE loc_7FF70F8599DE:                       ; DATA XREF: .dosx:off_7FF70F8E8800↓o
+.dosx:00007FF70F8599DE                 mov     r11, cs:off_7FF70F8E8808
+.dosx:00007FF70F8599E5                 push    rax
+.dosx:00007FF70F8599E6                 push    rcx
+.dosx:00007FF70F8599E7                 push    rdx
+.dosx:00007FF70F8599E8                 push    r8
+.dosx:00007FF70F8599EA                 push    r9
+.dosx:00007FF70F8599EC                 push    r11
+.dosx:00007FF70F8599EE                 lea     rcx, off_7FF70F8E8800
+.dosx:00007FF70F8599F5                 sub     rsp, 20h
+.dosx:00007FF70F8599F9                 nop
+.dosx:00007FF70F8599FA                 nop
+.dosx:00007FF70F8599FB                 nop
+.dosx:00007FF70F8599FC                 nop
+.dosx:00007FF70F8599FD                 nop
+.dosx:00007FF70F8599FE                 add     rsp, 20h
+.dosx:00007FF70F859A02                 pop     r11
+.dosx:00007FF70F859A04                 pop     r9
+.dosx:00007FF70F859A06                 pop     r8
+.dosx:00007FF70F859A08                 pop     rdx
+.dosx:00007FF70F859A09                 pop     rcx
+.dosx:00007FF70F859A0A                 pop     rax
+.dosx:00007FF70F859A0B                 call    r11 ;最后需要patch掉这个call
+像这样找到dword_的值、VM函数的地址、patch的地址
+def scan_asm_for_vm_patterns(func_ea):
+    &#34;&#34;&#34;
+    扫描函数汇编，找到所有:
+        lea  rcx, qword_XXXX
+        ...
+        mov  r11, cs:off_XXXX
+        ...
+        call r11
+    模式，返回列表 [{qword_name, lea_ea, mov_r11_ea, call_ea, ...}]
+    &#34;&#34;&#34;
+    func = ida_funcs.get_func(func_ea)
+    if not func:
+        print(&#34;[!] 无法获取函数 0x%x&#34; % func_ea)
+        return []
+
+    patterns = []
+    ea = func.start_ea
+
+    while ea &lt; func.end_ea:
+        mnem = idc.print_insn_mnem(ea)
+        op0 = idc.print_operand(ea, 0)
+        op1 = idc
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

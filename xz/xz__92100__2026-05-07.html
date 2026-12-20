@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>伪装成10086官网流量的Cobalt Strike木马深度分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>伪装成10086官网流量的Cobalt Strike木马深度分析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-05-07
+ · 作者：T0daySeeker · <a href="https://xz.aliyun.com/news/92100" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、无文件攻击、LotL攻击、防御规避        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+本文是一篇典型的主机侧恶意样本深度逆向分析报告。攻击者以伪装的求职简历压缩包（GR_Specialist_Riyadh_Application.zip，约14MB，模拟利雅得政府关系专员职位申请材料）为诱饵进行定向投递。样本综合运用隐藏文件、快捷方式诱导执行、白加黑DLL侧加载、IP字符串编码载荷、异或解密、内存随机填充反内存检测、伪造Referer伪装中国移动10086官网流量等多重防御规避技术，最终在内存中无文件执行Cobalt Strike Beacon远控木马。
+
+【时间线】
+- 2024-06-15：白利用宿主msedge.exe（实为携带正常数字签名的openvpn.exe 2.7.0.0）文件时间；
+- 2025-11-24：诱导执行的LNK快捷方式修改时间；
+- 2026-04-16：恶意DLL libcrypto-3-x64.dll修改时间；
+- 2026-04-29：恶意压缩包打包时间；
+- 2026-05-07：分析文章发布。
+
+【攻击原理】
+完整攻击链包含七个阶段：
+1. 投递与迷惑：压缩包14MB但解压可见文件仅约4MB，内藏大量隐藏文件且多为复制粘贴副本，干扰人工排查与自动化检测；
+2. 快捷方式诱导执行：CV_Omar_AlFarsi_Government_Relations.pdf.lnk通过rundll32.exe url.dll,FileProtocolHandler启动__init目录下的msedge.exe（典型LOLBin滥用）；
+3. 白加黑DLL侧加载：msedge.exe实为带正常签名的openvpn.exe，运行时加载同目录DLL，其中libcrypto-3-x64.dll为恶意文件（除CRYPTO_get_ex_new_index导出函数有实际代码外其余均为空壳），libpkcs11-helper-1.dll与libssl-3-x64.dll为正常文件；
+4. 烟雾弹行为：恶意DLL通过ShellExecuteW运行document.pdf（实为360安全卫士安装包），迷惑受害者并干扰分析环境判定；
+5. 载荷解码与解密：调用RtlIpv4StringToAddressA将内置海量IP地址字符串转换为16进制载荷（0x12C04*4=0x4B010），再经异或算法解密得到shellcode；
+6. 内存规避与执行：VirtualAllocExNuma申请内存并用SystemFunction036填充随机数，将shellcode混入随机数据中干扰内存扫描；随后VirtualProtect修改内存属性，滥用EnumCalendarInfoA回调执行shellcode；
+7. C2通信伪装：Beacon以HTTPS外联111.229.112.67:8443（上海腾讯云），通过Malleable C2配置伪造Referer（https://10086.cn/与https://shop.10086.cn/mall_100_100.html）及Cookie、表单参数，将恶意流量伪装为10086官网正常访问流量。
+
+【攻击详情】
+- 恶意DLL通过GetProcAddress动态解析大量API地址，规避静态导入表分析；
+- CobaltStrikeParser提取Beacon关键配置：HTTPS类型Beacon、SleepTime 30000ms、Jitter 37、Spawnto为runonce.exe、进程注入支持CreateThread/SetThreadContext/NtQueueApcThread-s/RtlCreateUserThread/LoadLibraryA等多种执行方式、注入内存分配采用VirtualAllocEx；
+- Watermark为666666666，是Cobalt Strike破解版常见固定标识，表明攻击者使用破解版平台；
+- HttpGet/HttpPost元数据经base64url编码，伪装为10086商城充值/搜索相关请求（如__formid、aid_、srchfrom等参数），加深流量伪装效果；
+- IOC：LNK（MD5：A5B38D64AEDB3695EFE71917091DB403）、msedge.exe（MD5：673ECDC537C00AF133BB9689F09FB412）、libcrypto-3-x64.dll（MD5：109887D26F3AEF625300E537D2F41237）、C2地址：111.229.112.67:8443。
+
+【攻击特征】
+1. 防御规避贯穿全链路：隐藏文件、LNK诱导、白加黑侧加载、空壳导出函数、动态API解析、IP字符串编码载荷、异或加密、内存随机填充反内存检测、运行安全软件安装包作烟雾弹、C2流量伪装10086官网；
+2. LotL（就地取材）特征明显：滥用rundll32.exe url.dll、带签名openvpn.exe伪装msedge.exe、EnumCalendarInfoA回调执行shellcode、ShellExecuteW启动360安装包；
+3. 无文件攻击特征：最终shellcode载荷全程仅在内存中解码、解密与执行，不落盘；
+4. 定向钓鱼诱饵：伪装沙特利雅得政府关系专员求职简历，具有定向攻击色彩；
+5. 流量伪装针对中国目标环境：利用10086高可信域名降低流量检测设备告警概率。
+
+【标签匹配说明】
+文中10086流量伪装仅为HTTP(S)应用层流量伪装（伪造Referer/请求头/参数），并非移动通信信令层或核心网层面的安全问题，故不匹配信令安全与通信安全类标签；文章核心聚焦主机侧恶意样本分析、防御规避技术、LotL滥用与内存无文件执行，因此匹配主机安全类标签。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T21:55:36</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">概述
+近日，笔者捕获了一款恶意压缩包样本，该样本通过藏匿大量隐藏文件、利用快捷方式诱导执行、采用白加黑DLL加载等多重规避手法，最终落地Cobalt Strike远控木马。
+深入分析发现，恶意DLL中内置了海量IP地址字符串，然而这类IP并非用于直接外联通信，而是作为加密载体，经编码转换、异或解密后生成Cobalt Strike Beacon 载荷。
+除此之外，该Beacon木马还将通过恶意伪造Referer请求头，将恶意通信流量伪装为中国移动 10086 官网正常访问流量。通过内存混淆、反内存检测等技术，规避安全检测。
+GR_Specialist_Riyadh_Application.zip
+文件名称：GR_Specialist_Riyadh_Application.zip
+文件大小：14719923 字节
+修改时间：2026-04-29 14:39:13
+MD5     ：9E0B9674F112BEB7CDC0AD5FECA7D5E7
+SHA1    ：689B4D9A5B7B0A71BD78B8C95B51EEFFDA561F19
+CRC32   ：64F7DD02
+隐藏文件
+通过分析，发现GR_Specialist_Riyadh_Application.zip压缩包文件还挺大，有14MB，但解压后的文件却只有4MB左右。
+进一步分析，发现压缩包中存在大量的隐藏文件，且大部分文件是通过复制粘贴所得。
+开启隐藏文件下目录截图如下：
+关闭隐藏文件下目录截图如下：
+文件梳理
+尝试对压缩包中文件列表进行简单分析，梳理关键文件信息如下：（大部分关键文件Hash相同）
+文件名
+MD5
+备注
+CV_Omar_AlFarsi_Government_Relations.pdf.lnk
+A5B38D64AEDB3695EFE71917091DB403
+运行msedge.exe
+CV_Omar_AlFarsi_Government_Relations.pdf.com
+673ECDC537C00AF133BB9689F09FB412
+openvpn.exe，白加黑
+libcrypto-3-x64.dll
+109887D26F3AEF625300E537D2F41237
+恶意
+libpkcs11-helper-1.dll
+F10226993F09C1E8F78E1FBC8E674802
+正常
+libssl-3-x64.dll
+62E05538396D1403D1B3B02CD75767CC
+正常
+\__init\msedge.exe
+673ECDC537C00AF133BB9689F09FB412
+openvpn.exe，白加黑
+\__init\libcrypto-3-x64.dll
+109887D26F3AEF625300E537D2F41237
+恶意
+\__init\libpkcs11-helper-1.dll
+F10226993F09C1E8F78E1FBC8E674802
+正常
+\__init\libssl-3-x64.dll
+62E05538396D1403D1B3B02CD75767CC
+正常
+\__init\document.pdf
+C1EFF34FA8A0E06DA6C55FC68D72ECFD
+360安全卫士
+\__MACOS_\msedge.exe
+673ECDC537C00AF133BB9689F09FB412
+openvpn.exe，白加黑
+__MACOS_\libcrypto-3-x64.dll
+109887D26F3AEF625300E537D2F41237
+恶意
+\__MACOS_\libpkcs11-helper-1.dll
+F10226993F09C1E8F78E1FBC8E674802
+正常
+\__MACOS_\libssl-3-x64.dll
+62E05538396D1403D1B3B02CD75767CC
+正常
+\__MACOS_\document.pdf
+C1EFF34FA8A0E06DA6C55FC68D72ECFD
+360安全卫士
+CV_Omar_AlFarsi_Government_Relations.pdf.lnk
+文件名称：CV_Omar_AlFarsi_Government_Relations.pdf.lnk
+文件大小：4012769 字节
+修改时间：2025年11月24日 18:00:08
+MD5     ：A5B38D64AEDB3695EFE71917091DB403
+SHA1    ：DD98C0708E792D7E452AAA1725CB68C39FA230AF
+CRC32   ：D3E85FE6
+快捷方式
+通过分析，发现此样本运行后，将加载执行
+_
+_init目录下的msedge.exe程序。
+快捷方式内容如下：C:\Windows\System32\rundll32.exe url.dll,FileProtocolHandler &#34;.
+_
+_init\msedge.exe&#34;
+相关截图如下：
+msedge.exe
+文件名称：\__init\msedge.exe
+文件大小：929352 字节
+文件版本：2.7_git.0
+修改时间：2024年6月15日 07:23:14
+MD5     ：673ECDC537C00AF133BB9689F09FB412
+SHA1    ：B7F3BD53D2D9B0A11FA9CC4E20AA15FA96E83485
+CRC32   ：3DD97158
+正常程序
+通过分析，发现msedge.exe程序实际是2.7.0.0版本的openvpn.exe程序，携带正常的数字签名。
+相关截图如下：
+白加黑
+通过分析，发现msedge.exe程序运行后，将加载当前目录下的libcrypto-3-x64.dll、libpkcs11-helper-1.dll、libssl-3-x64.dll文件。
+进一步分析，发现libcrypto-3-x64.dll文件是恶意文件，libpkcs11-helper-1.dll和libssl-3-x64.dll文件是正常文件。
+msedge.exe文件导入表截图如下：
+libcrypto-3-x64.dll文件除CRYPTO_get_ex_new_index函数有实际代码外，其余导出函数代码均为空。
+相关代码截图如下：
+libcrypto-3-x64.dll
+文件名称：\__init\libcrypto-3-x64.dll
+文件大小：1909320 字节
+文件版本：2.7_git.0
+修改时间：2026年4月16日 20:31:28
+MD5     ：109887D26F3AEF625300E537D2F41237
+SHA1    ：88BC513FFA1FE3410C0EAD26C3291009939FD1C7
+CRC32   ：1629FE7B
+大量IP地址字符串
+通过分析，发现libcrypto-3-x64.dll文件中存在大量的IP地址字符串。
+相关截图如下：
+动态获取API
+通过分析，发现CRYPTO_get_ex_new_index函数加载后，将调用GetProcAddress
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

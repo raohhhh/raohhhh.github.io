@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>自部署 Ollama 流式响应包长侧信道攻击实测与缓解方案评估 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>自部署 Ollama 流式响应包长侧信道攻击实测与缓解方案评估</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-11-23
+ · 作者：xhu · <a href="https://xz.aliyun.com/news/93435" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+本文是一篇针对大语言模型（LLM）推理服务的侧信道攻击实测研究，属于AI安全领域中对AI系统本身的攻击（AI攻击）。文章将此前针对商业API的公开研究迁移到自部署Ollama场景：攻击者无需解密TLS流量，仅通过被动监听加密流量的包长与时序元数据，即可推断用户与LLM对话的主题。文章填补了三个空白：一是部署形态（自部署VPS+Ollama+Nginx反代，无厂商侧缓解层）；二是语言（中文提示词的分词密度与UTF-8字节宽度特征）；三是运维可操作缓解措施的实测对照数据。
+
+【时间线】
+- 2024年3月：Ben-Gurion大学Weiss等人在USENIX Security &#39;24发表《What Was Your Prompt?》，将流式响应token长度侧信道做成远程键盘记录攻击，可从加密流量逐token恢复对话文本；Cloudflare同月公开填充与聚合缓解方案；同期Carlini等人证明时序信号可反推模型内部属性。
+- 2025年11月：微软Defender团队发布Whisper Leak，仅凭包长与时序训练分类器即可推断用户与LLM对话主题，事先向约30家厂商责任披露。
+- 2026年：USENIX Security &#39;26收录PromptEcho，证明token合并后的传输仍存在可利用的长度侧信道，厂商侧缓解持续被证明不足。
+- 2026年11月23日：本文发布，针对自部署Ollama场景完成攻击实测与五类缓解评估。
+
+【攻击原理】
+1. 流式泄露源：LLM服务以SSE（Server-Sent Events）逐chunk下发增量token，每个SSE事件的字节数等于固定JSON包装加上该token的UTF-8字节宽度，波动部分只来自token本身。
+2. TLS不隐藏长度：TLS 1.2/1.3对载荷加密，但记录头中的length字段明文可读（tshark的tls.record.length），TCP层到达时间同样暴露。攻击者获得完整的&#34;形状序列&#34;——TLS记录长度序列与到达时间序列。
+3. 主题浮出原理：以qwen2.5分词器为例，一个汉字通常对应1个token（UTF-8占3字节），10类主题（菜谱、代码、诗歌、运维等）的用词分布差异体现在每个SSE事件字节数序列的统计分布上，分类器将形状序列映射回主题。
+4. 威胁模型：被动监听者（同WiFi、企业出口、ISP链路任意位置），只读包元数据，不解密、不注入、不干扰，执行10类闭集主题判定。
+
+【攻击详情】
+- 目标环境：阿里云ECS（2vCPU、2GB内存、1Mbps带宽），Ollama运行qwen2.5-0.5b-instruct（GGUF q4_k_m，491MB），Nginx 8443端口TLS反代（proxy_buffering off保证SSE逐chunk转发）。
+- 攻击实现：Kali上用dumpcap抓包、tshark提取服务端方向TLS记录长度（注意TLS 1.3需用tls.record.opaque_type==23过滤，且需按逗号拆分同帧多记录，否则基线准确率虚高8个百分点）；每条响应构造23维特征（11桶包长直方图+记录数/总字节/均值/标准差/中位数/P90/首末记录长+时序4项）。
+- 实验协议：10类中文主题、每类3条问法轮换、固定max_tokens=64排除长度混淆变量、temperature=0.7、随机森林300棵树、5折分层交叉验证。
+- 基线结果：200次请求、14675条TLS应用数据记录，全特征准确率33.0%±8.1%（随机10%的3.3倍），仅包长特征32.5%±4.7%；时序信道在1Mbps链路背景噪声下无可测增益。错判高度聚集（game类吸引9个误判），强类为cooking（4/5）与fitness（3/5）。与Whisper Leak商业API英文场景90%+的准确率差距归因于样本量、中文分词离散度低、max_tokens截断三点。
+- 缓解实测：M1关流式（stream=false）准确率压至15.8%贴近随机线，但首字节延迟27倍（14.41秒），流式体验完全丧失；M2反代缓冲开启仅降至30.3%，且引入9.2%请求失败率，不能视为有效缓解；M3随机填充（256~1024B）压至10.8%归零攻击收益，总延迟仅增5%，是唯一同时做到&#34;压到随机线&#34;和&#34;流式无损&#34;的缓解；M4定长512B填充仅包长特征精确归零至10.0%；M5时序抖动降至25.0%，因包长信道才是唯一活信道而无效。填充负载导致2GB内存推理机出现服务停滞（机制未定），提示需配套监控与定期重启。
+
+【攻击特征】
+- 纯被动旁路监听，零交互、零解密、零注入，TLS加密对其无效。
+- 泄露面为TLS记录长度序列（明文字段）与到达时序，Wireshark中除Length列数字外无任何内容可读。
+- 攻击工具链为经典网络分析与机器学习组合（dumpcap/tshark+随机森林），门槛低。
+- 中文场景下泄露特征弱于英文（汉字3字节/1token，离散度低），但3.3倍于随机的推断收益依然成立。
+- 攻击可被部署层缓解击垮：随机填充使准确率归零且流式体验无损，缓解切换只需改Nginx配置，业务代码零改动。
+- 迁移击溃测试模拟真实时间线（攻击者先积累未防护流量、防御方事后上缓解），验证缓解对已训练攻击模型的有效性。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T18:42:33</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">导读：TLS加密只保护内容，藏不住流量的形状。本文把公开研究针对商业API的包长侧信道攻击搬到自部署Ollama场景：10类中文主题、真实抓包与随机森林分类实测主题推断准确率，再对关流式、反代缓冲、随机填充、定长填充、时序抖动五类缓解逐项实测准确率衰减与延迟代价，并给出可落地的部署层结论。
+1 加密救不了隐私：问题从哪来
+1.1 两年半研究脉络，一条没有合上的口子
+这条攻击线不是新故事，但它一直在进化：
+2024年3月，Ben-Gurion大学的Weiss等人在USENIX Security &#39;24论文《What Was Your Prompt? A Remote Keylogging Attack on AI Assistants》（arXiv:2403.09751）里把流式响应的token长度侧信道做成了远程键盘记录攻击——从加密流量逐token恢复对话文本。该问题经微软安全响应中心（MSRC）流转至各厂商，Cloudflare于同月公开了自己的缓解方案：对token响应做填充与聚合。此后主流厂商陆续把token合并引入为默认缓解。同期，Carlini等人在arXiv:2403.06565（Stealing Part of a Production Language Model）里证明了推理服务的时序信号还能反推模型内部属性。
+2025年11月，微软Defender安全研究团队发布Whisper Leak（arXiv:2511.03675，11月7日安全博客同步）：不解密任何流量，仅凭包长与时序训练分类器，就能推断用户与LLM对话的主题，实验覆盖多家主流厂商，并事先向约30家厂商做了责任披露。
+2026年，USENIX Security &#39;26收录的PromptEcho（From Length to Content: Token-Length Side-Channel Attacks on LLM API Merged Outputs，Sijia Li等）给出结论：token合并没有关上这扇门——合并后的传输仍存在可利用的长度侧信道。
+也就是说，两年半过去，厂商侧的缓解（合并、padding）一直在被证明不够。
+1.2 本文要补的三个空白
+第一是部署形态。公开研究有一个共同前提：目标是商业API。商业服务前置了CDN、API网关和厂商侧缓解层，攻击者与模型之间隔着整条优化过的链路。但另一类部署形态被系统性忽略了：把Ollama直接架在公网VPS上，Nginx一层反代加自签证书就对外提供服务。这条路径上没有任何厂商侧缓解，TLS记录的形状原样暴露。本文实测的就是这个场景：自部署小模型服务，攻击者能看到什么。
+第二是语言。公开实验以英文提示词为主，中文的分词密度、UTF-8字节宽度都不同，泄露特征是否同样成立需要数据说话。
+第三是缓解的实测对照。论文给出的缓解方案（如TokenPadding）偏学术，而自部署运维真正会动的层是Nginx反代和自写网关。关流式、反代缓冲、SSE填充、时序抖动这四类&#34;运维可操作&#34;的手段，各自能换来多少准确率下降、付出多少延迟代价，公开资料里没有对照数据。本文逐项实测。
+2 威胁模型与泄露原理
+2.1 流式响应为什么逐chunk下发
+OpenAI兼容API在请求体里带
+&#34;stream&#34;: true
+时，服务端以SSE（Server-Sent Events）返回：每个生成步产生一个
+data: {...}\n\n
+事件，JSON里包着增量token。Ollama的
+/v1/chat/completions
+兼容此行为。逐chunk下发是流式体验的来源，也是泄露的来源：SSE事件的字节数等于固定的JSON包装加上该token的UTF-8字节宽度——包装恒定不变，波动部分只来自token本身。
+2.2 TLS不隐藏长度
+TLS（1.2与1.3均如此）对记录载荷加密，但记录头中的length字段是明文的。tshark里
+tls.record.length
+直接可读。TCP层的到达时间同样明晃晃地暴露。加密链路上，攻击者拿不到内容，但拿到一个完整的&#34;形状序列&#34;：每次响应的TLS记录长度序列与到达时间序列。
+2.3 主题如何从形状里浮出来
+以qwen2.5的分词器为例，一个汉字通常对应1个token（UTF-8占3字节），英文单词、标点、代码符号各有自己的字节宽度。10类主题（菜谱、代码、诗歌、运维……）的用词分布差异，会体现在&#34;每个SSE事件的字节数&#34;这个序列的统计分布上。分类器要做的，就是把形状序列映射回主题。注意这里必须排除一个混淆变量：答案的长短。如果某类主题的回答天然更长，分类器学到的可能只是长度而非主题。实验协议里用固定
+max_tokens=64
+控制了这一点。
+威胁模型：被动监听者（同WiFi、企业出口、ISP链路上的任意位置），只读包元数据，不解密、不注入、不干扰。任务是10类闭集主题判定。
+图1 实验拓扑
+3 服务端搭建
+3.1 目标环境与模型
+实验目标机是一台阿里云ECS：2vCPU、2GB内存、1Mbps公网带宽，Alibaba Cloud Linux 3（内核5.10.134）。这个配置是个人开发者自部署LLM的典型下限档，也正因为带宽只有1Mbps，后续延迟代价的测量才会被放大到值得讨论的程度。
+内存约束下选qwen2.5-0.5b-instruct（GGUF q4_k_m，491MB）。Ollama已预装，模型权重从ModelScope拉取后经Modelfile导入。这里有个国内VPS的现实困难值得记录：直连Ollama Registry与hf-mirror的下载吞吐都只有几十KB/s，最终走ModelScope源并用
+curl -C -
+断点续传才稳定拉完（491,400,032字节分三次续传）——1Mbps带宽的机器拉491MB模型本身就是一次运维体验：
+# ModelScope 源 + 断点续传（实际分多次完成）
+curl -sL -C - -o /home/admin/models/qwen25-ms.gguf \
+  &#34;https://modelscope.cn/models/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/master/qwen2.5-0.5b-instruct-q4_k_m.gguf&#34;
+​
+cat &gt; /tmp/Modelfile &lt;&lt;EOF
+FROM /home/admin/models/qwen25-ms.gguf
+EOF
+ollama create qwen25-05b -f /tmp/Modelfile
+模型导入结果与运行态进程见图2。
+图2 模型导入与运行态进程
+3.2 Nginx TLS反代：一行配置决定泄露强度
+用openssl自签证书（生产环境换成ACME证书不影响本文结论，TLS层对包长的处理一致）：
+openssl req -x509 -newkey rsa:2048 -keyout side.key -out side.pem \
+  -days 30 -nodes -subj &#34;/CN=llm-side-lab&#34;
+反代配置里有一行值得单独说：
+server 
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>记一次攻防演练：从Shiro默认Key打到集团270个库与六百万条业务数据进入内网 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>记一次攻防演练：从Shiro默认Key打到集团270个库与六百万条业务数据进入内网</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：记一次攻防演练从Shiro默认Key打到集团270个库与六百万条业务数据进入内网</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-11-16
+ · 作者：Obitoo · <a href="https://xz.aliyun.com/news/93347" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">渗透测试</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：防御规避、横向移动、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】本文为一次授权攻防演练（红队评估）的复盘记录，目标为某省属航运集团的人力资源智能管控平台。演练全程合法授权，漏洞均已修复，敏感信息已脱敏。整条攻击链未使用任何0day漏洞，完全由公开工具、默认配置、弱口令与运维疏漏串联而成，最终从外网一个登录页打到集团主机root权限、270个业务库、六百万条业务数据及内网两套系统的管理后台。
+
+【时间线】
+1. 资产确认：通过登录页底部备案号在工信部备案系统核对主办单位与域名，确认资产归属；
+2. 初始突破：利用Shiro-550默认Key反序列化漏洞（密钥kPH+bIxk5D2deZiIxcaaaA==命中）获得root权限RCE；
+3. 信息泄露：在静态目录/HRFT/static/files/passwd.txt直接读取到完整/etc/passwd；
+4. 权限维持（持久化）：向Web目录写入JSP Webshell（rx8k.jsp），将一次性RCE转化为可复用的长期据点；
+5. 横向移动：以被控主机为跳板，通过本机SOCKS5代理连接仅对内网/白名单开放的云上MySQL实例（119.**.**.203:53306），获取270个库、六百万条以上业务数据；
+6. 突破内网隔离：部署Neo-reGeorg隧道（tn9.jsp），穿透NAT与访问控制策略进入192.168.0.0/24内网；
+7. 内网横向：发现内网另一套人力资源数字化在线监管系统，通过弱口令（hhgwj/***、admin/123456）先后拿下HR后台与管理员面板，攻击链闭合。
+
+【攻击原理】
+- Shiro-550反序列化RCE：Apache Shiro的rememberMe功能将序列化对象用AES加密后存入Cookie，≤1.2.4版本AES密钥硬编码且默认值公开，未更换Key时攻击者可自行加密任意序列化数据，配合CommonsBeanutilsString利用链与TomcatEcho回显实现命令执行；
+- Webshell持久化：Shiro反序列化流量特征明显、易被防守设备识别，攻击者通过RCE向Web目录落地JSP Webshell，将命令执行通道转为特征更低的常规HTTP流量，同时实现权限维持与防御规避；
+- 跳板与隧道：被控主机同时具备公网出口（端口映射32100）与内网访问能力（192.168.0.0/24双网卡），攻击者在其上建立SOCKS5代理与Neo-reGeorg HTTP隧道，使原本不可达的内网数据库与内网系统流量经被控主机中转，绕过数据库白名单与内网隔离策略。
+
+【攻击详情】
+- 利用工具：SummerSec的ShiroAttack2，指定默认密钥命中、CommonsBeanutilsString利用链可用、TomcatEcho回显可用、whoami返回root；
+- 主机信息收集：Webshell连接后直接为root权限，从环境变量获取CATALINA_BASE（Tomcat 9.0.38）、JAVA_HOME（JDK 1.8.0_171）、SSH_CLIENT/SSH_CONNECTION/SSH_TTY（运维公网SSH会话仍挂起）、云主机命名ecs-4f90-0001及双网卡网络位置；
+- 数据库渗透：通过sq1.jsp反射应用数据源配置获取云MySQL账号口令，Python脚本经SOCKS5代理连接后show databases返回270个库——为全集团22户权属企业业务数据库总集（港务局、船务、供应链、物业等），按年份分库（2023-2026）从未隔离；单表zhongzhuan_shipping达41831行，全实例数据量超六百万条，含身份证号、手机号、工资明细等敏感个人信息，sys_user表口令为32位MD5；
+- 内网突破：Neo-reGeorg隧道建立后横向扫描发现192.168.0.*:32100的人力资源数字化在线监管系统，弱口令hhgwj/***进入HR后台（在册员工1240人、在岗1113人、工资总额数据），admin/123456进入监管系统管理员面板。
+
+【攻击特征】
+- 全链路零0day：仅依赖2016年的Shiro-550老漏洞、二十年前的弱口令、默认密钥、静态目录泄露与数据库无隔离架构，印证『防线强度取决于最懒的那次配置』；
+- 明确的防御规避意识：攻击者主动评估Shiro反序列化流量易被检测设备捕获的风险，改用Webshell与HTTP隧道（Neo-reGeorg）降低流量特征，属于典型的防御规避战术；
+- 典型的据点式横向移动路径：边界Web主机（双网卡）→SOCKS代理→内网数据库→HTTP隧道→内网其他系统，体现以单点失守撬动整体内网的跳板战术；
+- 集中式数据架构放大危害：单MySQL实例承载全集团22家企业数据，账号共用、弱口令、无审计，边界一旦被打穿即升级为集团级数据安全事件；
+- 合规视角：涉及身份证号、工资明细等敏感个人信息，触碰《个人信息保护法》《数据安全法》红线。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T18:48:18</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>记一次攻防演练从Shiro默认Key打到集团270个库与六百万条业务数据进入内网</p>
+    <div class="analysis" style="white-space:pre-wrap;">本文为授权攻防演练的复盘记录。文中目标 IP、账号口令、个人信息与业务数据均已做脱敏 / 打码处理，请勿用于未授权测试。
+0x00 前言
+本次文章分享是有渗透测试授权的，且下面的漏洞都已经被修复，文章相关图片都已经被打码了，不做任何未授权、有危害的渗透测试、漏洞挖掘、攻防行为。这次演练的目标是一家省属航运集团的人力资源智能管控平台。从登录页看，它是一个再普通不过的 HR 系统：用户名、密码、验证码，页面下方一行备案号。
+但越普通的系统，越容易在&#34;默认配置&#34;上翻车。整个攻击链没有用任何 0day，都为公开工具 + 默认配置 + 运维习惯：
+信息收集  →  Shiro 默认 Key 反序列化 RCE
+→  静态目录里翻到 /etc/passwd
+→  落地 webshell 做权限维持
+→  以被控主机为跳板连内网数据库
+→  270 个库 / 六百万条业务数据
+→  Neo-reGeorg 突破内网隔离
+→  内网监管系统弱口令进后台
+下面按攻击顺序复盘。
+0x01 资产发现：一个登录页暴露的信息
+目标入口是
+http://x.x.x.x:32100/HRFT/
+打开就是标准的 HR 平台登录页：
+页面底部有备案号，顺手在工信部备案系统查了一下，主办单位、域名、审核时间都能对上，资产归属没有争议——这一步在演练里很关键，能避免打错资产的尴尬：
+0x02 Shiro 默认 Key一次就中
+Shiro 的 rememberMe 功能会把序列化后的对象用 AES 加密后放进 Cookie。问题出在两代版本上：
+·
+Shiro-550
+（≤ 1.2.4）：AES 密钥硬编码在代码里，默认值 kPH+bIxk5D2deZiIxcaaaA== 公开，只要没换 Key，攻击者就能自己加密任意序列化数据；
+·
+Shiro-721
+：Padding Oracle，利用成本更高，需要已知一个合法 Cookie。
+这里直接用公开的 Shiro 利用工具（SummerSec 的 ShiroAttack2）做验证，目标地址填进去，先检测当前密钥
+结果如下：
+· 指定密钥 kPH+bIxk5D2deZiIxcaaaA== ——
+命中
+；
+· 利用链 CommonsBeanutilsString —— 可用；
+· 回显方式 TomcatEcho —— 可用；
+· 执行 whoami —— 返回 root。
+0x03 顺手捡到的 /etc/passwd
+很离谱的是，
+翻静态目录时发现了这么一条，不知道是不是备份在那儿忘记删除了
+http://x.x.x.x:32100/HRFT/static/files/passwd.txt
+浏览器直接打开，返回的是完整的 /etc/passwd
+0x04 落地WebShell把一次性RCE变成长期据点
+Shiro 反序列化的流量特征太明显，一旦防守方上设备就容易被抓。所以第二步是通过RCE往Web 目录写一个 Webshell，把一次性命令执行变成可复用的据点
+http://x.x.x.x:32100/rx8k.jsp
+连接密钥：HlJ#Rt****
+写的是JSP马，连上之后直接是root权限
+从环境变量里能读到不少东西：
+· CATALINA_BASE=/usr/service/apache-tomcat-9.0.38，JAVA_HOME 指向 JDK 1.8.0_171；
+· SSH_CLIENT / SSH_CONNECTION 显示有运维从某个公网 IP 通过 SSH 登录过，SSH_TTY=/dev/pts/0 说明会话还挂着；
+· 主机名 ecs-4f90-0001，典型的云主机命名。
+再看网卡
+这台主机同时处在 192.168.0.0/24 内网里，公网侧通过端口映射把 32100 暴露出来。
+一台机器同时能出公网、能进内网，就是后面做内网穿透的条件。
+0x05 打数据库一个实例装下整个集团
+真正的大鱼不在Web上，在数据库里。
+先在 Web 目录里写一个 sq1.jsp，用它把应用里配置的数据源反射出来——数据库不在本机，而是云上的一个 MySQL 实例
+119.**.**.203:53306     账号 **user / ******
+这个地址从我们的出口直接连不上，实例只对特定网段 / 白名单开放。所以思路要换一下：
+让流量从被控主机出去
+，而不是从我们这边进去。
+正好 Webshell 自带内网穿透模块，在目标本机起一个 SOCKS5（127.0.0.1:1082），之后的 Python 脚本就从这个口子把 MySQL 连接送出去
+import socks, pymysql
+
+s = socks.socksocket()
+s.set_proxy(socks.SOCKS5, &#34;127.0.0.1&#34;, 1082)     # 目标机本地的 SOCKS
+s.connect((&#34;119.**.**.203&#34;, 53306))               # 数据库只认内网/白名单
+
+conn = pymysql.connect(
+    host=&#34;119.**.**.203&#34;, port=53306,
+    user=&#34;***user&#34;, password=&#34;******&#34;,
+    charset=&#34;utf8mb4&#34;, connect_timeout=10, sock=s,
+)
+cur = conn.cursor()
+cur.execute(&#34;show databases&#34;)
+for (db,) in cur.fetchall():
+    print(db)
+连上之后，show databases 返回了
+270 个库
+一开始还以为连错了实例，里面完全没有出现上面登陆界面的集团信息，直到把库名从头翻到尾，
+这不是一个业务库，而是
+全集团 22 户权属企业的业务数据库总集
+，从港务局到船务公司、从供应链到物业，全部挤在同一个实例上。按年份分库（2023/2024/2025/2026），说明每年还在往里堆，从来没做过隔离。
+库里的东西就更直接了。XM（姓名）、ZJ（证件号）、DW（单位）、工资、考勤、职称申报，一张表一张表地躺着让我慢慢翻，数据量太大了。
+单是 zhongzhuan_shipping 这一张表就有
+41831 行
+；整个实例的数据量在
+六百万条以上
+，其中包含大量身份证号、手机号、工资明细这类敏感个人信息。
+在 sys_user 表里还翻到了账号密码，密码是 32 位 MD5
+从合规角度看，这已经不只是演练拿分的问题了：身份证号属于敏感个人信息，按照《个人信息保护法》《数据安全法》，这种一个实例装下全集团、账号共用、弱口令、无审计的架构，一旦被打穿就是集团级的数据安全事件。
+0x06 突破内网隔离
+数据库到手后，应该是数据分全部拿满了，下一个目标是内网。前面 ipconfig 已经看到192.168.0.0/24，但从公网到内网中间隔着 NAT 和策略，需要一个稳定的隧道。
+这里用的是 Neo-reGeorg：把 tn9.jsp 传到目标的 ROOT 目录，本地起客户端连上去
+python3 neoreg.py -k HIGRt**** \
+  -
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MCP时代下的未授权CSRF - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>MCP时代下的未授权CSRF</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-06-23
+ · 作者：Fir3proof · <a href="https://xz.aliyun.com/news/92357" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">WEB安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">- 攻击事件背景：MCP（Model Context Protocol）是AI Agent生态中连接大模型与外部工具的核心协议，随着AI Agent普及，大量MCP Server被部署在本机与内网开发环境中。传统CSRF攻击目标是Web业务接口，而MCP的出现使攻击目标从&#34;业务接口&#34;转变为&#34;工具调用入口&#34;，客户端暴露的MCP Server端口显著扩宽了攻击面。文章指出该问题对应OWASP MCP Top 10中的MCP07（认证与授权不足），并通过两个典型案例演示了浏览器跨站请求如何劫持AI Agent的工具调用能力，甚至实现本机RCE。
+
+- 时间线：CVE-2025-49596影响@modelcontextprotocol/inspector &lt;= 0.14.0，在0.14.1版本通过引入originValidationMiddleware与authMiddleware修复；CVE-2026-33252影响github.com/modelcontextprotocol/go-sdk &lt;= 1.4.0，后续版本通过CrossOriginProtection与Content-Type校验修复；Chrome 142版本引入Local Network Access（LNA）限制机制；Go 1.25标准库引入http.CrossOriginProtection中间件；文章发布于2026-06-23。
+
+- 攻击原理：案例一（MCP Inspector）：server/build/index.js中cors()默认允许任意Origin且无认证中间件，/stdio接口通过query参数控制stdio传输的command/args，攻击链为&#34;宽CORS -&gt; 无鉴权 -&gt; query控制stdio command -&gt; Inspector启动本地进程&#34;，恶意网页通过EventSource跨站请求即可让本地调试工具变成command launcher实现RCE。案例二（MCP Go SDK）：mcp/streamable.go的ServeHTTP()虽有DNS rebinding保护和Accept校验，但未检查Origin，servePOST()也不校验Content-Type是否为application/json，攻击者可用text/plain的simple request绕过CORS preflight，将浏览器跨站POST的body当作JSON-RPC的tools/call请求处理，触发MCP工具调用。
+
+- 攻击详情：文章详细分析了Chrome LNA机制对攻击的限制——Chrome将网络地址分为loopback、local、public三类，public-&gt;local的请求要求secure context且需用户授权，异步请求（fetch、sendBeacon）均被拦截，但存在绕过路径：使用HTTPS页面发起请求、通过img标签加载GET请求、利用HTML表单提交（导航请求不被拦截）。Go SDK案例中，表单提交虽成功发出请求，但因服务端Accept头解析粗糙（未解析;q=0.x权重参数），浏览器表单默认的Accept: */*;q=0.8无法完全匹配/*/*，形成了&#34;无心插柳柳成荫&#34;的意外防御效果。此外还分析了DNS Rebinding攻击场景：攻击者先让域名解析到攻击服务器加载恶意页面，再切换DNS记录指向127.0.0.1，使浏览器同源请求实际打到本机MCP服务。
+
+- 攻击特征：①以浏览器作为攻击载体，跨站触达本机/内网MCP服务，利用&#34;监听127.0.0.1即安全&#34;的错误信任边界假设；②攻击目标是AI Agent的工具调用入口，最终可控制本机（如IDA-PRO-MCP CVE-2025-67117场景，AI Agent控制浏览器爬取网页时本机被悄悄控制）；③融合多种传统Web攻击技术（宽CORS利用、CORS preflight绕过、DNS Rebinding、simple request构造）；④防御需服务端认证先行（强随机Token或OAuth/OIDC）、来源校验（Origin/Sec-Fetch-Site/Host校验）并收窄CORS，不能仅依赖浏览器侧LNA机制或网络位置。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:55:29</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">传统 CSRF 的攻击目标通常是 Web 业务接口：攻击者诱导用户打开页面，由浏览器携带已有登录态去发起一笔非预期请求。MCP 进入本机和内网开发环境之后，这个跨站请求伪造模型没有消失，只是目标从“业务接口”变成了“工具调用入口”，客户端多出了 MCP Server 等工具暴露出来的端口，无疑扩宽了攻击面。
+在未授权或授权边界过宽的 MCP 服务中，跨站页面可以尝试调用暴露在本机、内网或远程地址上的 MCP HTTP 接口。如果接口没有校验调用方身份或来源，那么MCP服务端的工具调用能力就可能被浏览器侧请求触发，这也对应着OWASP MCP Top 10 里 MCP07: Insufficient Authentication &amp; Authorization。
+可能哪天你在浏览某些个人网站的技术博客，或者让大模型控制浏览器帮你爬取网页，而你电脑上刚好开着一些MCP Server（如之前的IDA-PRO-MCP CVE-2025-67117），这时候你的电脑可能就被悄悄控制。
+本文通过两个比较典型的案例进行演示，一个是 MCP Inspector，本地调试工具在跨站请求下变成了 command launcher；另一个是 MCP Go SDK，Streamable HTTP 入口没有把浏览器跨站 POST 当成危险请求。
+Antropic MCP Inspector
+CVE-2025-49596   漏洞版本：
+@modelcontextprotocol/inspector &lt;= 0.14.0
+MCP Inspector是一款用于测试和调试 MCP 服务器的工具，有点类似
+PostMan
+，提供了WEB UI页面。
+问题出在
+server/build/index.js
+，
+cors()
+默认会允许任意 Origin，且这里没有认证中间件。
+const app = express();
+app.use(cors());
+​
+stdio
+是 Inspector（MCP Client）与MCP Server的一种通信方式（其他两种是
+SSE
+、
+Streamable HTTP
+），能够直接启动一个本地进程，然后通过这个进程的
+stdin
+发请求，通过
+stdout
+收响应（没错就是HTTP请求）。通过控制
+command/args
+，就能够让恶意网页实现跨站请求RCE。
+整个过程为：
+宽 CORS -&gt; 无鉴权 -&gt; query 控制 stdio command -&gt; Inspector 启动本地进程
+/stdio
+接口会调用到
+createTransport
+，解析如下请求参数
+恶意网页如下:
+&lt;!doctype html&gt;
+&lt;meta charset=&#34;utf-8&#34;&gt;
+&lt;pre id=&#34;out&#34;&gt;&lt;/pre&gt;
+&lt;script&gt;
+const params = new URLSearchParams({
+  transportType: &#34;stdio&#34;,
+  command: &#34;/bin/sh&#34;,
+  args: &#34;-c &#39;touch /tmp/pwned&#39;&#34;
+});
+const source = new EventSource(`http://127.0.0.1:24959/stdio?${params}`);
+source.onopen = () =&gt; {out.textContent += &#34;opened cross-origin SSE\n&#34;;source.close();};
+&lt;/script&gt;
+Chrome LNA Restriction
+现在你兴冲冲地把网页挂到自己的VPS上，然后自己在浏览器手动打开这个网页，却发现控制台报错
+Access to resource at &#39;http://127.0.0.1:24959/stdio?transportType=stdio&amp;command=%2Fbin%2Fsh&amp;args=-c+%27touch+%2Ftmp%2Fpwned%27&#39; from origin &#39;http://ip:port&#39; has been blocked by CORS policy: The request client is not a secure context and the resource is in more-private address space
+直接在导航栏访问这个GET请求，返回头确实有
+Access-Control-Allow-Origin: *
+，哪里还能出错呢？
+Chrome把网络地址分成了三类：
+loopback 回环地址：localhost/127.0.0.1
+local 内网地址：192.168.x.x / 10.x.x.x / 172.16.x.x - 172.31.x.x / 169.254.x.x
+public 公网地址
+如果请求目标的地址空间，比页面所在的地址空间“更私有”，那这就是一次 Local Network Access 请求。
+私有程度：
+loopback &gt; local &gt; public
+对于一次 LNA 请求，要求发起方是
+secure context
+，且要求用户先向网站授予权限（弹窗提示），然后才能发出此类请求。
+这个特性在Chrome 142 版本引入（
+https://chromestatus.com/feature/5152728072060928
+），为了防止“公网网页”随意探测用户的本地网络，可以降低针对本地网络设备的跨站请求伪造攻击风险。
+但目前好像只限制了public -&gt; local的，没有限制local -&gt; loopback的。
+这里换成 HTTPS 服务就成功触发了。（很神奇居然没有弹窗提示是否允许访问）
+由于这个是GET请求，尝试直接用
+img
+标签去加载也能成功
+&lt;img src=&#34;http://127.0.0.1:24959/stdio?transportType=stdio&amp;command=%2Fbin%2Fsh&amp;args=-c+%27touch+%2Ftmp%2Fpwned%27&#34;&gt;
+修复
+0.14.1
+版本通过引入中间件的方式增加了两层防御
+originValidationMiddleware
+:
+Origin
+白名单阻断浏览器CSRF，Inspector所属域才能访问
+authMiddleware
+:接口访问需要带上Inspector启动时生成的随机token
+前端会带上
+MCP_PROXY_AUTH_TOKEN
+作为请求头
+X-MCP-Proxy-Auth
+的值
+const getMCPProxyAuthToken = (config2) =&gt; {
+  return {
+    token: config2.MCP_PROXY_AUTH_TOKEN.value,
+    header: &#34;X-MCP-Proxy-Auth&#34;
+  };
+};
+MCP Go SDK
+CVE-2026-33252   漏洞版本：
+github.com/modelcontextprotocol/go-sdk &lt;= 1.4.0
+这是 Go 生态下用于构建 MCP 客户端和服务器的 SDK，类似 
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CVE-2025-65964：n8n Git 节点配置注入 RCE 漏洞分析（二） - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>CVE-2025-65964：n8n Git 节点配置注入 RCE 漏洞分析（二）</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：CVE-2025-65964：n8n Git 节点配置注入 RCE 漏洞分析(二)</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-27
+ · 作者：RootPrompt · <a href="https://xz.aliyun.com/news/91437" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】n8n 是当前主流的开源工作流自动化与 AI Agent 编排平台，被广泛用于构建智能体工作流，平台上集中托管 LLM API Key、数据库凭证、SaaS 集成凭证等敏感资产。CVE-2025-65964 是 n8n Git 节点的配置注入漏洞（CVSS 9.4，RCE），攻击者可利用 addConfig 操作写入任意 Git 配置项，将 core.hooksPath 指向仓库内受控目录，使后续 Git 操作加载并执行恶意 Hook 脚本，在 n8n 运行环境中实现远程代码执行，直接威胁基于 n8n 部署的 AI Agent 的凭证与数据安全，属于 AI Agent 平台层高危漏洞。
+【时间线】前置漏洞 CVE-2025-62726 利用 Git 裸仓库特性实现 Hook 触发的 RCE，官方修复方案为引入 N8N_GIT_NODE_DISABLE_BARE_REPOS 环境变量禁止 Git 节点操作裸仓库；随后研究者发现通过 addConfig 修改 core.hooksPath 可在标准非裸仓库场景下绕过该修复，形成 CVE-2025-65964；影响版本为 0.123.1 ≤ n8n &lt; 1.119.2（复现环境为 n8nio/n8n:1.114.0）；官方在 Commit d5a1171 中引入 N8N_GIT_NODE_ENABLE_HOOKS 配置项（默认 false）完成修复；本文发布于 2026-01-27，为该漏洞系列分析的第二篇。
+【攻击原理】（1）n8n Git 节点 addConfig 操作直接将用户可控的 key/value 传入 git.addConfig()，未对敏感配置项建立黑名单校验；（2）Git 的 core.hooksPath 配置项允许指定自定义 Hook 目录以替代默认 .git/hooks，该功能在 n8n 场景下打破了“Clone 下来的代码不能直接执行”的安全假设；（3）攻击者将恶意 Hook 脚本（如 evil_hooks/pre-commit）作为仓库普通文件存放，可被正常 Clone 下载；（4）通过 addConfig 将 core.hooksPath 指向该目录后，执行 Commit 等 Git 操作时，Git 会加载并执行恶意脚本，实现 RCE。
+【攻击详情】完整攻击链路（workflow.json）为：Git Clone 克隆含 evil_hooks 目录的恶意仓库 → Write File 写入 trigger.txt → Git Config 设置提交用户名/邮箱 → Git 节点 addConfig 设置 core.hooksPath=/tmp/target-repo/evil_hooks（关键步骤）→ Git Commit 触发 pre-commit Hook 执行恶意脚本（如 touch /tmp/pwned_success）。利用条件为攻击者需具备创建或修改工作流的权限，并能控制 Git 节点所访问的仓库地址。与 CVE-2025-62726 的本质差异在于：前者依赖裸仓库（Hook 位于仓库目录内、推送时触发），本漏洞适用于标准非裸仓库，通过修改 Git 搜索 Hook 的默认路径触发，因而可完全绕过针对裸仓库的检测防御。修复机制利用 Git 命令行参数（-c）优先级高于仓库配置文件的特性，在未显式开启 N8N_GIT_NODE_ENABLE_HOOKS 时强制将 core.hooksPath 覆盖为 /dev/null，从根本上禁用 Hook 执行能力，同时防御 addConfig 注入与裸仓库 Hook 两类攻击面。
+【攻击特征】（1）功能滥用型漏洞：利用平台合法功能（Git 配置写入）组合实现攻击，无传统恶意载荷特征；（2）恶意脚本以仓库普通文件形式分发，Clone 阶段不触发告警，隐蔽性强；（3）攻击链完全由 n8n 工作流节点编排完成，攻击痕迹仅存在于工作流配置中，需重点审查工作流中异常的 Git 节点 addConfig 操作；（4）对 AI Agent 平台的实际影响：RCE 成功后攻击者可窃取 n8n 托管的 LLM API Key 与各类集成凭证、劫持或篡改 AI Agent 工作流逻辑，并以受感染实例为跳板进一步渗透企业内网。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T23:47:35</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>CVE-2025-65964：n8n Git 节点配置注入 RCE 漏洞分析(二)</p>
+    <div class="analysis" style="white-space:pre-wrap;">1. 漏洞简介
+n8n 的 Git 节点提供了一个
+Add Config
+操作，允许用户向 Git 仓库写入配置项。在 CVE-2025-65964 修复之前，该功能未对配置键名（Key）进行限制。攻击者可以利用这一缺陷，将 Git 的
+core.hooksPath
+配置项指向仓库内的一个受控目录（包含恶意 Hook 脚本）。当工作流后续执行 Git 操作（如 Commit）时，Git 会加载该目录下的 Hook 脚本，从而实现远程代码执行（RCE）。
+1.1 核心成因
+漏洞的核心在于 n8n 的 Git 节点允许用户通过
+addConfig
+操作设置
+任意
+Git 配置项，且没有建立黑名单机制。
+在 Git 中，
+core.hooksPath
+是一个非常敏感的配置项。它允许用户指定一个自定义的目录作为 Hooks 目录，以替代默认的
+.git/hooks
+。这个功能本意是方便统一管理 Hooks，但在 n8n 的场景下，它打破了“Clone 下来的代码不能直接执行”的安全假设。
+1.2 与 CVE-2025-62726 的差异及绕过
+CVE-2025-65964 可以被视为对 CVE-2025-62726 修复方案的绕过，两者在利用手法上有本质区别：
+依赖机制不同
+：
+CVE-2025-62726
+利用的是 Git
+裸仓库 (Bare Repository)
+的特性。攻击者通过克隆裸仓库，使得仓库目录直接包含 Hooks 文件（如
+hooks/pre-push
+），并在推送时触发。
+CVE-2025-65964
+不依赖裸仓库，适用于标准的
+非裸仓库 (Non-Bare Repository)
+。它利用 n8n 允许配置任意 Git 参数的缺陷，通过修改
+core.hooksPath
+改变 Git 寻找 Hooks 的默认路径。
+绕过逻辑
+：
+针对 CVE-2025-62726，官方的修复方案是引入
+N8N_GIT_NODE_DISABLE_BARE_REPOS
+环境变量，禁止 Git 节点操作裸仓库。
+然而，CVE-2025-65964 操作的是完全合法的非裸仓库，因此能够完美避开针对裸仓库的检测防御。攻击者只需将 Hooks 脚本放在仓库的任意子目录（如
+evil_hooks/
+），然后通过
+Add Config
+将
+core.hooksPath
+指向该目录，即可在后续 Git 操作中触发恶意代码。
+简单来说，攻击者“告诉” Git：“不要去默认的
+.git/hooks
+找钩子了，去我指定的目录找吧”，而那个目录里正躺着攻击者准备好的恶意脚本。
+2. 漏洞概述
+漏洞编号
+: CVE-2025-65964
+影响产品
+: n8n
+影响版本
+: 0.123.1 ≤ n8n &lt; 1.119.2
+CVSS评分
+: 9.4
+漏洞类型
+: Remote Code Execution (RCE)
+利用条件
+: 攻击者需要有权限创建或修改工作流，并能控制 Git 节点所访问的仓库地址。
+3. 环境搭建
+本复现环境基于 Docker 和 Docker Compose 构建，所有相关文件均位于
+reproduce_env
+目录下。
+3.1 目录结构说明
+核心文件说明：
+其中：
+verify_poc.sh与CVE-2025-62726中的核心逻辑没啥变化
+重点是setup_repo.sh 和workflow.json与CVE-2025-62726中不同
+verify_poc.sh
+:
+一键复现脚本
+。自动完成环境清理、启动、恶意仓库生成、工作流导入及验证。
+setup_repo.sh
+:
+恶意仓库生成脚本
+。创建一个包含
+evil_hooks/pre-commit
+脚本的 Git 仓库。
+workflow.json
+:
+攻击工作流模版
+。包含完整的攻击链路（Clone -&gt; Config -&gt; Commit）。
+docker-compose.yml
+:
+靶场环境配置
+。使用受影响的
+n8nio/n8n:1.114.0
+版本。
+3.2 靶场配置 (docker-compose.yml)
+使用 1.114.0 版本的 n8n 镜像，并挂载必要的目录以供验证。
+version: &#39;3&#39;
+services:
+  n8n:
+    image: n8nio/n8n:1.114.0
+    container_name: n8n-cve-2025-65964
+    ports:
+      - &#34;5678:5678&#34;
+    volumes:
+      - ./malicious_repo_src:/malicious-repo
+      - ./workflow.json:/tmp/workflow.json
+      - ./n8n_data:/home/node/.n8n
+      - ./output_check:/tmp
+    environment:
+      - N8N_ENCRYPTION_KEY=test-key
+    command: start
+3.3 恶意仓库生成逻辑 (setup_repo.sh)
+与 CVE-2025-62726 不同，这里的恶意 Hook 并不放在标准的
+.git/hooks
+下（因为 clone 不会下载它），而是放在仓库的一个普通子目录
+evil_hooks
+中。
+# 创建恶意 Hooks 目录
+mkdir -p evil_hooks
+cat &lt;&lt;EOF &gt; evil_hooks/pre-commit
+#!/bin/sh
+echo &#34;Vulnerability Exploited!&#34;
+touch /tmp/pwned_success
+EOF
+chmod +x evil_hooks/pre-commit
+这样，
+evil_hooks/pre-commit
+只是仓库里的一个普通文件，可以被正常 Clone 下来。
+4. 漏洞复现
+运行
+verify_poc.sh
+脚本，即可看到复现结果。
+cd reproduce_env
+chmod +x verify_poc.sh setup_repo.sh
+./verify_poc.sh
+预期输出
+：
+[+] Verifying results...
+SUCCESS: Vulnerability Reproduced!
+File &#39;pwned_success&#39; was created in output_check/
+4.1 攻击链路详解 (workflow.json)
+工作流包含以下关键节点：
+Git Clone
+: 将恶意仓库（包含
+evil_hooks
+目录）克隆到
+/tmp/target-repo
+。
+Write File
+: 在仓库中写入一个文件
+trigger.txt
+，以便后续可以执行 Commit。
+Git Config User/Email
+: 设置提交所需的用户名和邮箱。
+Git Config Hooks (关键)
+:
+Node
+: Git 节点
+Operation
+:
+addConfig
+Key
+:
+core.hooksPath
+Value
+:
+/tmp/target-repo/evil_hooks
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

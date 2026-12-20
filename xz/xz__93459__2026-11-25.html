@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ELF DT_RELR 压缩重定位导致 objdump 审计盲区分析与绕过 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>ELF DT_RELR 压缩重定位导致 objdump 审计盲区分析与绕过</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-11-25
+ · 作者：VoidTrace · <a href="https://xz.aliyun.com/news/93459" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">漏洞分析</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：防御规避        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+本文并非真实攻击事件复盘，而是一项针对 ELF 二进制静态审计工具链盲区的研究披露，属于防御规避技术路径分析。核心问题：现代链接器（通过 -z pack-relative-relocs 或默认开启）将大量相对重定位压缩进 DT_RELR 位图表示，动态加载器会完整展开并写入这些地址（含 .init_array/.fini_array 构造/析构函数指针、__dso_handle、GOT、.data.rel.ro 函数指针等安全敏感目标），而 objdump -R（GNU 与 LLVM 实现一致）仅枚举 .rela.dyn/.rel.dyn/.rela.plt 显式表，对 DT_RELR 条目静默遗漏且无任何提示。攻击者可利用该盲区构造恶意二进制，使依赖 objdump -R 的静态审计门控（gate）误判为&#34;无异常重定位&#34;而放行，实现隐藏构造函数等执行流控制点的效果。
+
+【攻击原理】
+1. RELR 压缩表示：DT_RELR 条目宽 8 字节，偶数条目为待重定位地址并推进基址，奇数条目为 64 位位图（bit 0 为标记位，bit 1-63 对应基址起的 63 个 8 字节槽位），一张位图覆盖 63 个地址。100 个函数指针仅需 4 个条目（32 字节）描述 103 个重定位，相比显式 RELA（每条 24 字节，需 2472 字节）大幅压缩。
+2. 工具失明根因：objdump -R 经 BFD 按 Elf64_Rela/Elf_Rel 固定大小数组按节枚举动态重定位；DT_RELR 是动态段标签指向的压缩条目流，无对应节内 Elf64_Rela 数组，BFD 枚举路径不展开位图。readelf -r 有专门 .relr.dyn 处理逻辑故可见全部。分界线在工具实现路径，与编译器、发行版、版本新旧无关。
+3. 审计绕过链路：链接器将 lib_init 的 .init_array 槽位、__do_global_dtors_aux 的 .fini_array 槽位、__dso_handle 的相对重定位压入 DT_RELR → 动态段留 DT_RELR/DT_RELRSZ/DT_RELRENT 标签 → 加载器展开位图得 4 个地址并写入&#34;加载基址+链接期地址&#34; → 构造函数执行；审计侧 objdump -R 仅得 7 个显式地址，无一落在 init_array/fini_array 范围内，gate 判 PASS 放行。
+
+【攻击详情】
+- 实验环境 /root/relr-lab，含 relr_lib.c（带 __attribute__((constructor)) 的共享库）、relr_use.c（dlopen+基址打印）、relr_mem.c（运行时槽位读取）、relr_scan.py（自写完整解析器）、relr_gate.py（模拟审计 gate）。
+- 样本 librelr.so：加载器写 11 个地址（6 RELA + 1 JMPREL + 4 RELR），objdump -R 只报 7 个；缺失的 0x3dc0/0x3dc8/0x3dd0/0x4008 恰为 init_array 两槽位（frame_dummy 0x1100、lib_init 0x1129）、fini_array 槽位（__do_global_dtors_aux 0x10c0）、__dso_handle（自指向）。运行时验证：setarch -R 关闭 ASLR 后 init_off=0x1129 与文件槽位值完全一致，CTOR RAN、ctor_ran=1 证明构造函数确实执行。
+- 六视角取证矩阵：readelf -d（见标签不见条目）、readelf -r（完整展开但 Symbolic Address 列解析的是槽位地址而非槽位值，存在 __frame_dummy_init_array_entry+0x8 误读坑）、objdump -R（静默遗漏）、readelf -x（文件字节为链接期地址）、运行时读取（唯一直接证明加载器写入）、LLVM 工具对照（llvm-readelf 可见、llvm-objdump 同漏）。
+- 变体矩阵：librela.so 对照组（不压缩，objdump -R 见全部 11 个，证明 objdump 并非看不到 init_array 而是看不到 RELR 里的 init_array）；librelr_many.so（103 个地址仅 4 条目 32 字节）；librelr_data.so（23 个纯数据指针被静默改写，无代码执行）；relr_static 静态 PIE（1125 个动态目标中 1103 个为 RELR，objdump -R 仅见 22 个 PLT 槽，扫描器会误判&#34;几乎没有动态重定位&#34;）；strip --strip-all 无效（.symtab 删除但 .relr.dyn 保留，构造函数仍执行）；objcopy --remove-section .relr.dyn 导致加载器 SIGSEGV（rc=139，删节头非可用隐藏手法）；-z nopack-relative-relocs 回到显式 RELA（仅可见性开关而非修复，.rela.dyn 从 144 字节涨至 240 字节）。
+- 盲区成立充要条件四条：①链接器压缩相对重定位进 DT_RELR；②审计工具只枚举显式表或只用 objdump -R；③被隐藏目标安全相关（init_array/fini_array/GOT/.data.rel.ro 函数指针）；④审计结论用于放行/拦截决策。四条同时成立，gate 即在&#34;看起来无异常&#34;的二进制上放行一个构造函数。
+
+【攻击特征】
+1. 静默性：objdump -R 输出无任何&#34;RELR not shown&#34;提示，属静默省略，审计者无从察觉。
+2. 跨实现普遍性：GNU 2.47 与 LLVM 的 objdump 均漏，readelf 支持而 objdump 不支持，分界在实现路径而非版本，无法靠升级工具解决。
+3. 规模放大效应：静态 PIE 场景 1103 个写入仅 22 个可见（约 98% 隐藏率），位图压缩使隐藏规模近乎&#34;免费&#34;扩展。
+4. 抗 strip：strip --strip-all 不影响 DT_RELR 标签与位图，无法靠去符号&#34;洗掉&#34;重定位。
+5. 精准命中安全语义：缺失地址非随机，恰为构造/析构函数指针与 DSO 句柄等执行流控制点。
+6. 可迁移框架：同类&#34;同一语义、多种表示、不同消费者各读一套&#34;问题可迁移至符号表（.symtab/.dynsym/GNU hash）、调试信息压缩、PE base relocation、Mach-O chained fixups 等场景。
+7. 修复方向：根治在审计侧——枚举所有动态重定位来源（DT_RELA/DT_REL/DT_RELR/DT_JMPREL），展开位图并入统一地址集合后再做范围判定；构建侧开关仅转移问题而非修复。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T18:40:59</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">一、RELR 是什么：从 11 和 7 的差说起
+ELF 的动态重定位有几套并存的表示：
+DT_RELA
+：显式的
+Elf64_Rela
+数组，每个条目 24 字节，写清 offset、type、addend。
+DT_REL
+：32 位时代的显式数组，每个条目 16 字节。
+DT_JMPREL
+：PLT 的跳转槽重定位，单独一张表。
+DT_RELR
+：只针对相对重定位的压缩表示，每个条目 8 字节，用“基址 + 位图”描述一批地址。
+RELR 的存在理由很直接：PIE、静态 PIE、C++ 虚表、函数指针表会产生大量相对重定位，每个都写 24 字节的
+Elf64_Rela
+太浪费。一个
+DT_RELR
+条目能干两件事：偶数条目是一个要重定位的地址；奇数条目是一张 64 位位图，bit 0 是标记位，bit 1 到 bit 63 对应基址开始的 63 个 8 字节槽位。一个位图覆盖 63 个地址，基址再前进
+63 * 8
+字节。
+拿
+librelr.so
+举例，
+readelf -d
+能看到三组标签：
+$ readelf -dW librelr.so | grep -E &#39;RELR|RELA|INIT_ARRAY|FINI_ARRAY&#39;
+DT_RELR
+在
+0x538
+，大小 24 字节，条目宽度 8 字节。24 字节就是 3 个条目。
+readelf -r
+把这三个条目展开成 4 个地址：
+$ readelf -rW librelr.so
+6 个显式 RELA，1 个 PLT，4 个 RELR 地址，一共 11 个。4 个 RELR 地址是
+0x3dc0
+、
+0x3dc8
+、
+0x3dd0
+、
+0x4008
+。
+再把同一份文件交给
+objdump -R
+：
+$ objdump -RW librelr.so | sed -n &#39;/DYNAMIC RELOCATION RECORDS/,$p&#39;
+7 个。
+0x3dc0
+、
+0x3dc8
+、
+0x3dd0
+、
+0x4008
+一个都没有。
+最反直觉的一点不在“少了 4 个”，而在少掉的这 4 个刚好是加载器真正会写、而且写的是函数指针的 4 个地址。
+0x3dc0
+和
+0x3dc8
+是
+.init_array
+的两个槽位，
+0x3dd0
+是
+.fini_array
+的槽位，
+0x4008
+是
+__dso_handle
+。
+文件里
+.init_array
+长这样：
+$ readelf -x .init_array librelr.so
+两个 8 字节槽位，分别是
+0x1100
+和
+0x1129
+，都是链接期地址，不是零。
+0x1100
+是
+frame_dummy
+，
+0x1129
+是本文样本里的
+lib_init
+。加载器在运行时把加载基址加上去：
+$ setarch $(uname -m) -R ./relr_use ./librelr.so
+init_off=0x1129
+和文件里第二个槽位的值完全对上。
+CTOR RAN
+说明构造函数确实执行了，
+ctor_ran=1
+说明它真的把状态改了。但在
+objdump -R
+的 7 行输出里，没有任何一行指向
+0x3dc8
+。
+同一份文件，加载器写了 11 个地址，
+objdump -R
+只报告 7 个。差的 4 个，两个是构造函数/析构函数指针，一个是 DSO 句柄。
+二、从一次加载看完整链路
+目录：
+/root/relr-lab
+├── relr_lib.c
+├── relr_use.c
+├── relr_mem.c
+├── relr_scan.py
+├── relr_gate.py
+├── relr_many.c
+├── relr_data.c
+└── relr_static.c
+relr_lib.c
+是一个带构造函数的共享库，核心只有几行：
+int ext = 7;
+int *p1 = &amp;ext;
+int *p2 = &amp;ext;
+
+__attribute__((noinline)) static void ctor(void)
+{
+    static const char msg[] = &#34;CTOR RAN\n&#34;;
+    write(1, msg, sizeof(msg) - 1);
+}
+
+__attribute__((constructor)) static void lib_init(void)
+{
+    ctor();
+}
+p1
+、
+p2
+指向可被外部符号插入的
+ext
+，链接器会给它们生成显式的
+R_X86_64_64
+，留在
+.rela.dyn
+里。
+lib_init
+是本地函数，它的
+.init_array
+槽位是相对重定位，正好是 RELR 的压缩对象。
+relr_use.c
+负责
+dlopen
+、打印构造函数状态、拿到加载基址：
+void *h = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+int (*get_ran)(void) = (int (*)(void))dlsym(h, &#34;get_ctor_ran&#34;);
+void *(*get_addr)(void) = (void *(*)(void))dlsym(h, &#34;get_init_addr&#34;);
+dl_iterate_phdr(cb, NULL);
+printf(&#34;ctor_ran=%d\n&#34;, get_ran ? get_ran() : -1);
+printf(&#34;init_addr=%p\n&#34;, get_addr ? get_addr() : NULL);
+printf(&#34;lib_base=%p\n&#34;, (void *)lib_base);
+printf(&#34;init_off=0x%lx\n&#34;, (unsigned long)((uintptr_t)get_addr() - lib_base));
+relr_mem.c
+更直接：给定库名和一个节内偏移，
+dlopen
+之后读那个槽位，打印值和“值相对加载基址的偏移”。
+编译命令：
+$ gcc -O0 -shared -fPIC -Wl,-z,pack-relative-relocs -o librelr.so relr_lib.c
+$ gcc -O0 -shared -fPIC -o librela.so relr_lib.c
+$ gcc -O0 -o relr_use relr_use.c -ldl
+$ gcc -O0 -o relr_mem relr_mem.c -ldl
+第一条带
+-Wl,-z,pack-relative-relocs
+，让链接器把相对重定位压进
+DT_RELR
+。第二条不带，得到一份全部走
+.rela.dyn
+的对照库
+librela.so
+。
+第一步，看动态标签。
+DT_RELR
+、
+DT_RELRSZ
+、
+DT_RELRENT
+三个标签同时出现，说明这份文件里有压缩重定位。前面已经贴过输出，这里只记结论：
+DT_RELR=0x538
+，
+DT_RELRSZ=24
+，
+DT_RELRENT=8
+。
+第二步，看
+readelf -r
+。
+.relr.dyn
+三个条目展开成四个地址：
+0x3dc0
+、
+0x3d
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

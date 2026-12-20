@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>警惕LLM流式输出中的隐形漏洞 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>警惕LLM流式输出中的隐形漏洞</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-13
+ · 作者：1301225581596276 · <a href="https://xz.aliyun.com/news/91172" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：流式输出已成为现代AI交互的标准功能，用户可实时看到AI的生成过程，但这种看似优雅的技术背后隐藏着被严重低估的安全风险。文章从流式输出中常见的字体渲染异常现象（文字先以默认字体大小出现，几毫秒后CSS样式生效变为标题大小）切入，推测存在“AI输出结果在被截断的情况下有问题、完整时正常”的攻击形态，并提出“流式渲染XSS”（Partial Rendering XSS / Streaming-based XSS）这一攻击概念。本文属于AI应用安全的漏洞风险分析类文章，而非实际攻击事件报告，故无具体攻击时间线。
+
+攻击原理：LLM流式输出将响应内容分块传输至前端，前端逐chunk解析渲染。当chunk边界恰好截断Markdown/HTML语法结构时，前端解析器会在“不完整状态”下尝试解析、修复或补全标签；若AI输出中包含未闭合标签或特殊字符（如script标签的前半部分），这种“内容截断+前端修复”的组合机制可能导致恶意代码被意外执行，触发XSS。
+
+攻击详情：文章以“## Early Spring Vegetables”为例演示分块到达过程：Chunk 1为“## Early Spring Vegeta”，Chunk 2为“bles\n- Asparagus: ...”。前端在仅收到Chunk 1时即将其渲染为h3标题元素。攻击的经典模式为：内容被截断 → 前端试图修复 → 意外执行恶意代码。本质上是AI输出的语句本身无害，但前端“错误拼接+错误解析”导致恶意执行。
+
+攻击特征：1）利用流式传输分块特性与前端渐进式渲染机制的组合缺陷；2）攻击载荷具有“状态依赖性”——完整输出无害，截断状态下被错误解析才有害；3）依赖前端解析器的容错修复行为（如自动闭合标签、React/Vue动态更新DOM时样式未稳定）；4）AI输出作为间接攻击载体，攻击面位于AI应用的前端渲染层而非模型本身，属于AI输出处理不当引发的新型XSS攻击面。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T00:40:54</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">引言
+流式输出（Streaming Output）已成为现代AI交互的标准功能。用户不再需要等待完整响应生成，而是可以实时看到AI的思考过程，这种体验极大地提升了用户粘性和交互自然度。然而，在安全研究的视角下，这种看似优雅的技术背后隐藏着被严重低估的安全风险。
+类似上图early spring vegetables的字体出现了明显的变化，导致这种的变化的原因是因为流式输出中部分代码出现了问题，前端会一步步渲染流式输出的内容。
+前端处理流程：
+浏览器接收到第一个 chunk → 渲染为普通段落 → 使用默认字体（如
+font-size: 16px
+）。
+接收到第三个 chunk：“
+Early Spring Vegetables
+” → 如果它被识别为 Markdown 标题（如
+## Early Spring Vegetables
+），前端解析器会将其转换为
+&lt;h3&gt;
+或
+&lt;strong&gt;
+。
+但此时：
+CSS 样式表可能尚未完全加载；
+或者该元素的样式规则（如
+h3 { font-size: 20px; font-weight: bold; }
+）还未生效；
+或者前端框架（如 React/Vue）正在动态更新 DOM，样式尚未“稳定”。
+→ 结果就是：
+文字刚出现时是“普通文本大小”，几毫秒后样式应用，变成“标题大小”
+，造成“字体忽大忽小”的错觉。
+根据上面的情况，可以猜想是否有一种AI输出结果会可以在被截断的情况下是有问题的，但是完整的是正常的。
+这种攻击被称为 “流式渲染 XSS” 或 “部分解析型 XSS”（Partial Rendering XSS / Streaming-based XSS）
+一、问题本质：AI 输出“无害语句”，但前端“错误拼接 + 错误解析”导致恶意执行
+比如：
+## Early Spring Vegetables
+- Asparagus: Plant crowns in early spring (April-May).
+但在串流式输出中，内容分块到达前端：
+Chunk 1: &#34;## Early Spring Vegeta&#34;
+Chunk 2: &#34;bles\n- Asparagus: ...&#34;
+前端在接收第一个 chunk 时，可能错误地将其解析为：
+&lt;h3&gt;Early Spring Vegeta&lt;/h3&gt;
+→ 此时还未收到完整内容，但浏览器已开始渲染。
+如果 AI 在某个 chunk 中无意间包含了一个未闭合的标签或特殊字符（如
+&lt;script&gt;
+的前半部分），前端可能在“不完整状态”下尝试修复或渲染，从而触发 XSS。
+总体上来说
+“流式输出导致 XSS”的经典模式：内容被截断 → 前端试图修复 → 意外执行恶意代码。
+​</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

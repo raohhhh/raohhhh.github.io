@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Linux 内核漏洞利用入门：pwn.college 内核安全题解 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>Linux 内核漏洞利用入门：pwn.college 内核安全题解</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：Linux 内核漏洞利用入门：pwn.college Kernel Security Writeup</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-27
+ · 作者：selph · <a href="https://xz.aliyun.com/news/91440" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：权限提升        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【文章性质与背景】本文并非真实攻击事件或威胁情报分析，而是基于 pwn.college 教育平台 Kernel Security 模块的技术题解（CTF Writeup），发布于 2026-01-27，原始标签为&#34;二进制安全&#34;。文章通过 12 个递进式挑战系统讲解 Linux 内核漏洞利用技术，其核心主题——内核权限提升（提权）——与标签库&#34;主机安全-权限提升&#34;高度契合。
+
+【攻击原理】
+1. 提权原语 commit_creds(prepare_kernel_cred(0))：prepare_kernel_cred(0) 以 uid=0（root）为模板构造全新 cred 凭据结构，commit_creds() 将其提交给当前进程的 task_struct，使进程从普通用户瞬间获得 root 权限。这是 Linux 内核漏洞利用中最经典、最通用的提权原语，几乎所有真实内核提权漏洞的最终利用阶段均依赖此组合。
+2. 内核 shellcode 提权：在 ring 0 特权级手写汇编，直接以硬编码地址调用 prepare_kernel_cred/commit_creds 完成提权，绕过用户态所有权限检查。
+3. 内核模块交互面：通过 /proc 文件系统的 read/write/ioctl 与内核驱动通信，将用户态输入（密码、函数指针、shellcode）传入内核态触发漏洞逻辑。
+4. 内核地址计算：在 nokaslr 环境下，x86_64 模块基地址固定为 0xffffffffc0000000（MODULES_VADDR = __START_KERNEL_map + KERNEL_IMAGE_SIZE），结合逆向所得函数偏移即可定位目标函数地址。
+
+【攻击详情（按挑战递进）】
+- Level 1.0（驱动交互）：init_module 将 /flag 读入全局变量并创建 /proc/pwncollege 设备；device_write 对硬编码密码做 strncmp 校验，device_read 在校验通过后返回 flag。
+- Level 2.0（日志泄露）：密码校验通过后通过 printk 将 flag 输出到内核日志缓冲区，需通过 dmesg 查看获取。
+- Level 3.0（提权初见）：校验通过后调用 win() 函数执行 commit_creds(prepare_kernel_cred(0))，当前进程获得 root 权限后执行 /bin/sh 读取 flag。
+- Level 4.0（ioctl 交互）：改用 ioctl(fd, 1337, buf) 传递密码，校验通过后同样触发 win() 提权。
+- Level 5.0（内存布局）：device_ioctl 将用户态传入的 arg 直接作为函数指针调用；利用无 KASLR 的固定模块基址 0xffffffffc0000000 加偏移 0x22d 计算 win() 地址并作为参数传入。
+- Level 6.0（内核 shellcode）：init_module 通过 vmalloc(4096, 3264, pte_mask &amp; 0x163) 分配 RWX 内存（掩码未置 NX 位）；device_write 将用户态 shellcode 经 copy_from_user 拷入该内存并直接执行；shellcode 以 /proc/kallsyms 查得的固定地址（无 KASLR）调用 prepare_kernel_cred(0) 与 commit_creds() 完成提权。
+
+【攻击特征】
+1. 教学环境特征：pwn.college 定制 VM、内核启动参数含 nokaslr、模块内存在硬编码密码，均为刻意构造的漏洞环境，非真实漏洞或真实攻击事件。
+2. 技术手法与真实内核攻击高度一致：commit_creds/prepare_kernel_cred 提权原语、ring 0 shellcode、KASLR 地址泄露、SECCOMP 沙箱逃逸、access_process_vm 跨进程内存读取、Egg Hunter 物理内存取证等，均为真实内核漏洞利用的标准手法，具有直接的实战迁移价值。
+3. 递进式知识链路：用户态/内核态交互 → 提权原语 → 内核 shellcode → 保护绕过 → 跨进程攻击 → 内存取证，完整覆盖内核攻防链路。
+4. 匹配性说明：文章核心内容为 Linux 内核权限提升技术（提权原语原理、内核 shellcode 提权实现、防护绕过），与&#34;权限提升&#34;标签直接对应；但因属 CTF 教学题解，不涉及 APT 攻击、横向移动、持久化、恶意进程检测等真实威胁分析维度，文中提及的 KASLR/SECCOMP 绕过属于提权辅助手段而非以规避安全检测为目的的防御规避战术，故仅匹配&#34;权限提升&#34;单一标签。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T23:45:26</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>Linux 内核漏洞利用入门：pwn.college Kernel Security Writeup</p>
+    <div class="analysis" style="white-space:pre-wrap;">前言
+Linux 内核安全是系统安全领域的核心课题。相比用户态漏洞利用，内核攻防涉及更底层的机制：特权级切换、内存管理、进程调度、系统调用过滤等，这些知识构成了理解操作系统本质的基础。
+本文基于
+pwn.college
+Kernel Security 模块的 12 个递进式挑战，系统梳理了内核漏洞利用的核心技术：
+基础交互
+：通过
+/proc
+文件系统与内核驱动通信（read/write/ioctl）
+提权原语
+：
+commit_creds(prepare_kernel_cred(0))
+的原理与实现
+内核 shellcode
+：在 ring 0 手写汇编完成提权操作
+保护绕过
+：KASLR 地址泄露、SECCOMP 沙箱逃逸
+跨进程攻击
+：利用
+access_process_vm
+读取其他进程内存
+内存取证
+：Egg Hunter 技术扫描物理内存残留数据
+每个挑战都包含完整的漏洞分析、利用思路和可运行的 PoC 代码。文章假设读者具备基础的 C 语言和汇编能力，但会在关键技术点（如内核内存布局、task
+struct 结构、页表属性）提供必要的背景知识。
+无论你是想入门内核安全研究，还是希望系统化自己的知识体系，希望本文能为你提供一条清晰的学习路径。
+前言部分由 ai 总结生成
+level 1.0 - 与驱动交互
+程序分析：
+init_module 将flag读取全局变量
+int __cdecl init_module()
+{
+  __int64 v0; // rbp
+
+  v0 = filp_open(&#34;/flag&#34;, 0, 0);
+  memset(flag, 0, sizeof(flag));
+  kernel_read(v0, flag, 128, v0 + 104);
+  filp_close(v0, 0);
+  proc_entry = (proc_dir_entry *)proc_create(&#34;pwncollege&#34;, 438, 0, &amp;fops);
+  printk(&amp;unk_741);
+  printk(&amp;unk_540);
+  printk(&amp;unk_741);
+  printk(&amp;unk_570);
+  printk(&amp;unk_5D8);
+  printk(&amp;unk_638);
+  printk(&amp;unk_688);
+  printk(&amp;unk_748);
+  return 0;
+}
+device_write 检查用户传入的数据，读取16字节，进行硬编码校验，将比对结果保存到 device+state
+ssize_t __fastcall device_write(file *file, const char *buffer, size_t length, loff_t *offset)
+{
+  size_t n16; // rdx
+  char password[16]; // [rsp+0h] [rbp-28h] BYREF
+  unsigned __int64 v8; // [rsp+10h] [rbp-18h]
+
+  v8 = __readgsqword(0x28u);
+  printk(&amp;unk_4C0);
+  n16 = 16;
+  if ( length &lt;= 0x10 )
+    n16 = length;
+  copy_from_user(password, buffer, n16);
+  device_state[0] = (strncmp(password, &#34;ensvemnrlpkloapf&#34;, 0x10u) == 0) + 1;
+  return length;
+}
+device_read 根据用户传入的密码比对结果返回数据，对了就返回flag
+ssize_t __fastcall device_read(file *file, char *buffer, size_t length, loff_t *offset)
+{
+  const char *flag; // rsi
+  size_t length_1; // rdx
+  unsigned __int64 v8; // kr08_8
+
+  printk(&amp;unk_500);
+  flag = flag;
+  if ( device_state[0] != 2 )
+  {
+    flag = &#34;device error: unknown state\n&#34;;
+    if ( device_state[0] &lt;= 2 )
+    {
+      flag = &#34;password:\n&#34;;
+      if ( device_state[0] )
+      {
+        flag = &#34;device error: unknown state\n&#34;;
+        if ( device_state[0] == 1 )
+        {
+          device_state[0] = 0;
+          flag = &#34;invalid password\n&#34;;
+        }
+      }
+    }
+  }
+  length_1 = length;
+  v8 = strlen(flag) + 1;
+  if ( v8 - 1 &lt;= length )
+    length_1 = v8 - 1;
+  return v8 - 1 - copy_to_user(buffer, flag, length_1);
+}
+exp：
+#define _GNU_SOURCE
+#include &lt;stdio.h&gt;
+#include &lt;stdlib.h&gt;
+#include &lt;string.h&gt;
+#include &lt;unistd.h&gt;
+#include &lt;fcntl.h&gt;
+#include &lt;sched.h&gt;
+#include &lt;errno.h&gt;
+#include &lt;sys/types.h&gt;
+#include &lt;sys/ioctl.h&gt;
+#include &lt;sys/stat.h&gt;
+#include &lt;sys/mman.h&gt;
+#include &lt;sys/wait.h&gt;
+#include &lt;signal.h&gt;
+#include &lt;pthread.h&gt;
+
+#define DEVICE_NAME &#34;/proc/pwncollege&#34; 
+
+void fatal(const char *msg) {
+    perror(msg);
+    exit(1);
+}
+
+int main() {
+    int fd = open(DEVICE_NAME, O_RDWR);
+    if (fd &lt; 0) fatal(&#34;open&#34;);
+
+    printf(&#34;[*] Device opened: %d\n&#34;, fd);
+
+    char buf[0x11] = &#34;ensvemnrlpkloapf&#34;;
+    write(fd,buf,0x10);
+
+    char flag[0x100];
+    read(fd,flag,0x100);
+    puts(flag);
+
+    cl
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

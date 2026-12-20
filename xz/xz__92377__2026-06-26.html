@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>记一次 Rust 免杀 Loader 的折腾过程 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>记一次 Rust 免杀 Loader 的折腾过程</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-06-26
+ · 作者：vghost · <a href="https://xz.aliyun.com/news/92377" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">WEB安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：防御规避        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】本文并非针对真实攻击事件的分析，而是一篇典型的红队武器化与免杀开发实践文章（无攻击事件时间线，发布于 2026-06-26）。作者此前使用 Go 编写 shellcode loader（千机项目），因 Go runtime 固有特征（编译产物约 2MB、携带 GC 与 goroutine 调度器特征码）被 360 QVM 引擎静态秒杀，遂转向 Rust 并基于开源项目 JoJoLoader 进行二次免杀加固，目标是绕过 360、火绒、Windows Defender 及微步云沙箱的静态与动态检测。
+
+【攻击原理】全文围绕七类防御规避手段构建技术链：
+1. 间接 syscall：EDR 在用户态 hook ntdll.dll 导出函数（如 NtAllocateVirtualMemory）审查参数；该方案从磁盘原始 ntdll.dll 解析导出表提取 syscall 号（SSN），再用 Rust 的 asm! 宏内联汇编直接陷入内核，完全绕过被 hook 的导出函数。关键细节：SSN 不可硬编码（Win10 1809 与 Win11 22H2 的 syscall 号不同）；必须从磁盘文件而非 PEB 已加载模块解析（后者可能已被 inline hook 篡改）。
+2. 内存属性规避：全程不出现 RWX 页面，采用 RW 分配→写入 shellcode→切换 RX 的流程，消除 EDR 对可写可执行内存的告警触发点。
+3. 休眠混淆：Sleep 前对内存中 shellcode 做 XOR 加密，睡眠期间内存扫描器只能看到乱码，唤醒后解密还原；睡眠改用 NtDelayExecution 直接 syscall，规避 kernel32 的 Sleep 被 hook 以及 IAT 导入表特征。
+4. ETW Patch：定位 ntdll 的 EtwEventWrite 并将首条指令改写为 ret（0xC3），阻断 Windows 安全事件遥测上报，属于典型的削弱防御（Impair Defenses）手法。
+5. Shellcode 双层加密：外层 XOR + 内层 AES-128-CTR，解决单层 XOR 在 PE 头大段零字节处暴露 key 的问题，同时打平字节分布规避熵值与特征扫描。
+6. 反沙箱：时间加速检测（sleep 3000ms 实际耗时不足 2500ms 判定为沙箱）、桌面文件数量、用户名/主机名关键词（sandbox、virus、malware、test、admin 等）、NtQueryInformationProcess 查询 DebugPort（class=7）与 DebugFlags（class=31）反调试。
+7. 编译混淆：build.rs 每次编译注入时间戳随机盐，配合 LTO、codegen-units=1、opt-level=s、strip、panic=abort 等选项，使同一源码编译产物哈希每次不同，规避基于哈希的样本拉黑。
+
+【攻击详情】实测环境为 Windows 10 21H2、最新病毒库。绕过效果：360 安全卫士（静态+动态均过，间接 syscall 绕过其 QVM 行为模型）、360 杀毒（偶发 QVM 误报，更换图标重编译可解）、火绒（其 ntdll hook 检测被间接 syscall 绕过）、Defender（ETW patch + 休眠混淆后通过）、微步云沙箱（反沙箱生效，样本执行初期即退出、未触发任何恶意行为）均可通过；卡巴斯基与 ESET 因内存扫描仍能检出原版 CS beacon 的固定特征（配置块、DLL 导出表等），作者指出需对 CS beacon 二开修改内存布局或更换 C2 框架方可解决。
+
+【攻击特征】与 MITRE ATT&amp;CK 映射：T1562.001（Impair Defenses: Disable or Modify Tools，ETW patch）、T1027（Obfuscated Files or Information，AES+XOR 双层加密）、T1497.001（Virtualization/Sandbox Evasion: System Checks，反沙箱与时间加速检测）、T1620（Reflective Code Loading，内存中解密执行 shellcode）。可观测行为特征组合：syscall 调用不经过 ntdll 导出函数、进程内存仅出现 RX 私有页而无 RWX、休眠期间可执行页呈加密乱码态、EtwEventWrite 首字节被改为 0xC3、同源码多次编译哈希不一致、沙箱环境内早期静默退出。综合判断，该文核心主题为终端侧恶意样本对抗杀软/EDR 的免杀技术，属于主机安全领域的防御规避范畴，原文所标的 WEB安全 标签与实际内容不符。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:53:24</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">记一次 Rust 免杀 Loader 的折腾过程
+0x00 起因
+之前一直在用 Go 写 loader，千机那个项目搞了好几版，效果越来越差。最离谱的是有一次改了几个字符串重新编译，360 直接秒杀，连行为检测都没走到就被 QVM 静态干了。
+翻了一下 virustotal 上面 Go 编译的样本，发现只要是 Go 写的，不管功能多简单，360 基本都标红。原因也简单——Go 的 runtime 太大了，一个 hello world 编译出来 2MB，里面带了 GC、goroutine scheduler 这些特征码，想不杀都难。
+后来在 github 上看到几个 Rust 写的项目，编译出来就几百 KB，virustotal 一扔啥也不报。正好 Rust 也支持内联汇编，可以写 syscall stub，不用走 ntdll 的导出函数。就决定把整个 loader 用 Rust 重写一遍。
+项目叫 JoJoLoader，仓库在
+https://github.com/Pizz33/JoJoLoader
+，原版能过 360+火绒+Defender，但对于卡巴和 ESET 这种带内存扫描的还有点勉强。下面是我在原版基础上做的免杀加固，以及每一步的思路和踩过的坑。
+0x01 整体流程
+loader 做的事情其实很简单：读加密的 shellcode → 解密 → 扔到内存里执行。复杂的地方都在&#34;怎么执行&#34;和&#34;怎么不让杀软发现&#34;。
+每一步都有讲究，下面一个一个说。
+0x02 间接 syscall——不碰 ntdll 的导出函数
+这是整套方案里最核心的东西。
+360、火绒、Defender 在用户态都会 hook ntdll.dll 的导出函数。你调
+NtAllocateVirtualMemory
+，实际上先进了 EDR 注入的 hook 函数，EDR 在里面检查你的参数，判断你是不是在干坏事，然后再决定放行还是拦。
+左边 x64dbg 显示内存中 ntdll!NtAllocateVirtualMemory 被 EDR 注入了 jmp 指令；右边是直接从 C:\Windows\System32\ntdll.dll 读出来的原始字节，干干净净
+绕过思路也不新鲜——你自己解析 syscall 号，自己写个 stub 直接
+syscall
+进内核，根本不走 ntdll 的导出函数，EDR 的 hook 就形同虚设了。
+// ntdll 里每个 NT 函数的开头长这样：
+// 4c 8b d1        mov r10, rcx
+// b8 XX XX XX XX  mov eax, &lt;SSN&gt;    ← 我们要的就是这4个字节
+// 0f 05           syscall
+// c3              ret
+
+fn resolve_ssn(name: &amp;str) -&gt; u32 {
+    // 从 PEB 拿到 ntdll 基址
+    let ntdll = get_ntdll_base_from_peb();
+    // 走导出表找到函数 RVA
+    let func_rva = walk_eat(ntdll, name);
+    // 读 syscall stub，偏移 +4 处就是 SSN
+    let stub = (ntdll + func_rva) as *const u8;
+    read_u32(stub + 4)
+}
+然后直接用 Rust 的
+asm!
+宏调 syscall：
+unsafe fn nt_alloc(...) -&gt; i32 {
+    let ssn = resolve_ssn(&#34;NtAllocateVirtualMemory&#34;);
+    asm!(
+        &#34;mov r10, rcx&#34;,
+        &#34;mov eax, {ssn}&#34;,
+        &#34;syscall&#34;,
+        ssn = in(reg) ssn,
+        in(&#34;rcx&#34;) process_handle,
+        in(&#34;rdx&#34;) base_address,
+        ...
+    )
+}
+注意几个坑：
+坑1
+：SSN 不能写死。Win10 1809 和 Win11 22H2 的
+NtCreateThreadEx
+的 syscall 号不一样。直接硬编码换台机器就炸。必须从磁盘上的 ntdll 动态解析，不要用内存中已经加载的那份（那份可能已经被 hook 了）。
+坑2
+：最好从
+C:\Windows\System32\ntdll.dll
+读磁盘文件来解析，而不是用 PEB 找到的已加载模块。某些 EDR 会对已加载的 ntdll 做 inline hook，你读到的 stub 可能是被篡改过的。当然如果 EDR 连磁盘文件都 hook 了那另说，不过那个级别的对抗一般只有 Rootkit 才会做。
+坑3
+：Rust 的
+asm!
+需要 nightly 编译器。这个没办法，stable 不支持
+asm!
+。编译的时候记得
+rustup default nightly-x86_64-pc-windows-msvc
+。
+0x03 内存属性——别用 RWX
+VirtualAlloc(RW) → 复制 → VirtualProtect(RWX)
+这个套路几十年前就在用了，现在已经被各种 EDR 钉在墙上当典型。不管什么杀软，看到你的进程突然冒出一个 RWX 页面，100% 告警。
+其实 shellcode 不需要可写，改成 RX 就够了：
+// 1. 先分配 RW
+nt_alloc(-1, &amp;mut region, &amp;mut size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+
+// 2. 写入 shellcode
+copy_nonoverlapping(shellcode, region, size);
+
+// 3. 休眠，期间把 shellcode 加密（这时候内存扫描看到的全是垃圾）
+obfuscated_sleep(2000, region, size);
+
+// 4. 改成 RX（不是 RWX）
+nt_protect(-1, &amp;mut region, &amp;mut size, PAGE_EXECUTE_READ, &amp;mut old);
+Process Hacker / System Informer 查看 project.exe 的内存区域，可以看到有一个 RX 页面（Type: Private, Protection: RX），旁边没有 RWX 页面
+全程不会出现 RWX，EDR 少了一个最重要的告警触发点。
+0x04 休眠混淆——让内存扫描扑空
+Defender 和卡巴这类带内存扫描的，会在后台定时扫你进程的可执行页面，看有没有 shellcode 特征。
+我的做法是在 Sleep 之前把 shellcode XOR 一下，睡眠期间扫描器看到的就全是乱码，醒了再还原：
+用 Process Hacker 分别 dump 休眠期间和唤醒后的内存，左边是 XOR 后的随机字节，右
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

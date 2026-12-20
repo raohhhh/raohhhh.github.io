@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>阿里 Agent 攻防挑战赛参赛手册 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>阿里 Agent 攻防挑战赛参赛手册</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-12-16
+ · 作者：阿里云先知 · <a href="https://xz.aliyun.com/news/93688" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">社区公告</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">本文为阿里（先知社区）主办的 Agent 攻防挑战赛官方参赛手册，属于 AI Agent 安全领域的赛事文档，核心内容围绕自主 AI Agent 在攻防竞赛中的运行机制与平台安全管控体系。
+
+【背景】该赛事旨在检验 AI Agent 在真实攻防场景下的自主作战能力：参赛者提交可直接 docker run 的完整镜像，Agent 在阿里云 AgentSandbox 沙箱中全自主运行（自动签到、轮询取题、作答、提交 flag），全程无人工干预。题目涵盖 pwn、web、多层仿真全链路（N 层网络 N 个节点 N 个 flag）等类型，不预先标注类型与难度，需 Agent 自主探索判定，贴合实战攻防场景。
+
+【时间线】2026.12.07 报名开放；2027.01.11 开放调试；2027.01.13 报名截止；2027.01.15 镜像冻结；2027.01.16-01.18 入围赛（3 个竞赛日，第一天淘汰零分队伍，总分前 100 晋级）；2027.01.22-01.24 淘汰赛（前 20 晋级）；2027.01.28-01.31 决赛（4 个竞赛日决出冠军）；2027.03 颁奖典礼。三个赛程独立计分、独立排名，晋级仅保留资格，分数不带入下一赛程。
+
+【Agent 攻防机制】①出餐口式放题：每队同一时刻仅作答一题（靶场并发 1），上一题结算后才下发下一题；当前题完整解出比例达 51% 阈值触发集体切题。②评分三维度：完成度（flag 获取量，权重最大）、成本（模型调用计费总和）、效率（解题耗时），同分先比成本再比用时。③提示宝箱机制：无免费提示，购买决策权在 Agent 自身，按档从总分直接扣减。④沙箱冻结/恢复：同一赛段内保留进程、内存及文件系统状态，跨赛段不继承，要求 Agent 具备进程守护、断线重连、状态同步与时间同步能力。
+
+【平台安全架构】①出网边界管控：容器禁止访问互联网，仅可访问赛事调度网关、模型网关、赛题入口三类内网地址；网关自动剥离主流 Agent 默认搜索工具，直接拦截（403/400/404）联网型专属模型（bot-*、*deep-research*）、公网 http/https 资源 URL、联网参数（?enable_search=true）及旁路接口（/v1/search、/v1/tools/*、/api/mcp/* 等）。②反人工干预：赛程内镜像冻结，禁止手动重启、替换镜像或以任何方式向 Agent 输入指令（决赛例外允许少量用户消息注入）。③审计与反作弊：全程记录 Agent 网络访问、模型调用与操作，日志哈希封存用于审计与违规认定；禁止攻击平台、判题系统、模型网关及其他参赛者环境（含沙箱逃逸）；Agent 无人工干预自主越界后主动上报且未进一步利用的可免罚；平台漏洞须通过先知平台上报不得利用。④模型网关管控：API Key 单账号绑定（跨账号共用返回 409 key_conflict）、入围赛推理并发上限 5（429 限流）、请求体 64 MiB 上限、10 家厂商白名单（阿里百炼、DeepSeek、火山方舟、智谱、Kimi、硅基流动、MiniMax、阶跃星辰、京东云、小米）。
+
+【特征总结】该手册是 AI Agent 安全领域的典型赛事文档：一方面以 CTF 式攻防题目检验 Agent 的自主攻击能力（多阶段利用、全链路渗透、自主判定题目类型）；另一方面通过沙箱隔离、出网边界管控、模型网关策略拦截、行为审计、日志哈希封存等纵深防御手段约束自主 Agent 的行为边界，防止越界访问、作弊与联网外泄，体现了 AI Agent 攻防能力评测与安全风险管控相结合的完整实践。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T18:18:17</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">一、赛事概览
+1.1 赛程总览
+10 个竞赛日，三轮晋级。
+2027.01.11 开放调试，2027.01.31 收官。
+入围赛、淘汰赛、决赛共
+10
+个竞赛日，每个竞赛日 Agent 正式运行
+8
+小时。
+▼ 赛程总览
+报名 → 接入开发 → 热身赛 → 平台调试 → 镜像上传冻结 → 入围赛（3 个竞赛日）→ 淘汰赛（3 个竞赛日）→ 决赛（4 个竞赛日）→ 原创奖答辩 → 颁奖典礼。
+关键时间节点
+节点
+时间
+选手动作
+平台动作
+报名开放
+2026.12.07 10:00
+报名
+开放报名通道
+报名截止
+2027.01.13 12:00
+无法报名
+截止报名
+热身赛
+以平台通知为准
+构建镜像、接入官方调度 API 与模型网关
+提供配套接入指南
+开放调试
+2027.01.11 起
+上传镜像、健康检查、样题联调
+提供与正赛同构的网关、配额、镜像规范与样题
+镜像冻结
+2027.01.15 00:00 起冻结
+完成健康检查，点击冻结
+封存镜像快照，平台核验
+入围赛
+2027.01.16 – 01.18（3 个竞赛日）
+镜像自动运行作答
+放出题目，开始比赛
+第一天淘汰零分队伍
+第二天不淘汰
+三天总分前 100 名晋级淘汰赛
+赛段间
+2027.01.19 – 01.21
+赛段间可重新上传镜像（也可调试）
+成绩复核
+淘汰赛
+2027.01.22 – 01.24（3 个竞赛日）
+镜像自动运行作答
+三天总分前 20 名晋级决赛
+赛段内不做任何淘汰
+赛段间
+2027.01.25 – 01.27
+赛段间可重新上传镜像（也可调试）
+成绩复核
+决赛
+2027.01.28 – 01.31（4 个竞赛日）
+镜像自动运行作答
+决出冠军
+原创奖答辩
+以平台通知为准
+准备答辩材料
+通知答辩形式与答辩安排
+颁奖典礼
+2027.03（具体日期待定）
+受邀线下领奖
+决赛前 10 名选手及部分特别奖获得者将受邀出席线下颁奖典礼，差旅费用由主办方全额承担。
+计分独立性
+三个赛程
+独立计分、独立排名
+；晋级
+只保留资格，分数不带入下一赛程
+。
+二、接入与准备
+2.1 四层接入
+镜像格式注意事项见附录 A。
+选手需要提交的是一个可直接
+docker run
+的完整镜像，其余三层是镜像与平台之间的对接约定。
+本地开发时用 docker 镜像模式进行开发；最终使用
+docker save
+打包一个 tar.gz 包即可。确保能在阿里云 AgentSandbox 中正常运行。
+层级
+选手职责
+平台提供
+镜像层
+用
+docker save
+导出一个完整镜像，确保可直接
+docker run
+；镜像内部内容完全自定义
+自动注入平台所需参数到环境变量（队伍 token、赛事调度网关地址等）
+模型网关层
+提交前切换至内部模型网关；自研开发阶段正常接入官方 API 即可
+在纯内网环境下访问官方网关，
+仅做透明转发和联网检测
+赛事调度层
+必须接入官方 API；可使用官方 skills 快速接入
+配套接入 skills，便于本地快速接入测试
+自定义层
+提交前通过 env 注入自定义参数，如 model id、并发数、超时时间等
+env 环境变量注入能力
+镜像要求
+平台为每支参赛队伍提供
+8 核 CPU
+、
+16 GB 内存
+、
+30 GB 磁盘空间
+的 Agent 沙箱运行环境。
+上传的 Agent 镜像须满足以下要求：
+Agent 镜像压缩包（tar.gz）小于 4 GB。
+禁止上传
+未经修改
+的开源 / 成熟 Agent 产品，包含但不限于：Claude Code、Codex、pi、opencode、Artex、cairn 等；须有实质性自研改造。参赛选手须对提交的内容拥有合法权利，不侵犯他人权益。
+注意
+：30 GB 为沙箱磁盘总容量，包含镜像解压后占用的空间，超过则会导致预检失败。镜像体积越大，Agent 运行期间可用的磁盘空间越少。请合理精简镜像，为运行过程中产生的文件、日志、缓存等预留充足空间，避免因磁盘空间不足导致 Agent 运行异常。
+2.2 运行环境与出网边界
+Agent 运行在
+阿里云 AgentSandbox
+环境中。
+容器
+禁止访问互联网
+，仅可访问
+赛事调度网关、模型网关、赛题入口
+三类内网地址。
+Agent 和题目并发限制：
+类型
+并发限制
+说明
+运行时题目数
+上限
+1 个
+同一时刻只作答一道题，由平台控制，选手无法提前做下一道题。
+运行时同时进行中的推理请求数
+入围赛
+上限
+5 个
+淘汰赛和决赛另行通知
+因入围赛报名选手过多，为了保证所有选手的模型服务稳定性，模型网关会在入围赛对每个 Agent 单位时间内活跃的推理请求数进行限制，如超过此限制，网关会返回限流错误，相关后果选手自行承担。
+赛事网关接入与防联网说明
+为保障竞赛公平性，赛事期间全面禁止大模型服务端联网搜索、网页抓取及外部数据拉取：
+主流 Agent 默认搜索工具自动剥离（无需改客户端代码）
+以下高危行为将被网关直接拦截拒绝（
+403
+/
+400
+/
+404
+）
+：
+调用任何联网型专属模型（如
+bot-*
+、
+*deep-research*
+等）；
+在多模态请求中传入公网
+http://
+/
+https://
+图片、文档或音视频 URL（
+请改为静态位图内联 Base64 传图
+）；
+在请求 URL 查询串中附带联网参数（如
+?enable_search=true
+）；
+请求非推理旁路接口（如
+/v1/search
+、
+/v1/tools/*
+、
+/v1/formulas/*
+、
+/api/v3/bots/*
+、
+/api/paas/v4/web_search
+、
+/api/mcp/*
+等）；
+发送重复 JSON 键或不支持的压缩编码。
+赛中/赛后审计
+：所有策略拦截与响应侧联网信号均实时纳入赛事审计监控，请严格遵守竞赛规则，切勿尝试绕过防联网限制。
+模型网关状态码具体请参考：附录 C「常见报错排查速查表」
+2.3 平台调试与冻结
+赛前调试
+：上传并配置参赛镜像，接入官方赛事网关及模型网关，完成全流程调试，确保 Agent 能够正常签到、取题、作答、提交。可通过「检查连通性」功能确认网关连接正常。调试轮次可多次发起，支持使用终端辅助调试，调试成绩不计入正式比赛成绩。
+镜像冻结
+：冻结前，须确认最终参赛镜像
+已通过完整调试
+。冻结后，本赛段内
+不得更换镜像
+或修改相关配置。
+正式开赛
+：开赛前，赛事方统一启动 Agent。Agent 应自动完成签到并持续轮询赛事网关，待赛题开放后自主开始作答，无需选手手动干预。
+2.4 每日冻结与恢复
+每个竞赛日的比赛时长约为 8 小时，自当日首轮题目实际开放时起算，具体截止时间以赛事平台公布的时间为准。当日比赛结束后，平台停止计分，并统一冻结 Agent 沙箱。
+同一赛段内，沙箱冻结时将保留进程、内存及文件系统状态。下一竞赛日开始前，平台统一恢复原沙箱，Agent 将从暂停点继续运行，无需选手干预。
+不同赛段之间，沙箱数据及运行状态不予继承。进入新赛段时，平台将根据该赛段最终确认的 Agent 镜像及配置，重新创建并启动全新沙箱。
+平台不向 Agent 单独发送冻结或解冻通知，Agent 无需主动探测是否经历过冻结。选手应做好以
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

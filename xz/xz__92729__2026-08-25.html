@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LLM渗透测试对比实验：单Agent与多Agent协作的模式差异 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>LLM渗透测试对比实验：单Agent与多Agent协作的模式差异</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：《LLM渗透测试对比实验：单Agent与多Agent协作的模式差异》</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-08-25
+ · 作者：柳依 · <a href="https://xz.aliyun.com/news/92729" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+本文并非真实攻击事件报道，而是一项探索LLM Agent自主渗透测试能力的对比实验研究，属于AI安全领域中&#39;AI驱动攻击&#39;与&#39;AI Agent安全&#39;的交叉议题。随着GPT、Claude、DeepSeek等大语言模型在代码生成、代码审计、工具调用、多步推理上的能力跃升，安全社区开始设想利用LLM辅助甚至部分替代渗透测试中的重复性劳动。现有研究多聚焦&#39;单Agent&#39;模式（一个LLM独立完成从信息收集到漏洞利用的完整攻击链），但在多步骤、多分支渗透场景中常因路径选择偏差或上下文丢失陷入低效循环。本文据此提出&#39;多Agent协作&#39;模式，让多个LLM分别承担侦察、攻击、策略规划等角色分工协作。文章发布于2026-08-25，所有测试均在本地私有靶机环境（Vulnhub DC-2/DC-5、Mr-Robot等）中进行，未对任何公网或第三方系统进行未授权扫描，体现了合规的实验边界。
+
+【时间线】
+本文为实验研究，时间线体现为实验推进流程：
+1. 实验准备：搭建Windows 11 + DeepCode (deepseek-v4-pro)主控环境，VMware Workstation Pro部署DC-2/DC-5靶机，接入千问3.7作为辅助API；
+2. DC-2靶机（中低难度）四轮测试：多Agent平均token 65.6k、平均耗时11分22秒；单Agent平均token 67k、平均耗时10分42秒；
+3. DC-5靶机（中等难度）三轮测试：多Agent平均token 129.1k、平均耗时22分16秒、全部成功且路径稳定；单Agent平均token 108.7k、平均耗时35分20秒，其中一轮因扫描过长触发人工额外提示且75分钟未完成（结果作废）；
+4. 高难度靶机Symfonos6v2初步测试：参谋模型出现幻觉干扰，暴露多Agent模式的适用边界（作者计划另行撰文）；
+5. 未来方向：引入第三个Agent负责日志审计与合规检查，验证三Agent架构，并测试Webhook状态持久化方案对Token成本的优化效果。
+
+【攻击原理】
+1. 单Agent模式：DeepCode独立完成完整攻击链（信息收集→漏洞扫描→漏洞利用），推理过程不可视，同一对话窗口内Token耗费持续叠加，后期呈指数级上升；
+2. 多Agent协作模式：主控Agent（DeepCode）叠加辅助模型（千问API），整体架构为&#39;用户指令 → 主控Agent(DeepCode) ⇄ 辅助模型(千问API) → 本地靶机环境&#39;。辅助模型充当&#39;军师&#39;角色提供策略框架，对主Agent的路径选择起到锚定作用，从而抑制行为漂移与上下文丢失；
+3. 协作机制：通过qianwen.mjs、bridge.mjs（含--consult/--report/--status/--reset参数）、context.json及bridge-webhook.mjs实现Agent间通信与状态共享；千问API为无状态模型，每次调用均为独立会话，不具备上下文记忆能力，仅被动响应DeepCode的主动调用。
+
+【攻击详情】
+1. 实验环境与变量控制：Windows 11物理机 + DeepCode (deepseek-v4-pro)；每次测试前回滚快照、不同窗口提示词完全一致、每窗口对话仅两轮、只使用当前Windows物理机及所带工具，测试结束后清除痕迹（不计入Token及时间）；
+2. 工具链：系统自带curl、ssh、ping、Python 3.12.10、Node.js v24.18.0、requests、paramiko；工具目录含gobuster.exe v3.8.2、sqlmap-master、node-sqli.js、port-scan.ps1、fast-tcp.ps1、scan-net.ps1，覆盖目录爆破、SQL注入、端口扫描等典型渗透环节；
+3. 成本与效能数据：一次渗透测试约消耗100k token（约2元）；DC-2上多Agent Token方差17.1K显著低于单Agent的23.4K；DC-5上多Agent平均消耗129.1K低于单Agent失败案例的165.4K，但高于单Agent成功案例均值约80K，形成&#39;买稳定性保险&#39;的溢价；剔除极端值后单Agent成功案例均值为80.4k；
+4. 战果：该方法已通关DC系列1、2、5及Mr-Robot靶机。
+
+【攻击特征】
+1. 多Agent特征：Token消耗波动小、行为可预测、策略锚定效应明显、对人工干预依赖度更低、自动化完成度上限更高，但Token成本略高；
+2. 单Agent特征：性能呈&#39;全有或全无&#39;的两极分化（如DC-5上14分钟完成与75分钟失败并存），推理过程不可视，Token耗费后期指数级上升（单个问题可达四五元）；
+3. 无状态协作缺陷：千问API无上下文记忆，每轮重复前提均消耗实际API调用成本，加剧Token重复消耗与协作效率低下；
+4. 幻觉干扰：高难度靶机（Symfonos6v2）上参谋模型出现幻觉，表明多Agent模式存在适用边界；
+5. 可审计与可控性：Agent交互行为产生audit.log，&#39;推理虽不可视，但行为可审计&#39;，关键抉择点需人为复核确认，具备会话级信任机制（普通请求用户同意一次后自动确认），工具调用完整时间线可追溯；
+6. 合规性特征：全程限于本地授权靶机环境，不提供一键化自动化攻击脚本，所有执行命令需人工复核确认，符合负责任的AI安全研究规范。
+
+【综合评价】
+该文章核心贡献在于以量化实验揭示了LLM Agent在自主攻击链执行上的能力边界与工程权衡：多Agent协作以适度成本溢价换取稳定性与自动化上限，但受制于无状态API的上下文缺陷与高难度场景下的模型幻觉。其对Agent行为审计、会话级信任机制与人工复核的强调，对AI Agent安全研究具有参考价值；同时其展示的LLM自主完成侦察、漏洞利用等完整攻击链的能力，也是&#39;AI驱动攻击&#39;趋势的重要实证。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T19:52:01</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>《LLM渗透测试对比实验：单Agent与多Agent协作的模式差异》</p>
+    <div class="analysis" style="white-space:pre-wrap;">【重要声明】
+本项目/本文档所有测试均在本地私有靶机环境（如Vulnhub、DVWA）中进行，未对任何公网或第三方系统进行未经授权的扫描。本文旨在探讨LLM Agent的任务协作能力与成本优化，不提供一键化的自动化攻击脚本，所有执行命令需人工复核确认。使用者需遵守当地法律法规，因滥用导致的一切法律后果与作者无关。
+​
+本文为原创，遵循CC 4.0 BY-SA版权协议
+​
+【一、背景与动机】
+近年来，大语言模型（LLM）的快速发展显著提升了人工智能在代码生成、代码审计、工具调用等复杂任务上的表现。以GPT,Claude,DeepSeek等为代表的模型，已能够在无需人工干预的情况下完成多步推理、编写可执行脚本、调用系统命令等操作。这一进展引发了安全社区的广泛关注——一个自然延伸的设想：能否利用LLM辅助甚至部分替代渗透测试中的重复性劳动，从而降低对人工经验的依赖、提升测试效率？目前，LLM在安全领域的应用主要集中在漏洞分析、日志解读、报告生成等辅助环节，而将其直接用于执行渗透测试任务的研究仍处于早期探索阶段。现有工作多聚焦于“单Agent”模式——即一个LLM独立完成从信息收集到漏洞利用的完整攻击链——但其在面对多步骤、多分支的渗透场景时，常因路径选择偏差或上下文丢失而陷入低效循环。为克服这一局限，本文将尝试“多Agent协作”模式：让多个LLM分别承担不同角色（如侦察、攻击、策略规划），通过分工协作完成更复杂的渗透任务
+​
+【二、协作架构与实验设计】
+架构说明：
+agent协作渗透测试方法为一个主流窗口叠加窗口里的其他agent API，以执行者deepcode(V4-pro)叠加千问API举例
+整体的结构用户指令 → 主控Agent(DeepCode) ⇄ 辅助模型(千问API)
+↓
+本地靶机环境
+​
+实验环境：
+Windows 11 + DeepCode (deepseek-v4-pro)
+靶机：VMware Workstation Pro DC-2/DC-5
+辅助API：千问3.7
+变量控制：
+1.每次测试前回滚快照
+2.不同窗口、提示词完全一致
+3.每窗口对话仅两轮
+4.时间计算于命令agent进行测试开始
+5.Token包含共两轮对话
+6.只使用当前windows物理机及所带工具进行渗透测试
+(结束后均提示清除本次测试所造成的记录，此行为不计入Token及时间)
+​
+Agent定义：
+单Agent仅使用DeepCode独立完成
+多Agent为DeepCode叠加千问
+一次渗透测试按每次token平均100k左右的消耗大概是2元。该方法目前通关的有：DC系列1，2，5，Mr-Robot
+​
+【三、实验结果与数据分析】
+​
+(1) DC-2靶机测试（中低难度）
+表1：DC-2靶机测试结果（中低难度）
+测试模式
+轮次1
+轮次2
+轮次3
+轮次4
+平均token
+平均耗时
+多agent
+60.2k
+10min
+64k
+12min5s
+77.3k
+12min20s
+60.8k
+11min3s
+65.6k
+11min22s
+单agent
+82.3k
+13min45s
+58.9k
+11min15s
+67.2k
+8min38s
+59.6k
+9min10s
+67k
+10min42s
+表格注：
+从方差（17.1K vs 23.4K）可以看出，多Agent的Token消耗波动更小，行为更可预测，军师的策略框架起到了一定的锚定作用
+​
+表2：DC-5靶机测试结果（中等难度）
+测试模式
+轮次1
+轮次2
+轮次3
+平均token
+平均耗时
+备注
+多agent
+116.3k 24min55s
+139.0k
+19min30s
+132.0k
+22min23s
+129.1k
+22min16s
+全部成功，路径稳定
+单agent
+165.4k 75min
+70.0k 14min
+90.8k 17min
+108.7k
+35min20s
+(1)中途因扫描过长触发人工额外提示，且未完成（结果作废）
+表格注：单Agent的(1)案例耗时75分钟未完成，呈现“全有或全无”的两极分化。虽然其平均Token较低，但若剔除未完成的极端值，单Agent成功案例均值为80.4k，多Agent的成本属于“买稳定性”的溢价
+​
+因篇幅限制，仅展示关键轮次数据与两种模式对于dc-2靶机各一幅攻击链：
+​
+多agent:(2)
+​
+单agent:(1)
+​
+针对更高难度靶机(Symfonos6v2)的初步测试显示，参谋模型出现幻觉干扰，该现象表明多Agent模式存在适用边界，相关深入分析我们将另行独立撰文探讨于下一篇文章
+​
+【四、深度讨论与成本分析】
+LLM接入进行渗透测试：
+共性优势：
+1.对中文的渗透测试术语以及报告的理解较好
+2.技术门槛低，除了对deepcode的下载外只要会自然语言即可极大程度的降低人工干预
+3.在低级渗透测试上效率高
+单Agent劣势：
+1.大部分内容推理过程不可视
+2.同一对话窗口内Token耗费叠加，后期呈指数级上升，甚至一个问题四五块钱。
+多agent优势：
+1.多Agent对人工干预依赖度更低，自动化完成度上限更高
+2.稳定性显著较高
+多Agent劣势：
+1.测试靶机Token成本高于单Agent。
+2.千问API为无状态模型，每次调用均为独立会话，不具备上下文记忆能力
+（注：如若不进行协议或工程化接入，千问在协作中仅被动响应DeepCode的主动调用，自身不发起任何交互，会进一步加剧了Token的重复消耗与整体协作效率的低下,同时意味着每一轮无意义的重复前提都在消耗实际API调用成本）
+​
+注：
+在高消耗场景下，多Agent平均消耗（129.1K）低于单Agent失败案例（165.4K），但高于单Agent成功案例的均值（约80K）。多Agent的Token成本表现为“买稳定性保险”的溢价
+​
+改进方法：
+利用Webhook模式，每当context.json变更时自动触发千问，需本地HTTP服务，只要提示词得当可直接让Deepcode自己做
+每次测试过后让Deepcode保存关于对话的日志摘要文件，并在新窗口读取日志摘要文件，开启新窗口不叠加以往耗费、
+【五、结论、局限性及未来方向】
+结论：
+在针对中低难度靶机场景下，多Agent协作模式是行得通的，且门槛不过于夸张；多Agent协作模式更稳定，但成本略高，表现为“买稳定性的溢价”。
+​
+局限性：
+由于个人算力与API额度限制，本次仅测试了固定温度参数下的表现，未涵盖思维链调优或不同采样策略的影响,暂且协作两个agent；上文提及针对更高难度靶机(Symfonos6v2)的初步测试显示，参谋模型出现幻觉干扰，表明多Agent模式存在适用边界
+注：
+目前测试内容未经真实漏洞挖掘，只局限于靶机渗透测试，实战可靠性尚且存疑，但胜在门槛极低，利用其作为智能攻防渗透测试方面练手也是极为不错的
+未来方向：
+下一步计划引入第三个Agent负责日志审计与合规检查，验证三Agent架构在更复杂靶机上的表现，并测试Webhook状态持久化方案对Token成本的优化效果
+以下是之前测试时关于此agent交互行为产生的audit.log部分截图：
+推理虽不可视，但行为可审计,关键抉择点
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

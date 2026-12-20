@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>红队实战复盘：从无效 SQL 注入到 PostgreSQL 全域攻陷的深度突破 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>红队实战复盘：从无效 SQL 注入到 PostgreSQL 全域攻陷的深度突破</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-25
+ · 作者：wsece · <a href="https://xz.aliyun.com/news/91405" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">渗透测试</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：权限提升、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">该文章虽以渗透测试/数据库安全为主题，但其攻击链核心环节明确涉及主机安全类别下的权限提升与持久化技术，故予以匹配。
+
+【攻击事件背景】
+某红队演练中，针对基于 Go 语言 Gin 框架开发的核心业务系统进行渗透测试。该系统使用 PGX 作为 PostgreSQL 数据库驱动，目标数据库为受信任的公共数据存储库，普通用户仅具备查询权限。通过代码审计发现 phraseHandler 函数中存在 SQL 注入漏洞（id 参数直接拼接至查询字符串），但由于 PGX 驱动在底层将所有 SQL 转换为预处理语句，从根本上禁用了堆叠查询，导致注入点看似无法造成实质危害。团队投入近一个月时间，围绕 PostgreSQL 内核机制、权限模型、数据存储方式展开专项研究，最终构造出完整攻击链。
+
+【时间线】
+1. 代码审计定位注入点（phraseHandler 函数内 id 参数拼接）；
+2. 通过 curl 验证注入（id=-1 OR 1=1 恒真查询）；
+3. 发现 PGX 预处理语句机制导致堆叠查询被禁用，UPDATE/DELETE 无法执行；
+4. 探索内置函数，发现 lo_import/lo_get 大对象函数可被调用（此前被 GRANT EXECUTE 授予权限）；
+5. 深入研究 PostgreSQL 存储原理（文件节点、页结构、冷热存储）；
+6. 自研离线文件节点编辑工具 pgsql_nodeEdit_v1.0.py；
+7. 下载并离线修改 pg_authid 文件节点，实现超级用户提权；
+8. 通过缓存溢出技巧刷新热存储，使修改生效；
+9. 修改 postgresql.conf 并部署恶意动态库，重载配置后获得反弹 Shell，实现持久化 RCE。
+
+【攻击原理】
+1. 权限提升原理：PostgreSQL 所有权限信息存储于 pg_authid 系统表，该表对应磁盘上的文件节点（/var/lib/postgresql/13/main/global/1260）。攻击者利用大对象函数 lo_import 将该二进制文件导入数据库，通过 lo_get 以 Base64 形式下载到本地，借助 pg_attribute 元数据反序列化解析条目对象，离线将 poc_user 用户的 rolsuper 等权限标志位修改为 true，再通过注入上传覆盖原文件节点，从而在无需任何 UPDATE/DELETE 语句的情况下完成超级用户提权；
+2. 缓存刷新原理：由于热存储（内存缓存，默认 128MB）中仍保留旧数据，且会定期刷写覆盖磁盘修改，攻击者通过创建与整个缓存池大小相当的大对象执行高开销查询，迫使缓存溢出并将目标表清出缓存，使磁盘上的篡改数据生效（该查询耗时 5 秒后权限修改成功）；
+3. 持久化 RCE 原理：提权后读取原始 postgresql.conf 配置文件，在 dynamic_library_path 中加入可写目录（/tmp），并在 shared_preload_libraries 中指定恶意库文件名（malicious.so）。编译包含反弹 Shell 代码的动态链接库，利用 _PG_init() 函数在动态库被加载时自动执行 system() 调用反弹 Shell 至攻击机（192.168.1.100:4444）。由于 shared_preload_libraries 机制在数据库服务启动/重载时自动加载指定库，恶意代码获得持久化执行能力。
+
+【攻击详情】
+- 初始注入验证：SELECT id, text FROM phrases WHERE id=-1 OR 1=1；
+- 文件读取：通过 find / -uid 129 定位 postgres 用户可读文件，包括 postgresql.conf、pg_hba.conf、pg_ident.conf 及底层存储数据文件；
+- 数据目录推断：因无权限查询 pg_settings，通过数据库版本号推断 Ubuntu 环境下数据目录为 /var/lib/postgresql/13/main；
+- 提权目标表：pg_authid（文件节点 OID 1260），将 poc_user 的全部 rol* 标志位修改为与 postgres 超级管理员一致；
+- 工具利用：pgsql_nodeEdit_v1.0.py 支持 list 模式（查看节点数据）与 update 模式（修改数据，不可打印字段以 Base64 传入，生成 .new 后缀新文件）；
+- 恶意载荷：C 语言编写的 PostgreSQL 动态库，_PG_init() 中执行 bash -i 反弹 Shell，通过 gcc -fPIC -shared 编译为 malicious.so；
+- 最终效果：pg_reload_conf() 重载配置后，攻击机收到反弹 Shell，实现从受限 SELECT 注入到 PostgreSQL 全域控制、超级用户权限与持久化 RCE 的完整突破。
+
+【攻击特征】
+1. 绕过驱动层安全机制：针对 PGX 预处理语句禁用堆叠查询的防护，将攻击面收缩至单条 SELECT 查询内仍完成全链路攻击；
+2. 突破 SQL 层限制：创新性地绕过 SQL 语句层面权限控制，直接对磁盘上的数据库文件节点进行二进制级离线篡改，等效于凭空构造出 UPDATE/DELETE 能力；
+3. 利用存储引擎机制：深度利用 PostgreSQL 文件节点（8KB 页、条目对象）、pg_attribute 元数据反序列化、冷热存储分层与缓存刷写机制；
+4. 权限提升特征：通过修改 pg_authid 权限标志位实现从普通用户到超级用户的静默提权，不触发任何 SQL 审计层面的 ALTER ROLE 操作；
+5. 持久化特征：通过 shared_preload_libraries 配置项植入恶意动态库，使恶意代码随数据库进程启动自动加载执行，具备高隐蔽性与稳定性；
+6. 攻击链完整度高：涵盖初始访问（SQL 注入）、文件读取、权限提升、防御机制绕过、持久化 RCE 等多个阶段，将原本评级较低的 SELECT 型注入漏洞危害等级提升至严重级别。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T23:57:07</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">0 引言
+某次红队演练，在针对核心业务系统发起渗透测试时，通过代码审计拿到 Gin 架构下的 SQL 注入漏洞，但实际挖掘却无法进一步提取出可利用的数据。团队投入近一个月时间，围绕 PostgreSQL 的内核机制、权限模型、数据存储方式展开专项研究，最终在受限的环境下，构造了一条攻击链，实现了从一个无效的注入到 PostgreSQL 全域控制、权限提权并持久化 RCE 的完整突破。
+1 缘起一场 SQL 注入
+1.0 目标信息
+这款设备此前已经过多次审计，基于 go 语言 Gin 框架开发，使用 PGX 作为 PostgreSQL 数据库驱动。此数据库属于一个受信任的公共数据存储库，通常具备查询权限的用户可查询全量数据，但数据的增删改则需特定权限用户。从漏洞利用方式来考虑，即便存在
+SELECT
+型的注入也不会对应用造成实质影响；而一旦出现
+DELETE
+或
+UPDATE
+型注入，则将对系统业务构成影响。
+受合作性质所限，我无法披露完整源码，好在这些漏洞并不存在于应用自身的业务逻辑中，其核心逻辑可简化，如下：
+1.1 一次极为简单的注入
+首先定位到可能存在注入的位置，出现在
+phraseHandler
+函数内的这几行代码中。后台直接将参数
+id
+拼接至查询字符串里，随后调用
+pool.Query()
+函数执行查询。这可以说是最直接的漏洞写法了
+可通过 curl 快速验证该注入漏洞：
+此时，带入后台查询的 SQL 如下：
+SELECT id, text FROM phrases WHERE id=-1 OR 1=1
+PostgreSQL 支持堆叠查询，可通过分号分隔追加语句，如：
+SELECT id, text FROM phrases WHERE id=-1; SELECT pg_sleep(5);
+1.1无法执行堆叠查询
+事实证明，PGX 开发团队为提升驱动的安全性，在底层将所有 SQL 查询转换为预处理语句。这一点在官方文档有所提及
+pgx package - github.com
+。这样设计主要是为了从根本上禁用任何形式的堆叠查询。核心原理在于其本身不允许在单个预处理语句中包含多条查询语句。
+如此一来，我们的操作范围就被限制在单条 SELECT 查询内，数据库管理系统会直接拒绝所有堆叠查询，当你尝试在嵌套中使用 UPDATE 或 DELETE 语句，则会抛出异常
+不过，嵌套
+SELECT
+依旧可行
+既然无需借助注入就能拿数据，那这个漏洞真的值得上报吗
+1.3 内置函数的利用
+1、当下已知
+SELECT
+查询是被允许的，我们可以尝试调用数据库内置函数，看看是否有能为我们所用。
+首先考量的是执行文件读写操作相关的函数。这些函数属于 PostgreSQL 大对象（Large Objects）功能模块的一部分，默认情况下仅供超级用户调用：
+lo_import(path_to_file, lo_id)
+- 将指定文件读取至数据库大对象中
+lo_export(lo_id, path_to_file)
+- 将数据库大对象的数据导出至指定文件
+2、思考哪些文件可以被读取呢？
+由于数据库管理系统通常以
+postgres
+用户身份运行，服务器上我们可以通过以下命令查找具备可读权限的文件：
+$ cat /etc/passwd | grep postgres
+postgres:x:129:129::/var/lib/postgresql:/bin/bash
+
+$ find / -uid 129 -type f -perm -600 2&gt;/dev/null
+...
+/var/lib/postgresql/data/postgresql.conf       &lt;---- 主配置文件
+/var/lib/postgresql/data/pg_hba.conf           &lt;---- 认证相关配置文件
+/var/lib/postgresql/data/pg_ident.conf         &lt;---- 用户名映射配置文件
+...
+/var/lib/postgresql/13/main/base/1/2654        &lt;---- 其他底层存储的数据文件
+/var/lib/postgresql/13/main/base/1/2613
+尝试调用
+lo_import
+函数把文件导入为大对象 、调用
+lo_get
+函数读取这个大对象的内容，结果一切正常，成功读取到文件
+尝试调用
+pg_reload_conf
+函数重新加载数据库配置文件，期望的结果是返回 true，但结果却返回空数组，是否是权限不足呢？
+1.4 并非（完全的）超级用户
+默认配置下，普通用户是不能调用
+lo_import
+导入文件的，且仅能读取自己创建的大对象，推测是当前用户被赋予了一定的权限，但无权访问其他任何功能。我们并非超级用户。比如配置文件里授予大对象函数执行权限
+GRANT EXECUTE ON FUNCTION lo_export(oid, text) TO user;
+GRANT EXECUTE ON FUNCTION lo_import(text, oid) TO user;
+1.5 寻找提权路径
+若要通过配置文件来实现稳定的 RCE，我们必须找到提权至超级用户的方法，从而调用
+pg_reload_conf()
+函数。与广为人知的 PostgreSQL 远程代码执行技术不同，关于数据库内部提权的相关资料十分匮乏。
+这一点如何解决，
+官方文档函数的介绍页
+为我们提供了一些线索
+思考如果不借助任何
+UPDATE
+查询语句，直接在硬盘修改 PostgreSQL 的表数据，是否可行呢？
+2 PostgreSQL 存储原理
+2.0 表与文件节点
+PostgreSQL 如何优化资源利用率，并消除潜在的数据访问冲突，可参考可官方文档
+storage-hot.html
+storage-page-layout.html
+，再对比常见接触的 mysql、sqlserver，其差异是非常大的。
+PostgreSQL 的物理数据存储结构存在显著差异。所有数据均以
+文件节点（Filenode）对象
+的形式存储于磁盘，该对象的命名源于对应
+pg_class
+对象的 OID（对象标识符）。
+从服务器上看，每张数据表都有其对应的文件节点。获取节点名称命令如下：
+SELECT oid FROM pg_class WHERE relname=&#39;your_table_name&#39; AND relkind = &#39;r&#39;
+所有文件节点均存储于数据目录中。该数据目录的查询命令如下：
+//需超级用户权限
+SELECT setting FROM pg_settings WHERE name = &#39;data_directory&#39;;
+无超级用户当然可以尝试一些默认路径
+系统 / 部署方式
+通用数据目录路径
+说明
+Debian/Ubuntu（apt 安装）
+/var/lib/postgresql/版本号/main/
+例：/var/lib/postgresql/16/main/
+RHEL/CentOS/Rocky（yum 安装）
+/var/lib/pgsql/版本号/data/`
+例：
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

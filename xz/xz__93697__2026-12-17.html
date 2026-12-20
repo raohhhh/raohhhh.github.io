@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>【AI安全】MLflow 第三方 Scorer 反序列化安全缺陷分析（CVE-2026-116692） - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>【AI安全】MLflow 第三方 Scorer 反序列化安全缺陷分析（CVE-2026-116692）</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-12-17
+ · 作者：Fausto · <a href="https://xz.aliyun.com/news/93697" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+MLflow 是广泛使用的开源 AI/ML 生命周期管理平台，用于实验跟踪、模型注册与评估。自 3.12.0 版本起，MLflow 引入第三方评估框架（ragas、deepeval、trulens、phoenix）的 Scorer 注册与序列化能力，允许前端或 SDK 将评估器配置序列化为 JSON 存入 Tracking Store，由服务端还原为 Python 对象。CVE-2026-116692（GHSA-26p8-2jq9-3vq9）是该机制中的高危反序列化漏洞，类型为 CWE-470（不安全反射）/ CWE-94（代码注入），严重程度 Critical，影响 MLflow 3.12.0rc0 至 &lt; 3.17.0。漏洞成因并非单行校验缺失，而是 Experiment 创建、Artifact 上传与 Scorer 反序列化三个子系统的边界假设彼此错位，在默认部署下被拼出完整反序列化攻击链。
+
+时间线：
+- MLflow 3.12.0：引入第三方 Scorer 序列化与远程调用能力，反序列化入口设有模块白名单，Artifact 上传接口设有目录穿越校验；
+- 漏洞披露：GHSA-26p8-2jq9-3vq9 / NVD 记录 CVE-2026-116692；
+- 修复版本：v3.17.0（Commit a732443e695c3c677680c54320efc394c81654ab，PR #25906），包含四层补丁与 AST 防漂移单测；
+- 2026-12-17：文章发布，作者基于 v3.16.0 与 v3.17.0 双版本容器对照实验完成分析。
+
+攻击原理：
+1. 序列化机制：third_party_scorer_data 字段包含 module（模块路径）、class（类名）、metric_name（指标名）、kwargs（初始化参数），服务端按这些字段动态导入模块并实例化目标类；
+2. 主进程同步反序列化：_invoke_scorer_handler（handlers.py:7278-7338）虽注释为异步调用评估器，但在 submit_job 将任务丢入后台队列之前，已在 Tracking Server 主进程中同步执行 Scorer.model_validate_json；
+3. 校验缺口：_validate_serialized_scorer_payload（handlers.py:5842-5862）主要拦截自定义源码字段 call_source 及可劫持外联的 kwargs，对携带 third_party_scorer_data 的请求直接放行进入反序列化；
+4. 白名单绕过：白名单包目录（mlflow.genai.scorers.ragas 等）在默认部署（root EUID）下可写，攻击者可通过正常 Experiment 创建与 Artifact 上传流程将恶意模块写入白名单包目录；
+5. PEP 420 隐式命名空间包：目录无需 __init__.py 即可被导入，模块路径 mlflow.genai.scorers.ragas.&lt;run_id&gt;.artifacts.oob_poc 可通过白名单前缀校验。
+
+攻击详情：
+完整攻击链：create_experiment(file://) → create_run(&lt;run_id&gt;/artifacts) → upload-artifact(LocalArtifactRepository.mkdir) → /ajax-api/3.0/mlflow/scorer/invoke → Scorer.model_validate_json → importlib.import_module。
+具体步骤：
+1. 创建 Experiment，artifact_location 指向白名单包目录（file:///usr/local/lib/python3.12/dist-packages/mlflow/genai/scorers/ragas），服务端返回 200 OK；
+2. 创建 Run（自定义 run_id），服务端自动拼接 artifact_uri；
+3. 通过 upload-artifact 接口上传恶意 Python 模块（oob_poc.py），LocalArtifactRepository 自动创建 &lt;run_id&gt;/artifacts 目录并落盘；
+4. 向 /ajax-api/3.0/mlflow/scorer/invoke 发送 serialized_scorer，module 字段指向 mlflow.genai.scorers.ragas.&lt;run_id&gt;.artifacts.oob_poc；
+5. importlib.import_module 在主进程内执行模块顶层代码，实现远程代码执行。
+双版本对照验证结果：v3.16.0（修复前）OOB 监听日志收到带随机 token 的 GET 请求（证明模块顶层代码已在主进程执行），HTTP 响应报 class &#39;OobScorer&#39; not found（已越过 import_module 进入 getattr 阶段）；v3.17.0（修复后）HTTP 响应报 is not in the allow-list（导入前直接拦截），OOB 监听无任何新请求（模块从未被加载）。
+部署前提验证：官方镜像默认以 root（EUID 0）运行，4 个 mlflow.genai.scorers.* 包目录全部可写；降权至 EUID 1000 后包目录全部转为不可写，可从操作系统层直接断掉往包目录写文件的可能。
+
+攻击特征：
+1. 全程利用合法 API 端点组合（Experiment 创建、Artifact 上传、Scorer 调用），无传统攻击流量特征，隐蔽性强；
+2. 依赖默认部署形态两大前提：Web UI 无需登录即可访问（无认证）+ 服务端以 root 权限运行；
+3. OOB 验证载荷使用 os.urandom 生成的随机 token（不可伪造），仅触发本机回连，无破坏性动作，符合负责任的漏洞验证规范；
+4. 攻击面为 AI 评估子系统（第三方 Scorer 反序列化），属于针对 AI 基础设施的攻击范畴；
+5. 修复采用四层补丁叠加 AST 防漂移单测，并覆盖同版本其他加载入口，防止校验逻辑被再次绕过；
+6. 根因是跨子系统边界假设错位（存储侧允许 file:// 落盘到包目录 + 反序列化侧信任白名单前缀 + 部署侧默认 root 可写），属于典型的组合式设计缺陷而非单点漏洞。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T18:18:10</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">本文内容仅供技术学习与交流使用，严禁用于任何非法用途。请遵守《中华人民共和国网络安全法》等相关法律法规，因违规使用产生的一切后果，由使用者自行承担，与作者无关。
+引言
+最近在关注开源 AI 基础设施的安全漏洞时，注意到了 MLflow 披露的一个反序列化高危漏洞：CVE-2026-116692（GHSA-26p8-2jq9-3vq9）。
+MLflow 从 3.12.0 开始支持第三方评估器（Scorer）的序列化与远程调用，并且在反序列化入口专门加了模块白名单；另一边，Artifact 上传接口也有目录穿越校验。按理说两头都设了防，为什么在默认部署下依然会被拼出完整的反序列化缺陷？
+带着这个疑问，我把 MLflow 修复前后的代码和
+v3.17.0
+同期提交完整过了一遍，发现问题并不出在某一行漏写的校验，而是
+三个子系统的边界假设彼此错位
+。接下来会先在本地用
+v3.16.0
+和
+v3.17.0
+两个版本跑通对照实验，再顺着源码把成因、四层补丁、AST 防漂移单测和同版本其他加载入口一并拆清楚。
+一、漏洞概况与核心机制
+在动手复现之前，先看一下这个漏洞的基本信息。该漏洞披露于
+GHSA-26p8-2jq9-3vq9
+，对应的 NVD 记录为
+CVE-2026-116692
+，核心修复合入于
+v3.17.0
+（PR
+#25906
+）。
+漏洞编号
+：CVE-2026-116692 / GHSA-26p8-2jq9-3vq9
+漏洞类型
+：CWE-470（Unsafe Reflection）/ CWE-94（Code Injection）
+严重程度
+：Critical
+影响范围
+：MLflow
+3.12.0rc0
+至
+&lt; 3.17.0
+修复版本
+：
+v3.17.0
+（Commit
+a732443e695c3c677680c54320efc394c81654ab
+，PR
+#25906
+）
+1.1 第三方 Scorer 序列化机制
+从 MLflow 3.12.0 起，开源版加入了第三方评估框架（
+ragas
+、
+deepeval
+、
+trulens
+、
+phoenix
+）的 Scorer 注册与序列化能力。前端或 SDK 可以把评估器配置序列化成 JSON 存进 Tracking Store，需要评估 Trace 时再由服务端还原出对应的 Python 对象。
+在序列化后的 JSON 里，
+third_party_scorer_data
+字段装着四个关键属性：
+module
+（模块路径）、
+class
+（类名）、
+metric_name
+（指标名）和
+kwargs
+（初始化参数）。服务端收到后，会按这些字段动态导入模块并实例化目标类。
+1.2 异步接口里的主进程同步反序列化
+前端调用评估器的接口注册在
+mlflow/server/handlers.py:7505-7509
+：
+(
+    _get_ajax_path(&#34;/mlflow/scorer/invoke&#34;, version=3),
+    _invoke_scorer_handler,
+    [&#34;POST&#34;],
+),
+对应的处理函数
+_invoke_scorer_handler
+位于
+mlflow/server/handlers.py:7278-7338
+：
+@catch_mlflow_exception
+@_disable_if_artifacts_only
+def _invoke_scorer_handler():
+    &#34;&#34;&#34;
+    Invoke a scorer on traces asynchronously.
+
+    This is a UI-only AJAX endpoint for invoking scorers from the frontend.
+    &#34;&#34;&#34;
+    _validate_content_type(request, [&#34;application/json&#34;])
+
+    args = request.json
+    experiment_id = args.get(&#34;experiment_id&#34;)
+    serialized_scorer = args.get(&#34;serialized_scorer&#34;)
+    scorer_name = args.get(&#34;scorer_name&#34;)
+    scorer_version = args.get(&#34;scorer_version&#34;)
+    trace_ids = args.get(&#34;trace_ids&#34;, [])
+    ...
+    _validate_serialized_scorer_payload(serialized_scorer)
+
+    from mlflow.genai.scorers.base import Scorer
+    from mlflow.genai.scorers.job import get_trace_batches_for_scorer, invoke_scorer_job
+    from mlflow.server.jobs import submit_job
+
+    tracking_store = _get_tracking_store()
+    if scorer_name is not None:
+        registered_scorer = tracking_store.get_scorer(experiment_id, scorer_name, scorer_version)
+        serialized_scorer = registered_scorer.serialized_scorer
+        _validate_serialized_scorer_payload(serialized_scorer)
+
+    scorer = Scorer.model_validate_json(serialized_scorer)
+这里有个很容易被忽略的细节：函数注释写着“异步调用评估器”，但在真正调用
+submit_job
+把任务丢进后台队列之前，第 7338 行就已经在
+Tracking Server 主进程
+里同步执行了
+Scorer.model_validate_json(serialized_scorer)
+。前面那道
+_validate_serialized_scorer_payload
+（
+handlers.py:5842-5862
+）主要拦的是自定义源码字段
+call_source
+以及会劫持外联的
+kwargs
+（见后文关联提交
+#25890
+），对携带
+third_party_scorer_data
+的请求会直接放行进入反序列化。
+二、漏洞复现与版本对照
+为了先把现象看直观，我在本地并排拉起了修复前（
+v3.16.0
+）和修复后（
+v3.17.0
+）两个官方容器，先后验证三个环节：
+Experiment 本地路径边界
+、
+双版本反序列化行为对照
+，以及
+默认容器与降权容器的目录写权限差异
+。主验证的双版本对照结果如下：
+对比维度
+v3.1
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

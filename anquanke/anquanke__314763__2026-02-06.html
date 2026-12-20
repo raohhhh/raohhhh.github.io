@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>篡改NGINX配置文件可实现隐秘的网络流量劫持 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>篡改NGINX配置文件可实现隐秘的网络流量劫持</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">anquanke</span>
+        发布日期：2026-02-06
+ · 作者：安全客 · <a href="https://www.anquanke.com/post/id/314763" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">安全资讯</span>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">网络攻击</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：无文件攻击、LotL攻击、防御规避、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：Datadog安全研究团队监测到一起通过篡改NGINX配置文件实施的网络流量劫持攻击活动。攻击者的攻击模式发生转变——从以往窃取存储数据转向对活跃网络流量进行长期隐秘监控与操控。攻击者潜伏在用户与目标网站的通信链路中，可窃取传输中的账户凭据、伪造用户身份、实时篡改网页内容或API响应，而受害者端会话看似一切正常。溯源显示该攻击活动的实施者与近期React2Shell漏洞的利用者相关联。
+
+时间线：React2Shell漏洞公开后，Datadog研究员克里斯托夫·塔法尼-德里佩尔与瑞安·西蒙持续监测相关利用行为，最终发现攻击者并未在服务器磁盘中植入新恶意程序，而是通过篡改配置文件实施攻击；文章于2026年2月6日发布并披露该攻击活动（正文未提供更精确的攻击发生时间）。
+
+攻击原理：攻击者入侵服务器后不添加新的可执行文件，而是直接篡改已有NGINX配置文件，滥用proxy_pass（将客户端请求转发至后端服务器）、rewrite（修改请求URL）、proxy_set_header（修改传递给上游服务器的请求头）、location（定义特定路径请求处理规则）等常用配置指令，在用户与正规网络服务之间搭建隐形流量中转通道，将实时会话流量重定向至攻击者控制的服务器，实现中间人式的凭据窃取、身份伪造与内容篡改。
+
+攻击详情：该攻击使用一套自动化多阶段攻击工具集。初始入侵入口为zx.sh脚本，负责协调后续所有攻击步骤，并通过curl、wget等常用工具拉取攻击组件；若目标服务器未安装这些工具，则自动调用Bash函数建立原始TCP连接并发送HTTP请求，确保在工具受限环境中仍可运行。bt.sh脚本专门针对部署宝塔面板的服务器，遍历/www/server/panel/vhost/nginx配置路径，检查是否已存在被恶意代理的域名，通过server_name变量按目标顶级域名选择注入模板，找到server_name指令所在行后保存原始配置、追加恶意配置代码并覆盖原文件，随后尝试NGINX重载以保持现有连接有效，失败则执行完全重启。4zdh.sh脚本将扫描范围扩大至/etc/nginx/sites-enabled、/etc/nginx/conf.d、/etc/nginx/sites-available等通用配置目录，借助csplit和awk工具识别配置文件中的服务器块，在不破坏原有配置结构的前提下注入恶意配置；该阶段还会检查是否曾被注入过恶意配置并生成MD5哈希，在/tmp/.domain_group_map.conf路径下生成全局映射文件，并在重载NGINX前执行nginx -t命令验证配置有效性。zdh.sh脚本针对Linux系统或容器化NGINX环境，主要扫描/etc/nginx/sites-enabled目录，优先攻击.in、.id等顶级域名对应服务器，重启失败时通过pkill命令实现兜底重启。ok.sh脚本实现映射与数据上报阶段，生成当前已生效的流量劫持规则报告，在/dev/shm或/tmp目录下创建名为nginx_scan.txt的临时文件，最终将数据窃取并发送至攻击者C2服务器158.94.210[.]227。
+
+攻击特征：①无文件攻击特征——攻击者始终篡改现有NGINX配置文件而非植入新的可执行文件，大幅降低了被恶意程序特征检测工具、可疑可执行文件监测工具发现的概率；②LotL（Living-off-the-Land）特征——滥用curl、wget、Bash、csplit、awk、pkill、nginx等正规系统工具，以及宝塔面板、NGINX配置机制等合法系统机制实施攻击；③持久化——通过配置文件篡改实现持久化驻留，且配置文件修改属于日常运维操作的一部分，在业务繁忙的环境中此类未授权篡改更难被发现；④防御规避——通过NGINX重载保证业务连续性、减少干扰以降低暴露风险，仅依靠恶意程序检测或网络特征检测的防御手段可能根本无法发现此类攻击，暴露了传统Web安全的检测盲区；⑤目标选择性——攻击目标集中于亚洲地区顶级域名（.in、.id、.pe、.bd、.edu、.gov、.th等），攻击者使用中国境内托管基础设施并借助宝塔面板实施操作。防御建议方面，Datadog强调需将Web服务器配置文件视为安全管控面而非单纯的运维配置文件，以弥补终端安全工具对这类&#39;无恶意程序落地&#39;攻击的检测盲区。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T02:32:29</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">Datadog 安全研究团队监测到一起网络流量劫持攻击活动，攻击者通过篡改
+NGINX 配置文件
+，拦截用户的实时会话流量，并将其重定向至自身控制的服务器。
+此次攻击的特点在于，攻击者从以往窃取存储数据，转向对活跃的网络流量进行长期隐秘监控与操控。攻击者潜伏在用户与目标网站的通信链路中，可窃取传输中的账户凭据、伪造用户身份，还能实时篡改网页内容或 API 响应，而受害者端的会话却看似一切正常。
+Datadog 经溯源发现，该攻击活动的实施者与近期
+React2Shell 漏洞
+的利用者相关联。此次攻击所用的核心手段，是通过恶意 NGINX 配置，在用户与正规网络服务之间搭建起隐形的流量中转通道。
+研究员克里斯托夫・塔法尼 – 德里佩尔与瑞安・西蒙在 React2Shell 漏洞公开后，持续监测相关利用行为，最终发现攻击者并未在服务器磁盘中植入新恶意程序，而是通过
+篡改配置文件
+实施攻击。
+攻击目标特征
+目前监测到的攻击目标集中于
+亚洲地区的顶级域名
+及相关基础设施，Datadog 指出，攻击者的攻击模式中，常以.in、.id、.pe、.bd、.edu、.gov、.th 结尾的域名为攻击对象。
+分析结果还显示，攻击者使用了中国境内的托管基础设施，且借助
+宝塔面板（BT）
+实施操作 —— 该面板是一款可管理 NGINX 及相关 Web 技术栈组件的主机管理界面。
+Datadog 表示，此次攻击是攻击者
+滥用正规系统机制
+实现持久化驻留的典型案例。由于配置文件的修改属于日常运维操作的一部分，在业务繁忙的环境中，这类未授权的篡改行为更难被发现。
+攻击实现原理
+NGINX 是一款被广泛使用的 Web 服务器和反向代理软件，其配置文件用于定义运行行为，并管控网络流量的路由与处理规则。
+攻击者在入侵过程中，滥用了 NGINX 的多个常用配置指令，Datadog 指出，此次攻击中被重点利用的核心指令包括
+proxy_pass、rewrite、proxy_set_header、location
+。
+proxy_pass：将客户端请求转发至后端服务器，常用于负载均衡或作为应用网关的核心配置；
+rewrite：修改客户端发起的请求 URL；
+proxy_set_header：修改传递给上游服务器的请求头信息；
+location：定义服务器对特定路径请求的处理规则。
+攻击者并未在服务器中添加新的可执行文件，而是直接篡改已有的 NGINX 配置文件，这一做法大幅降低了被恶意程序特征检测工具、可疑可执行文件监测工具发现的概率。
+多阶段攻击工具链
+该攻击活动使用一套自动化的
+多阶段攻击工具集
+，初始入侵入口为一个名为
+zx.sh
+的脚本，该脚本负责协调后续所有攻击步骤，并通过 curl、wget 等常用工具拉取攻击组件。
+若目标服务器中未安装上述工具，该工具集会自动调用一个 Bash 函数，建立原始 TCP 连接并发送 HTTP 请求，确保其能在工具被限制的环境中正常运行。
+工具集的其中一个攻击阶段由
+bt.sh
+脚本实现，专门针对部署了宝塔面板的服务器：该脚本会遍历宝塔面板的 NGINX 配置路径 /www/server/panel/vhost/nginx，并在执行后续操作前，检查目标服务器中是否已存在被恶意代理的域名。
+该脚本会通过
+server_name
+变量，根据目标域名的顶级域名选择对应的注入模板，再通过硬编码变量选定注入路径；随后遍历配置文件，找到 server_name 指令所在行，保存原始配置内容，在其后追加恶意配置代码，最终覆盖原配置文件。
+为减少对目标服务器业务的干扰，脚本会尝试执行
+NGINX 重载操作
+，保证现有网络连接持续有效；若重载失败，则会尝试对 NGINX 进行完全重启。
+另一款更高级的攻击脚本
+4zdh.sh
+，会将搜索范围扩大至 NGINX 的各类通用配置目录，包括 /etc/nginx/sites-enabled、/etc/nginx/conf.d、/etc/nginx/sites-available，同时也会检查目标服务器是否部署了宝塔面板。该脚本借助
+csplit 和 awk 工具
+识别配置文件中的服务器块，在注入恶意配置的同时，避免破坏原有配置的结构。
+该攻击阶段还会检查目标服务器是否曾被注入过恶意配置，并为相关内容生成 MD5 哈希值；Datadog 的分析显示，脚本会在 /tmp/.domain_group_map.conf
+路径下生成一个全局映射文件，且在尝试重载 NGINX 前，执行
+nginx -t命令验证配置文件的有效性。
+还有一个攻击阶段由
+zdh.sh
+脚本实现，专门针对 Linux 系统或容器化的 NGINX 环境，其扫描的配置路径范围相对较窄，主要瞄准 /etc/nginx/sites-enabled
+目录，优先攻击.in、.id 等顶级域名对应的服务器；若重启操作失败，该脚本会通过
+pkill 命令  实现兜底重启。
+该攻击工具集还包含一个
+映射与数据上报阶段
+，由
+ok.sh
+脚本实现。Datadog 表示，该脚本会生成当前已生效的流量劫持规则报告，在 /dev/shm
+或
+/tmp
+目录下创建名为
+nginx_scan.txt
+的临时文件，最终将相关数据窃取并发送至攻击者的命令与控制服务器
+158.94.210[.]227。
+防御重点建议
+此次攻击活动对安全防御方提出了更高要求：需将 Web 服务器的配置文件视为
+安全管控面
+，而非单纯的运维配置文件；同时也凸显了一类攻击的安全风险 —— 这类攻击不会安装明显的恶意程序，而终端安全工具的检测重点往往集中于此。
+塔法尼 – 德里佩尔表示：“此次攻击暴露了传统 Web 安全领域中一个日益凸显的检测盲区，攻击者正越来越多地通过滥用正规的系统配置机制实现持久化驻留，而非部署特征明显的恶意软件。”
+西蒙补充道：“在本次攻击中，攻击者始终选择篡改现有的 NGINX 配置文件，而非植入新的可执行文件。这意味着，仅依靠恶意程序检测或网络特征检测的防御手段，可能根本无法发现这类攻击行为。”</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：anquanke    </footer>
+</body>
+</html>

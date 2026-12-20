@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>对Synaptics类病毒的行为分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>对Synaptics类病毒的行为分析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-06-22
+ · 作者：风瞬息 · <a href="https://xz.aliyun.com/news/92347" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、无文件攻击、防御规避、恶意进程检测、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：本文是一篇针对&#34;Synaptics类&#34;蛀虫感染型病毒的主机侧恶意样本行为鉴定报告。分析人员在 Windows 11 环境下，综合使用 Exeinfo PE 0.0.9.0、IDA 8.3、Process Monitor 4.01 及火绒 6.0.7.1，对样本&#34;花.zip&#34;中的 htoeer (1)-Signed.exe（MD5：3CF090E96EB21431E341A2EB514BF78E，SHA1：64fa4ea230be9c35b2f76297a61510289fe2e9fd）进行静态类型判断与动态行为监控，文末还附带鉴定了两个具备远程控制（RAT）能力的恶意压缩包样本。
+
+时间线：
+1. 初始样本为64位可执行程序，运行后将 Synaptics.exe 释放至 C:\ProgramData\Synaptics\ 目录；
+2. Synaptics.exe 在该目录创建病毒文件夹，内含空的&#34;WS&#34;子文件夹与 Synaptics.exe 文件；
+3. 病毒感染宿主花.exe，替换其应用图标，并将文件属性描述篡改为&#34;Synaptics Pointing Device Driver&#34;；
+4. 花.exe 首次执行后在同目录生成前缀为&#34;._cache_&#34;的病毒副本（._cache_花.exe）；
+5. 在 HKCU\Software\Microsoft\Windows\CurrentVersion\Run\Synaptics Pointing Device Driver 写入注册表项，使 Synaptics.exe 成为自启动项，实现持久化；
+6. ._cache_花.exe 持续释放 HD_X.dat 文件，遍历全盘各文件夹下的 .exe 文件并感染为 HD_xxx.exe；
+7. 用户运行被感染程序后衍生生成 HD_pip3.11.exe 等文件，感染链持续扩散。
+
+攻击原理：
+- 蛀虫感染机制：Synaptics.exe 以寄生方式感染可执行文件，篡改宿主图标、版本号（统一变为 8.9.8.9）与产品名称（统一变为 RuntimeBroker），实现伪装与传播；
+- 持久化机制：通过 HKCU Run 注册表键值将自身注册为系统自启动项，保证重启后驻留；
+- 附加样本攻击链：恶意程序利用 Windows 系统自带进程（卷影服务 VSSVC.exe、svchost.exe）释放 nvsc.exe、glbdll.dll、glbdll.bin、temp.key 或 libsmi.dll、libsmi.bin、smigpu.exe 等组件并写入系统文件夹；主程序通过 DLL 加载加密载荷，使用密钥文件解密后在内存中动态执行 shellcode，避免磁盘留痕，最终与远程服务器建立回连通信，实现远程控制。
+
+攻击详情：
+- 样本哈希：MD5 3CF090E96EB21431E341A2EB514BF78E，SHA1 64fa4ea230be9c35b2f76297a61510289fe2e9fd；
+- 释放路径：C:\ProgramData\Synaptics\；
+- 持久化注册表项：HKCU\Software\Microsoft\Windows\CurrentVersion\Run\Synaptics Pointing Device Driver；
+- 感染指纹：被感染 exe 的修改日期变为感染日期、版本号统一为 8.9.8.9、产品名称变为 RuntimeBroker、同目录出现&#34;._cache_&#34;前缀副本及 HD_X.dat 文件；
+- 火绒安全引擎确认原始样本与释放文件均为恶意文件；
+- 附加样本 smigpu.exe 伪装为 GPU 相关软件且具备数字签名，运行期间访问多个境外可疑 IP 并保持稳定 C2 通信。
+
+攻击特征（与标签库对应）：
+- 主机威胁检测/恶意进程检测：全文以 Process Monitor 进程行为监控、IDA 逆向分析、哈希计算与威胁情报比对为手段，完成主机侧恶意进程的检测与鉴定，是典型的主机威胁检测与恶意进程检测场景；
+- 持久化：利用 HKCU Run 注册表自启动项实现开机驻留；
+- 无文件攻击：附加样本通过密钥解密加密载荷后在内存中执行 shellcode，避免载荷落盘留痕，属于无文件攻击手法；
+- 防御规避：感染宿主图标并伪装为正常驱动（Synaptics Pointing Device Driver）、smigpu.exe 伪装为带数字签名的 GPU 软件规避安全检测，同时借助系统进程（VSSVC.exe、svchost.exe）释放组件，具有一定 LotL 色彩。
+
+该文章不涉及信令安全、移动通信安全（5G/4G/3G/2G/核心网）、后量子密码及 AI 安全内容，故仅匹配主机安全类标签。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:57:02</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">鉴定过程
+检测设备：Windows 11
+检测软件：
+Exeinfo PE 0.0.9.0
+IDA 8.3
+Process Monitor 4.01
+火绒 6.0.7.1
+程序类型判断
+使用exeinfo对样本“花.zip”（MD5值：3CF090E96EB21431E341A2EB514BF78E，SHA1值: 64fa4ea230be9c35b2f76297a61510289fe2e9fd）中htoeer (1)-Signed.exe的类型进行判断，判断结果为64位可执行程序；
+程序功能分析
+已确保待鉴定软件正确安装在运行环境中。使用Process Monitor对花.exe进行进程监控，打开Process Monitor，进行捕获，然后运行目标程序，最后使用筛选器过滤掉无关的程序进程。
+如上图所示，目标程序在运行时释放Synaptics.exe可执行文件到C:\ProgramData\Synaptics\文件夹路径下。
+同时可以通过火绒安全验证样本文件为恶意文件，且释放的文件也为恶意文件。
+分析花.exe释放的恶意文件Synaptics.exe，该程序属于蛀虫感染类病毒文件，使用Process Monitor进一步分析恶意文件Synaptics.exe行为：
+恶意程序行动轨迹：其在C:\ProgramData\Synaptics创建原始病毒文件夹，内含“WS”子文件夹[为空]与“Synaptics.exe”文件。
+根据上述得到的行为特征以及病毒文件哈希值利用互联网进行比对，最终分析整理出时间线：
+Synaptics.exe
+感染了可执行程序花
+.exe
+，随后感染其应用图标，使得自身的图标显示为花
+.exe
+的应用图标；
+花.exe被感染后，右键属性中的描述显示“Synaptics Pointing Device Driver”；
+花.exe在首次执行后，在同文件夹生成一个和感染文件同名且前缀为：“._cache_”的病毒文件；
+接着花.exe会在
+HKCU\Software\Microsoft\Windows\CurrentVersion\Run\Synaptics Pointing Device Driver生成注册表项；
+该注册表项使得Synaptics.exe成为自启动项。
+下面是通过
+Process Monitor
+分析得到的
+._cache_
+花
+.exe
+不断释放
+HD_X.dat
+并将程序感染为
+HD_xxx.exe
+的行为：
+如下图可以看到，._cache_花.exe正在不断遍历所有文件夹下.exe文件（Synaptics.exe主要针对exe进行感染）。
+如下图，这里成功遍历到exe并且进行感染。
+在windows中查看，被感染的程序修改日期改变为恶意程序感染目标exe的日期。
+查看被感染的exe的属性：版本全部变成8.9.8.9，产品名称全部变成了RuntimeBroker。
+打开被感染的程序，可以看到生成了HD_pip3.11.exe。
+分析说明
+本次鉴定过程中使用7Z软件计算Hash值，采用的算法为SHA1。Hash值是文件的“数字指纹”。任何一个文件，无论是可执行程序、图像文件、临时文件或者其他任何类型的文件，也不管它体积多大，都有且只有一个独一无二的Hash信息值，并且如果这个文件被修改过，它的Hash值也将随之改变。因此，可以通过对比同一文件的Hash值，来校验这个文件是否被“篡改”过。也可以应用Hash值比较两个电子数据文件是否相同。
+总结
+经鉴定分析：“安装_SmMfsMIro.rar”通过系统进程释放多个恶意组件，并配合秘钥文件对加密载荷进行解密和执行，以实现远程控制功能。该压缩包内的恶意软件htoeer (1)-Signed.exe在运行时利用 Windows 系统自带的卷影服务 VSSVC.exe 释放出 nvsc.exe、glbdll.dll、glbdll.bin 及 temp.key 文件，并将其写入指定路径。主程序通过调用 glbdll.dll 加载 glbdll.bin，利用秘钥解密后在内存中动态执行 shellcode，最终建立与远程服务器之间的回连通信。
+经鉴定分析：“安装v3.2.2(1).rar”通过系统进程释放多个恶意组件，并配合加密载荷的动态解密与内存执行，以实现远程控制功能。该压缩包内的恶意软件qwe1-Signed.exe在运行过程中通过 svchost.exe 释放出 libsmi.dll、libsmi.bin 与 smigpu.exe ，并将其写入系统文件夹。主模块 smigpu.exe 伪装为 GPU 相关软件并具备数字签名，加载 libsmi.dll 实现对 libsmi.bin 的动态解密与内存执行，通过内存解密执行Shellcode，避免磁盘留痕。运行过程中程序访问多个境外可疑 IP，并保持稳定通信。</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>从一个辅助 API 看资源边界：CVE-2026-71486（vLLM） - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>从一个辅助 API 看资源边界：CVE-2026-71486（vLLM）</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-09-10
+ · 作者：Geimptpi · <a href="https://xz.aliyun.com/news/92805" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">漏洞分析</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】CVE-2026-71486 是开源大模型推理服务框架 vLLM 中的一个认证后拒绝服务漏洞，属于针对 AI 推理基础设施的攻击面问题。vLLM 0.26.0 之前的两个 derender 端点（POST /v1/chat/completions/derender 与 POST /v1/completions/derender）会接受调用方提交的嵌套 GenerateResponse 结构，并在资源边界校验之前执行去分词、logprob 处理和 OpenAI 兼容响应构造。该漏洞归类为 CWE-400/CWE-770（不受控资源消耗），CVSS 评分 4.3（MEDIUM），攻击向量 CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:N/I:N/A:L，即网络可达、低权限前提、仅影响可用性，不涉及机密性与完整性。
+
+【时间线】漏洞影响范围为 vLLM &lt; 0.26.0 且 derender 路由启用并可达的部署；官方修复版本为 vLLM 0.26.0；文章发布于 2026-09-10，此时补丁已可用，文章重点转向存量部署的版本盘点、路由收敛与边界加固。
+
+【攻击原理】核心是信任边界错位与校验链条缺失的三重叠加：其一，derender 的语义是接收&#34;已生成的结果&#34;并转换为 OpenAI 兼容响应，但 GenerateResponse 实际由客户端通过 HTTP JSON body 提交，常规生成接口在推理前施加的资源预算（模型上下文长度、max_tokens、并发序列数）不会随对象自动继承；其二，Pydantic schema（GenerateResponseChoice、GenerateResponse、DerenderChatRequest、DerenderCompletionRequest）只校验 JSON 形状与类型（如 list[int]、list[GenerateResponse]），不携带规模上限，validate_json_request 仅检查 Content-Type 而不限制 body 字节数或 JSON 嵌套深度，服务层 _check_model 只验证模型可用性，在模型检查与 derender 调用之间没有规模 barrier；其三，攻击者提交格式合法但规模异常的嵌套 JSON 后，请求经 Pydantic 物化、tokenizer.decode()、logprob/parser 转换、model_dump() 与 JSONResponse 序列化、代理缓冲、访问日志和出口网络逐级放大，竞争 CPU、内存、响应缓冲与带宽。
+
+【攻击详情】攻击者画像包括四类：外部低权限租户（多租户模型网关、开放平台、按 key 计费推理服务）、内部普通服务（自动化任务、评测平台、批处理 worker）、泄露的普通 API key（CI 日志、测试脚本、浏览器配置、服务配置文件）、权限过宽的服务身份（被授予 /v1/* 通配路由）。前置条件矩阵包括：版本低于 0.26.0、derender 路由经 Ingress/网关/服务网格发布且可达、调用者具备 API 访问权限、derender 与普通生成流量共享 worker/代理/带宽、缺少端点级限额。三类高风险场景：多租户模型网关中的 noisy-neighbor（辅助接口未纳入主生成接口的预算体系，单个租户可拖累其他租户 SLO）；scale-out 辅助 API 被统一发布（内部接口穿过发布边界后暴露面扩大）；凭据泄露影响面扩大（泄露的低权限 key 无法读数据，却可触发共享前端的可用性风险）。影响表现为排队、延迟升高、超时、错误率上升、自动扩缩容与可观测性成本增加。
+
+【攻击特征】一是认证后远程 DoS（PR:L），不具备 RCE、模型权重泄露、跨租户数据读取、数据篡改或权限提升能力，仅影响可用性；二是利用辅助/内部 API 的资源边界缺失，&#34;格式合法的输入仍可能是不安全的输入&#34;——schema 有类型但无上限；三是低权限不等于低影响，调用者身份只回答&#34;谁能发请求&#34;，不回答&#34;单次请求能让后端做多少 decode、对象复制和序列化&#34;；四是攻击无需读取数据或执行代码，将可控 JSON 的嵌套规模转化为共享服务的可用性风险；五是工程教训明确——内部不是一个位置而是一组可执行的策略，辅助接口一旦穿过网关即应视为生产 API，鉴权与资源边界必须独立、显式地定义。处置建议：升级至 vLLM 0.26.0 或更高版本；无需求时在网关拒绝 derender 路由；有需求时仅向可信内部调用方（如 render worker）开放并通过服务身份或网络策略限定；在网关与应用层共同设置 body、并发、速率与响应大小限制；升级后用有界负向测试验证超限输入会在 decode 前被拒绝。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T19:43:26</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">vLLM 在
+0.26.0
+之前的两个 derender 端点会接受调用方提交的嵌套
+GenerateResponse
+，并在资源边界校验前执行去分词、logprob 处理和 OpenAI 兼容响应构造。拥有相应 API 访问权限的客户端因此可用格式合法、但规模异常的 JSON 竞争 CPU、内存、响应缓冲与带宽，影响同一服务上的其他请求。
+下文沿 HTTP 输入、服务层、
+tokenizer.decode
+与响应序列化的路径梳理根因、静态分析证据、上游补丁和安全验证方式，并讨论低权限 API 凭据、内部辅助路由暴露和多租户模型网关中的攻击价值。攻击者不需要读取数据或执行代码，也可能把可控 JSON 的规模转换为共享服务的可用性风险。处置重点很明确：升级到 vLLM
+0.26.0
+或更高版本，按端点收窄 derender 的可达范围，并在网关与应用层共同设置资源边界。该问题是认证后拒绝服务（CWE-400/CWE-770），不是 RCE、数据读取或数据篡改漏洞。
+一、先给结论：谁需要处理、该怎么处理
+CVE-2026-71486 的优先级取决于一件很具体的事：运行中的 vLLM 是否暴露了 derender 路由，以及谁能调用它。若实例版本低于
+0.26.0
+，并且调用方能到达这两个端点，就应将升级和路由收敛纳入近期变更窗口。公告将受影响范围标为 vLLM
+&lt; 0.26.0
+，修复版本为
+0.26.0
+；漏洞评分为 4.3（MEDIUM），向量为
+CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:N/I:N/A:L
+。
+GitHub Advisory
+问题
+结论
+受影响对象
+vLLM
+&lt; 0.26.0
+，且 derender 路由已启用并可达
+入口
+POST /v1/chat/completions/derender
+、
+POST /v1/completions/derender
+攻击前提
+攻击者能够访问接口；官方 CVSS 以低权限 API 访问（
+PR:L
+）为假设
+影响
+CPU、内存、响应体与带宽竞争，可降低同一服务的可用性
+修复
+升级至 vLLM
+0.26.0
+或更高版本
+紧急缓解
+无需求时在网关拒绝 derender；有需求时仅向可信内部调用方开放，并限制 body、并发与速率
+这里的
+PR:L
+不应被误读为“每个部署都一定有 API key”。它描述的是官方评分采用的攻击条件：常规、低权限的 API 访问已经足以影响可用性。未配置认证的实例、服务网格内部可达的实例，或把同一凭据授予所有
+/v1
+路由的实例，都需要按自己的真实边界重新评估。
+处置时先做三项盘点：确认镜像或 Python 包的实际版本；列出网关、Ingress 与服务网格中是否发布了两个 derender 路由；确定调用身份、每 key 配额和后端 worker 是否与普通生成流量共享。只要其中一项不清楚，就不宜把“内部辅助接口”当作天然不受攻击面管理的接口。
+短期内，最有效的风险收敛通常是禁用不需要的路由，这会直接消除入口。必须使用时，不应只依赖通用 API key 鉴权；应通过服务身份或网络策略将其限定为 render worker 等可信调用者。完成升级后，用一条有界的负向测试确认超限输入会在 decode 前被拒绝。
+二、漏洞背景：为什么一个 derender 接口值得关注
+2.1 derender 在请求链中的位置
+derender 的职责不是发起模型推理，而是把已生成的结果转换成 OpenAI 兼容响应。其工作包括 token 解码、logprob 转换，以及在 chat 情况下可选的工具或推理 parser 处理。正常生成路径通常会受到模型上下文、输出 token 预算和服务端并发序列数的约束；derender 则接收调用方回传的“生成结果形状”。当该形状可以从 HTTP JSON 直接进入后处理时，原先由生成器施加的预算不会自动随对象一起继承。
+这正是该 CVE 的工程教训：辅助、scale-out 或内部接口一旦穿过网关、Ingress 或服务网格，就应被视为生产 API。鉴权只能回答“谁能调用”，不能回答“单次调用最多能让后端做多少工作”。资源边界必须独立、显式地定义。
+2.2 风险模型与边界
+这是一类认证后远程 DoS，而非内存破坏、命令执行、越权读取或数据篡改。可控 JSON 的嵌套基数会转化为去分词、对象分配、响应序列化和网络传输的工作量。实际后果受 tokenizer、可用内存、worker 数量、反向代理的 body 限制、并发控制和负载形态影响；合理的表述是“可造成资源竞争或可用性下降”，而非声称任一请求必然导致 OOM 或节点崩溃。
+2.3 低权限 API 访问的业务价值
+攻击价值
+源码与部署层面的原因
+可能的业务后果
+绕过常规生成预算
+derender 接收回传
+GenerateResponse
+，修复前未将其重新绑定到模型上下文和服务端序列预算
+主生成 API 即使限制了
+max_tokens
+，辅助 API 仍可能成为盲区
+放大共享资源竞争
+decode、parser、logprob 转换与 JSON 序列化在 API 前端或后处理服务执行
+正常请求排队、延迟升高或超时
+推高边缘层成本
+大响应还会经过 ASGI worker、代理缓冲、访问日志和出口网络
+网关排队、可观测性成本或带宽争用
+扩大凭据泄露影响
+低权限凭据未必能读取敏感数据，却可能访问未隔离的辅助路由
+一枚泄露凭据成为可用性风险
+2.4 三类需要重点审查的部署
+应优先盘点三类部署：derender 与生成流量共用前端和配额的多租户模型网关；被 Ingress、网关或服务网格一并发布的 scale-out 辅助路由；以及普通 API key 或服务身份可访问全部
+/v1/*
+路由的环境。它们分别对应共享可用性、路由暴露和凭据影响面扩大。
+2.5 从输入到业务影响的传导链
+前半段的路由、schema 与处理函数有源码依据；后半段则是需要结合部署拓扑与监控验证的影响推断。两者必须分开看。
+三、攻击面建模：低权限接口如何变成可用性风险
+前两章已经说明：CVE-2026-71486 不是代码执行或数据泄露问题，而是认证后可用性风险。要判断它在真实环境中的价值，关键不在于“payload 能不能写得很大”，而在于 derender 路由是否处在共享资源边界上，以及调用者能否用低权限身份触达这条边界。
+下面将抽象的资源消耗问题落到部署场景。所有结论都有前提：旧版 vLLM、可达的 derender 路由、调用权限和不足的端点级限额同时存在时，攻击面才完整。
+3.1 攻击者画像
+对这个漏洞而言，攻击者不需要控制模型、不需要构造特殊 token，也不需要能读取其他租户数据。更现实的画像通常是“能调用 API，但不应被允许无限消耗共享后处理资源”的主体。
+攻击者类型
+典型来源
+需要关注的原因
+外部低权限租户
+多租户模型网关、开放平台、按 key 计费的推理服务
+权限合法，但其请求可能与其他租户共享 worker、代理和带宽
+内部普通服务
+内部调用方、自动化任务、评测平台或批处理 worker
+内部网络可达常被误当
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

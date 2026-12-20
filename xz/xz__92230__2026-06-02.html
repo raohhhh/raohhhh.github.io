@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI辅助下的银狐样本分析实战（二） - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>AI辅助下的银狐样本分析实战（二）</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-06-02
+ · 作者：Wandering · <a href="https://xz.aliyun.com/news/92230" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、防御规避、恶意进程检测、权限提升、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+本文为银狐木马样本分析系列第二篇。银狐是长期针对中国用户的黑产远控木马家族，惯于伪装成正常软件投递，失陷后劫持微信等通讯工具进行广告群发与诈骗牟利。2026年5月8日15:16，受害者电脑再次失陷，黑客利用其微信向群组群发广告，与上次感染行为高度一致，但本次未沿用上次的&#34;服务项后门&#34;持久化方式，而是改用启动目录LNK+搜狗输入法白利用的组合。
+
+二、时间线
+- 2026.5.8 15:16：受害者发现电脑再次被黑，微信群发广告
+- 2026年5月：主机排查（7045服务安装日志、计划任务、启动目录、netstat -anob外联排查、威胁情报比对、ProcessMonitor行为监控），确认外联进程为伪装的sgfeedbackhelper.exe
+- 2026年5-6月：IDA静态逆向hwsignature.dll、AES解密payload、UTF-16LE字符串提取C2配置、Win10虚拟机复现验证、AI辅助逆向分析双进程逻辑
+- 2026-06-02：文章发布
+
+三、攻击原理（核心：DLL侧加载/白加黑）
+1. 白利用载体：搜狗输入法官方签名程序sgfeedbackhelper.exe（签名者Beijing Sogou Technology Development Co., Ltd.，运行时通过CheckSig3~CheckSig10自校验签名），其IAT静态导入同级目录HWSignature.dll的GenHWID函数
+2. DLL侧加载：攻击者将恶意hwsignature.dll（577MB）置于同级目录，利用DLL搜索顺序优先从EXE所在目录加载的特性实现侧加载
+3. 反沙箱膨胀：真实PE代码仅554KB，0x8AA00~0x2268AA00填充约550MB NULL字节，尾部保留Authenticode证书，Windows仍可验证签名同时规避沙箱
+4. 导出函数陷阱：GenHWID/DLLGenHWID/GetDllVersionA均为Sleep(INFINITE)，EXE调用后UI线程永久挂起，恶意逻辑已在DllMain创建的线程中执行，进程存活但无可疑窗口行为
+5. Payload加密：AES-128-CBC，密钥&#34;123&#34;零填充至16字节，IV全零；asvv.txt解密为RAT DLL（446,480字节），shouhu.txt解密为守护进程EXE（733,200字节）
+6. 双进程架构：sgfeedbackhelper.exe（LNK无参数启动）走C2主逻辑，通过ShellExecuteW携带随机6字符参数（a-zA-Z 52字符集）启动二进制完全一致的sgfeedbackhelperz.exe，后者命中&#34;恰好1个命令行参数&#34;分支（v88&amp;0xFFFFFFFC==4）执行安全对抗后ExitProcess退出，实现高风险操作进程隔离，随机参数用于规避固定命令行特征检测
+
+四、攻击详情
+1. 持久化：通过SHGetSpecialFolderPath(CSIDL_STARTUP)获取启动目录，COM IShellLink接口创建LNK指向伪装路径&#34;C:\Program Files\SogouInput\15.12.0.2855\ExW38bJm\sgfeedbackhelper.exe&#34;；检测到360系列进程时跳过部分持久化操作
+2. 权限提升：加载advpack.dll调用IsNTAdmin检查管理员权限，非管理员时执行UAC提权尝试（sub_100190A0）后退出
+3. 防御规避：
+- 禁用UAC：写HKLM\...\Policies\System\EnableLUA=0（Win10/Win11均成功）
+- 禁用Defender：写DisableAntiSpyware=1（Win10成功，Win11被Tamper Protection内核层拦截，代码不检查RegSetValueExW返回值故攻击者无感知）
+- 360对抗：检测ZhuDongFangYu.exe存在时启动3线程解密&#34;K360\K&#34;数据对抗
+- 反调试：IsDebuggerPresent分支差异化调用路径干扰断点设置
+- 反分析：RAT内嵌Wireshark/Fiddler/ApateDNS/TCPEye/CurrPorts/Process Monitor/Process Explorer/Metascan等分析工具进程检测列表
+- 杀软感知：内嵌中国（360/金山毒霸/火绒/电脑管家/百度卫士/联想管家）、韩国（安博士V3/AYAgent）、巴西及国际主流杀软进程名列表
+4. C2通信：配置以UTF-16LE编码、value:key结构存储，IP逐字符反转混淆（32.022.832.602→206.238.220.23），提取两组C2：206.238.220.23:6666、112.213.106.27:446
+5. RAT功能：系统信息收集（硬盘/内存/系统安装日期/开机时间）、通讯软件监控（QQ/微信/企业微信/钉钉/Telegram）、基于加密配置事件名的互斥量单实例控制
+6. 投递组件：7.exe/12.exe/15.exe自定义加壳投递器、1.zip（ZipCrypto加密）银狐工具包、7z.exe解压部署
+
+五、攻击特征
+1. 目标针对性：杀软列表以中文标注（&#34;微软杀毒&#34;&#34;小红伞&#34;&#34;麦咖啡&#34;）、RAT分组标识直接使用中文&#34;默认&#34;、通讯监控列表几乎全为中国主流办公工具，推断开发者母语为中文，攻击目标明确锁定中国用户
+2. 工程化程度高：合法签名保持+577MB反沙箱膨胀+导出函数陷阱+双进程风险隔离+IP反转混淆+随机命令行参数，多层规避设计环环相扣
+3. 家族延续性：与上次感染行为高度一致（微信群发广告），持久化方式由服务项演化为启动目录LNK，体现攻击者持续迭代
+4. 关于标签匹配的说明：文章虽以&#34;AI辅助&#34;为题，但AI仅作为逆向分析的效率工具（函数定位、逻辑还原），不涉及对AI系统的攻击，故不匹配AI安全类标签；攻击为文件型DLL侧加载而非无文件攻击或系统原生工具滥用（LotL）；无横向移动与APT组织归因内容；密码学部分为传统AES对称加密，与后量子无关</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T21:31:29</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">一、起因
+2026.5.8 15:16，朋友告诉我说他的电脑
+又
+被黑了，黑客
+又
+用他的电脑给微信群里面群发广告
+二、初步排查
+由于这次上线与之前相隔时间不远并且上线后的行为高度一致，我想当然的以为上次清除的不干净，鉴于上次是创建了一个服务项作为后门，所以这里去查询安装新服务的系统日志，筛选id为7045，没有看到可疑的，然后常规排查服务项和计划任务也没有收获，倒是用户的开机自启动目录C:\Users\hp\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup下有两个文件很奇怪
+lnk指向&#34;C:\Program Files\SogouInput\15.12.0.2855\ExW38bJm\sgfeedbackhelper.exe&#34;
+虽然还有一个sgfeedbackhelperz.exe和sgfeedbackhelper.exe长得很像，有点奇怪，但是查看sgfeedbackhelper.exe的属性和签名，好像都没问题
+于是我没有深究这里，开始按最朴素的方式排查-&gt;查外联
+netstat -anob，执行完还真有收获：
+查一下威胁情报
+到这里就确认了外联进程
+sgfeedbackhelper.exe............嘶，这不是刚才那个搜狗程序吗？？？回到&#34;C:\Program Files\SogouInput\15.12.0.2855\ExW38bJm&#34;仔细端详这个sgfeedbackhelper.exe
+签名信息也是一样的，这里没太搞明白，如果exe是正常的那就是有个黑dll，而且大概率里在同级目录下，这里我打开ProcessMonitor尝试查看他的行为
+不看不知道，一看就知道，这又加载了一个dll，但是这是正常的dll，先不管
+但是下面的比较有意思：在C:\Users\hp\AppData\Roaming\Tencent\beacon目录下进行了LockFile和UnLockFileSingle操作，本来看到beacon有点激动，后来了解了一下，Tencent Beacon是腾讯官方出品的一个PC端的数据分析、崩溃上报与遥测SDK，是正常的。
+这里还有一个外联IP，查一下威胁情报：
+这里有点奇怪，不知道为什么会有两个外联IP
+到这里我决定把这个进程杀掉，重新运行，想看一下他在加载的时候到底在哪加载的dll
+简单看了一下没找到，决定先放下，先对后门进行一个清除，后续在IDA里面分析一下，最后在虚拟机里面再仔细观察一下
+三、样本分析
+3.1 sgfeedbackhelper.exe
+sgfeedbackhelper.exe
+是搜狗输入法的&#34;用户反馈助手&#34;程序，具有合法的数字签名：
+签名者：Beijing Sogou Technology Development Co., Ltd.
+PDB路径：
+E:\landun\pinyin_agent\workspace\...\sgfeedbackhelper.pdb
+运行时通过
+CheckSig3
+~
+CheckSig10
+系列函数校验自身签名，验证签名者为 &#34;sogou&#34; / &#34;Beijing Sogou Technology Development Co., Ltd.&#34;
+该EXE的IAT（导入地址表）静态导入了同级目录下的两个DLL：
+HWSignature.dll
+→ 导入函数GenHWID
+ImageMagik.dll
+→ 导入函数 ImageMagickEx_FreePNGBuffer / ImageMagickEx_SVGToPNGBufferByDpi
+3.2 hwsignature.dll
+hwsignature.dll的大小达到了577MB，显然更可疑，IDA打开hwsignature.dll查看导入表
+发现有bcrypt.dll的调用，而HWSignature.dll从导出函数名看是生成硬件指纹的模块，该功能不需要对称加解密操作，因此导入表中出现的BCrypt系列API是明显异常，由此入手分析。
+在Imports窗口双击BCryptDecrypt跳转到其IAT条目，然后按X查看交叉引用，IDA会列出所有引用了该地址的代码位置，可以快速定位到实际调用它的恶意函数。
+BCryptDecrypt
+的交叉引用指向
+sub_100173B0
+，反编译
+不难看出这是一个解密的函数，而BCryptGenerateSymmetricKey函数的调用说明这是一个对称加解密，从下图可以看出密钥长度是128，且设置了分组链接模式
+对
+sub_100173B0
+再次按X追溯调用者，定位到
+sub_100177B0
+，然后对
+sub_100177B0
+按X最终定位到
+sub_10010B30
+，反编译该函数可以看到：
+这里
+v68
+被设置了字符串
+&#34;123&#34;
+后，作为参数传入了
+sub_100177B0
+：
+而
+sub_100177B0
+又调用了
+sub_100173B0
+，
+sub_100173B0
+内部会把传入参数补零到16字节后用于
+BCryptGenerateSymmetricKey
+——可以合理判断
+&#34;123&#34;
+是解密密钥，asvv.txt是加密数据
+3.3 解密验证
+已知条件：128位对称加密、有分组链接模式、密钥为
+&#34;123&#34;
+。Windows BCrypt支持的128位对称算法中AES最常见，分组链接模式最常用的是CBC和ECB。逐一尝试：
+AES-128-ECB，密钥
+&#34;123&#34;
+补零至16字节 → 仅第一个16字节块解密正确，后续数据损坏
+AES-128-CBC，密钥
+&#34;123&#34;
+补零至16字节，IV为全零 → 全部解密正确，输出为有效PE文件
+最终确认算法为
+AES-128-CBC，密钥 &#34;123&#34; 零填充至16字节，IV全零
+。
+解密
+asvv.txt
+得到PE DLL（446,480字节），解密
+shouhu.txt
+得到PE EXE（733,200字节）。
+3.4 C2地址提取
+解密得到的DLL需要进一步分析其通信目标。
+首先对解密后的DLL提取所有ASCII字符串，未发现任何IP地址格式的内容。在CFF Explorer中查看asvv.dll的节表：
+段名
+大小（文件）
+用途
+.text
+0xB000 (44KB)
+代码
+.rdata
+0x1000 (4KB)
+只读常量
+.data
+0x5D000 (380KB)
+可读写数据
+.data段的体积是代码段的近9倍——对一个44KB代码的DLL来说异常庞大，说明内部嵌入了大量数据内容。
+在CFF Explorer中点击.data节查看其十六进制内容，注意到大面积的如下模式：
+每个可见字符后面紧跟
+00
+字节，这是UTF-16LE编码的特征（ASCII范围的字符在UTF-16LE中高位字节恒为0）。
+这与之前分析hwsignature.dll时的观察一致——IDA反编译中出现的
+L&#34;ChainingMode&#34;
+、
+L&#34;asvv&#34;
+、
+L&#34;123&#34;
+等字面量均带有
+L&#34;&#34;
+前缀，表明该程序框架内部统一使用UTF-16LE（宽字符）处理字符串。既然加载器使用UTF-16LE，其释放的payload中配置数
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

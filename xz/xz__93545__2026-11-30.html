@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>伪装成 Chrome 更新的安卓木马：一台内部设备的取证记录 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>伪装成 Chrome 更新的安卓木马：一台内部设备的取证记录</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-11-30
+ · 作者：小*叔 · <a href="https://xz.aliyun.com/news/93545" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">移动安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、防御规避、恶意进程检测、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：本文是一篇针对内部员工安卓设备的木马取证分析报告，属于典型的主机安全威胁检测与恶意样本分析场景。事件起因是同事手机上 Chrome 反复弹出&#39;需要更新&#39;提示，实为钓鱼站点 datewithmealways[.]site 伪装的网页弹窗（正规 Chrome 更新走应用商店，不会在浏览器内弹页）。用户被诱导下载伪装成 Chrome 更新的超大体积 APK，经特征比对定性为 DragonDoll 家族安卓木马 9.3 版。该家族由 GitHub 账号 kesmanta24（kesmantes52@outlook.com 注册）分发，钓鱼站点支持 34 种语言本地化投放，C2 使用俄罗斯托管基础设施，呈现明显的产品化、按地域投放特征。
+
+时间线：2026-03-06 至 2026-05-06 为 GitHub 投放账号活跃期，两个月上传约 150 个同族样本（含 9.3 与 9.4 两个版本）；2026 年 8 月有公开分析描述同款&#39;Chrome 更新&#39;钓鱼手法，且 C2 域名 channelzones[.]co 与公开 IOC 重合；2026-11-30 文章发布时内部设备感染事件已完成取证，本次样本为 9.3 版本（未含 9.4 新增的 SOCKS5 隧道等高危功能）。
+
+攻击原理：四级加载链——钓鱼页 → 一级释放器 APK（申请 REQUEST_INSTALL_PACKAGES，用 PackageInstaller 安装二级包 K3iwv7VF.apk，同时 WebView 加载多语言诱饵页按安装状态切换&#39;正在更新/更新完成&#39;）→ 二级包 System.loadLibrary 加载原生库 crypto_4775h3（全部权限预挂给&#39;未来才落盘&#39;的载荷包名 com.me4dymbu.ysbf4ghb）→ 原生库通过三道反分析门槛后用 AES-256-GCM 两级解密（中间产物伪装成 json 扩展名的库文件）→ 最终载荷获得执行权。通信协议：上行 OkHttp3、下行 Socket.IO 长连接；数据用 AES-256-CBC 加密，会话密钥每设备随机生成并经 RSA-OAEP 封装传输，仅注册握手四步中第一步为明文；下行以三个 8 位十六进制事件名（fe78a618/bdb22236/e019c6a0）分发 Action/ScreenView/Task 三类命令。
+
+攻击详情：载荷为模块化恶意服务架构——bgs（后台采集上报）、wbs（C2 下行处理）、acs（27 种语言权限索取）、mpsr（MediaProjection 截屏）、msrv（VNC 主调度）、ntfy（通知拦截）、acss（无障碍服务，绝大多数命令执行者）等，服务间经 MMKV 传递密钥与设备标识。具备 43+ 条 Task 命令：VNC/HVNC 远控（基于 droidVNC-NG 改造，HVNC 纯读 UI 树实现用户无感远控）、PIN_SOLVER/PIN_SOLVER2 注入设备解锁凭据（文本密码注入+图案锁滑动模拟）、覆盖层注入（按需下发伪造银行登录页，HTML 伪装成 .so 落盘于 filesDir/ov1/）、短信/通话/联系人删除（反取证）、应用隐藏、群发短信、通话控制等。对 Signal/Telegram/WhatsApp 硬编码 ViewID 专项采集聊天记录，其余 IM 走递归通用提取；注册 12 个广播接收器持续采集设备状态，数据落地 SQLite 库 device_status.db（6 张表），为取证保留了攻击者实际获取范围的本地副本。
+
+防御规避（核心匹配点）：①BadPack 篡改 ZIP 头——将 APK 内 ZIP 条目的 Encrypted 标志位置 1，令 unzip/apktool/jadx 等自动化工具直接解包失败，零成本筛掉自动化流水线与沙箱，需手工清零本地文件头与中央目录标志位才能继续分析；②原生库 LLVM 双层混淆（MBA 混合布尔算术 + CFF 控制流平坦化）；③反动态分析三门槛——调试态/Frida 注入检测、强制联网校验（离线不解密，沙箱无出网能力则误判&#39;无行为&#39;）、关键字符串 8 字节密钥多套变体 XOR；④同形字伪装——通知渠道名 Chrᴏme 中 o 为 Unicode U+1D0F，肉眼无异但字符串匹配失效；⑤文件伪装与&#39;本体裸奔&#39;策略——注入 HTML 伪装 .so 扩展名，载荷本体几乎不混淆（对抗成本集中在必经的 .so 关卡）；⑥用户规避——HIDE_ICON 隐藏图标、黑屏覆盖层（屏幕全黑禁触摸但后台继续操作）。ATT&amp;CK 对应 T1628.002、T1406、T1406.002 等。
+
+持久化（核心匹配点）：前台持久化（T1544 主类常驻后台）；AlarmManager 计划任务调度（T1603）；DeviceAdminReceiver 跟踪密码输入与锁屏事件；REQUEST_INSTALL_PACKAGES 支撑二级包自落地；9.4 版进一步为多数方法与接收器加 JobScheduler，提升设备重启后的存活率。
+
+主机威胁检测/恶意进程检测（核心匹配点）：全文按取证顺序展开（用户异常报告→导出下载目录与安装记录→特征比对定性→逆向分析），并给出家族指纹与主机 IOC——包名 com.me4dymbu.ysbf4ghb、filesDir/ov1/ 下 .so 扩展名 HTML、device_status.db 三张表、Chrᴏme 通知渠道、AmdroidManifest.xml 拼写错误（Android→Amdroid）与常量 a5_type（s 误敲为 5）、释放器特征类名 InstallDropSession/PermissionPollService/PkgAddedReceiver/PkgPollService；同时给出四段防守拦截点：域名封禁与浏览器下载拦截、禁止未知来源安装（唯一需用户授权处）、应用内原生库落地检测、安装时权限异常告警（短信+无障碍+屏幕录制同时申请即可疑）。
+
+攻击特征：多语言产品化投放（诱饵页 34 种语言、权限提示 27 种语言）；反取证命令集专门删除银行验证码短信与客服通话记录，使机主事后无从察觉；9.4 版新增 SOCKS5 隧道（START_SOCKS_TUNNEL），手机可由&#39;被监控终端&#39;变为&#39;进入内网的跳板&#39;，构成横向移动风险预警（本次 9.3 未启用）；溯源链条完整——GitHub 账号→钓鱼站 datewithmealways[.]site/.online 与 digitaladstracking[.]com→C2 channelzones.co（94.103.83.127，俄罗斯 Hosting technology LTD）；样本族共 148 个 SHA-256。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T18:28:32</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">一、发现
+线索来自一件看着很小的事：有同事反映手机上的 Chrome 一直提示&#34;需要更新&#34;，点了好几次都在转圈，问是不是网络策略把更新源拦了。
+这个描述有两处不对劲。一是 Chrome 的版本更新走应用商店，不会在浏览器里弹页面；二是同事说那个提示&#34;是网页的样子，不像 Chrome 自己的弹窗&#34;。我们请对方先不要卸载、不要清理，把手机接到取证工作站，导出了下载目录、
+/sdcard/Android/data
+下的可疑目录以及安装记录。
+提取结果印证了判断：下载目录里躺着一个
+Chrome.apk
+，体积远大于正常的 Chrome 安装包，下载来源是浏览器里打开的
+datewithmealways[.]site
+；系统设置里&#34;安装未知应用&#34;已经对该浏览器放开；而
+无障碍服务列表里没有可疑条目
+——这一点后来决定了这次事件的实际损失上限。
+样本拿到后，第一件事不是拆包，而是查它是不是&#34;老熟人&#34;。比对下来几个特征全部对上：落地方式与 2026 年 8 月一份公开分析描述的&#34;Chrome 更新&#34;钓鱼一致；配置里的 C2 域名
+channelzones[.]co
+与公开 IOC 重合；释放器里几个有辨识度的类名（
+InstallDropSession
+、
+PermissionPollService
+、
+PkgAddedReceiver
+、
+PkgPollService
+）一字不差。据此定性为
+DragonDoll，版本 9.3
+。
+有个细节值得记一笔：一级包的清单文件名是
+AmdroidManifest.xml
+——
+Android
+拼成了
+Amdroid
+。这类错字在野外样本里通常是开发者手滑，但在这里变成了好用的指纹：同族样本几乎都带这个错字。
+下面的内容按我们的取证顺序展开：先讲怎么把包装开，再看这条链怎么走，最后说这个载荷能干什么。
+二、加载链
+拿到样本的第一步就卡住了。
+unzip
+、
+apktool d
+全部失败，报的是&#34;条目已加密&#34;——但样本根本没有加密。
+APK 本质上是 ZIP 归档。投放者改了 ZIP 头里的
+Flags
+字段，把
+Encrypted
+标志位置了 1，解包器读到这一位就会索要密码，或者干脆放弃。这是 Unit42 记录过的 Tampered Headers（BadPack）手法：成本几乎为零，却能挡住绝大多数自动化流水线和沙箱。
+把标志位改回原值，分析才能往下走：
+python3 -c &#34;import re; f=open(&#39;file.apk&#39;, &#39;rb&#39;); d=bytearray(f.read()); f.close(); [d.__setitem__(m.start()+6, 0) for m in re.finditer(b&#39;\x50\x4b\x03\x04&#39;, d)]; [d.__setitem__(m.start()+8, 0) for m in re.finditer(b&#39;\x50\x4b\x01\x02&#39;, d)]; open(&#39;fixed.apk&#39;, &#39;wb&#39;).write(d)&#34;
+脚本做两件事：把所有本地文件头（
+50 4b 03 04
+）第 6 字节起的通用标志位清零，再把所有中央目录项（
+50 4b 01 02
+）第 8 字节起对应的标志位清零。修完之后
+apktool
+、
+jadx
+都能正常处理。
+我们对这一步的判断是：
+它不解决免杀，只负责筛人
+。真正的对抗在后面两层（LLVM 混淆的原生库、非标准解密链）。改 ZIP 头只是把&#34;随手点开看看&#34;的人筛掉，留下愿意手工修头的人——而这些人通常时间有限。
+解开包，第一眼看到的是清单里一条关键申请：
+android.permission.REQUEST_INSTALL_PACKAGES
+。这条权限允许应用请求安装额外的包，正常应用用它做自升级，恶意软件用它做二级落地。
+图 1. 启动即进入伪装界面，看不出是第三方应用
+图 2. 清单里的权限，
+REQUEST_INSTALL_PACKAGES
+是整条链的起点
+主方法执行的逻辑很短：用
+PackageInstaller
+从自己的资源里取出
+K3iwv7VF.apk
+并安装；同时用一个 WebView 加载名为
+horror.html
+的诱饵页。这个页面会根据载荷是否已安装切换内容——没装就显示&#34;正在更新&#34;，装了就显示&#34;更新完成&#34;。
+图 3. 安装状态决定诱饵页显示什么
+页面还读两个值：
+navigator.userLanguage
+和
+navigator.language
+。按界面语言切换文案，内置
+34 种语言
+模板，包括俄语、乌克兰语、韩语、日语、中文、希伯来语、波斯语和阿拉伯语。这不是顺手做了个国际化，是明确按地域投放的产品化设计。
+图 4. 同一份 HTML 的俄语渲染结果
+打开
+K3iwv7VF.apk
+，清单里申请了大量权限，但主方法只做了一件事：
+System.loadLibrary
+加载
+crypto_4775h3
+。
+图 5. 权限申请得很齐全，但一个都没用上
+这里有个反直觉的地方：所有权限都挂在类
+com.me4dymbu.ysbf4ghb
+下，而这个包
+根本不在这个 APK 里
+。也就是说，权限是提前给&#34;未来会出现的那个包&#34;申请的——只有载荷真正落盘、包名对得上时，这批权限才会生效。到这里我们才敢下判断：真正的逻辑不在 Java 层，在原生库。
+这个 .so 就是释放器，只管三件事：校验环境、解密资源、交出控制权。解密用标准 AES-256-GCM，密文放在应用资源里。两层 LLVM 混淆把分析难度抬高了一截：混合布尔算术（MBA）把简单运算改写成难以化简的等价式，控制流平坦化（CFF）把函数拆成状态机。这两层不影响&#34;能不能读&#34;，只影响&#34;读得多慢&#34;。
+更麻烦的是三道门槛，任何一道不过就不解密：一是检查是否处于调试状态、是否挂着 Frida 一类的注入框架；二是强制联网检查，
+离线就不再解密
+；三是关键字符串以 8 字节密钥做了多套变体 XOR。
+第二道门槛值得单独说：这意味着在飞行模式或断网环境里做动态分析，会得到一个&#34;什么都不干&#34;的样本；如果沙箱没有出网能力，结论会是&#34;无行为&#34;。
+通过门槛后，.so 解密出
+config_[0-9a-z]{6,8}_[0-9a-z]{2,4}.json
+——扩展名是 json，内容其实又是一个库。这个二级库与一级同构，再解一次，得到真正的载荷 APK，然后加载包
+com.me4dymbu.ysbf4ghb
+，把执行权交给
+x1
+。
+整条链一共四个文件，缺一不可：
+图 6. 加载链全景（重绘）：诱饵包 → 一级释放器 → 原生库 → 两级解密 → 载荷
+从防守方看，可拦的点也很清楚：第一段靠域名封禁与浏览器下载拦截；第二段靠&#34;禁止未知来源安装&#34;——这是唯一需要用户点&#34;允许&#34;的地方；第三段靠应用内原生库落地检测；第四段靠安装时的权限异常告警，短信、无障碍、屏幕录制同时申请，本身就够可疑。
+三、载荷
+载荷从
+x1.onCreate
+进入。启动时先检查网络，然后把一串服务和定时任务拉起来。整体是模块化架构，核心组件有这么几个：
+bgs
+（
+BackgroundService
+）。整理采集数据并发
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

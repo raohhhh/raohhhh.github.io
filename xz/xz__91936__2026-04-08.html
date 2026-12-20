@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CVE-2026-22738：Spring AI SimpleVectorStore 中的 SpEL 注入导致远程代码执行漏洞分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>CVE-2026-22738：Spring AI SimpleVectorStore 中的 SpEL 注入导致远程代码执行漏洞分析</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：CVE-2026-22738-Spring AI SimpleVectorStore 中的 SpEL 注入导致远程代码执行漏洞分析</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-04-08
+ · 作者：rockmelodies · <a href="https://xz.aliyun.com/news/91936" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+该文章深度分析了 CVE-2026-22738，这是 Spring AI 框架中 SimpleVectorStore（向量存储）组件的一个严重 SpEL（Spring Expression Language）注入漏洞，CVSS 评分高达 9.8（CRITICAL），分类为 CWE-94（代码注入）与 CWE-917（表达式语言注入）。Spring AI 是构建 AI 应用（RAG 检索增强生成、向量相似度检索）的主流 Java 框架，SimpleVectorStore 是其内置向量存储组件，该漏洞直接构成针对 AI 应用基础设施的攻击面，与 OWASP LLM Top 10 中&#39;向量与嵌入弱点&#39;（Vector and Embedding Weaknesses）风险类别高度相关，属于典型的 AI 系统攻击场景。
+
+二、时间线
+- 受影响版本：spring-ai-core 1.0.0 – 1.0.4、1.1.0-M1 – 1.1.3
+- 修复版本：1.0.5、1.1.4（修复提交 ba9220b22383e430d5f801ce8e4fa01cf9e75f29）
+- 文章发布日期：2026-04-08，属于漏洞修复后的深度复盘分析
+
+三、攻击原理
+1. 漏洞根源：SimpleVectorStore 的 doFilterPredicate 方法在评估过滤表达式时使用了 StandardEvaluationContext 而非安全的 SimpleEvaluationContext。前者公开完整 SpEL 功能，支持 Java 类型引用 T(Type)、反射调用、任意构造器解析等危险能力。
+2. 注入路径：当应用将用户输入（如 filterKey）作为向量检索过滤表达式的键（key）时，FilterExpressionConverter 会将用户控制的 key 直接拼接进 SpEL 表达式字符串（如 #metadata[&#39;key&#39;] == &#39;value&#39;），全程不做任何转义或校验。
+3. RCE 实现：攻击者构造恶意 filterKey（URL 解码后为 &#34;&#39; ] + T(java.lang.Runtime).getRuntime().exec(&#39;calc&#39;) + #metadata[&#39;&#34;），闭合原有 #metadata[&#39;...&#39;] 字符串上下文后注入任意 SpEL 代码，通过 T(java.lang.Runtime) 类类型表达式调用 getRuntime().exec() 执行任意系统命令。
+
+四、攻击详情
+- 攻击入口：向使用 SimpleVectorStore 的 AI 应用检索接口（如 GET /search?filterKey=...&amp;filterValue=...）发送恶意请求，全程无需身份验证。
+- 漏洞调用链：vectorStore.similaritySearch() → AbstractObservationVectorStore.similaritySearch()（经 Observation.openScope() 观测作用域）→ doSimilaritySearch() → doFilterPredicate() → SpelExpressionParser 解析并求值。
+- 危险上下文机制：StandardEvaluationContext 懒加载多个高危组件——ReflectivePropertyAccessor（反射读写任意对象属性，可访问私有字段）、ReflectiveConstructorResolver（可 new 任意对象如 ProcessBuilder、FileWriter）、ReflectiveMethodResolver（可调用任意公共/静态方法）、TypeLocator（可定位任意类）。
+- 绕过技术：文章系统梳理了多种 SpEL 注入 Bypass 手法，包括：反射调用链（getClass().forName()）、字符串拼接绕过正则过滤（如 &#34;java.l&#34;+&#34;ang.Ru&#34;+&#34;ntime&#34; 分段拼接）、通过 new String(new byte[]{...}) 或 Character.toString().concat() 动态生成命令字符串绕过命令过滤与 URL 编码。
+
+五、攻击特征
+- CVSS 向量 CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H：网络远程可利用、攻击复杂度低、无需认证（PR:N）、无需用户交互、机密性/完整性/可用性影响均为高，可导致 AI 应用服务器完全沦陷。
+- 触发前提：仅当应用使用 SimpleVectorStore 且将用户输入作为过滤表达式键传递时才受影响，具有明确的组件依赖性。
+- 攻击目标特征：瞄准 AI 应用（RAG/向量检索服务）的元数据过滤功能，利用 AI 框架中表达式评估与用户输入的信任边界缺失，是针对 AI 供应链/框架层的典型攻击，而非针对模型本身的对抗攻击，也非提示词注入或 Agent 滥用类问题。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T22:18:08</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>CVE-2026-22738-Spring AI SimpleVectorStore 中的 SpEL 注入导致远程代码执行漏洞分析</p>
+    <div class="analysis" style="white-space:pre-wrap;">前言
+SpEL简介
+Spring Expression Language（SpEL）是一种功能强大的表达式语言，支持在运行时查询和操作对象图。语法类似 OGNL、MVEL 和 JBoss EL，提供了方法调用和字符串模板等便利功能。SpEL 是 Spring 产品组合中表达式评估的基础，但也可以独立使用。
+在 Spring 系列产品中，SpEL 是表达式计算的基础，实现了与 Spring 生态系统所有产品无缝对接。Spring 框架的核心功能之一就是通过依赖注入的方式来管理 Bean 之间的依赖关系，而 SpEL 可以方便快捷的对
+ApplicationContext
+中的 Bean 进行属性的装配和提取。由于它能够在运行时动态分配值，因此可以为我们节省大量 Java 代码。
+SPEL特性
+使用Bean的ID来引用Bean
+可调用方法和访问对象的属性
+可对值进行算数、关系和逻辑运算
+可使用正则表达式进行匹配
+可进行集合操作
+SPEL类类型表达式T(Type)
+在SpEL表达式中，使用
+T(Type)
+运算符会调用类的作用域和方法，即
+可以通过类类型表达式来操作类
+使用
+T(Type)
+来表示
+java.lang.Class
+实例，Type必须是类全限定名，
+java.lang
+包下的类除外，因为SpEL已经内置了该包，因此该包下的类可以不指定包名。类类型表达式还可以访问类的静态方法与类静态字段
+eg:
+public class Spel {
+    public static void main(String[] args) {
+        String expression2 = &#34;T(java.lang.Runtime).getRuntime().exec(&#39;calc&#39;)&#34;;
+        ExpressionParser parser = new SpelExpressionParser();;
+        Expression result2 = parser.parseExpression(expression2);
+        System.out.println(result2.getValue(Class.class));
+    }
+}
+在 SpEL 中，
+T(类型)
+运算符用于引用指定类型的
+Class
+对象，相当于获取该类型的运行时类元数据。基于此，我们可以调用
+Runtime
+类的静态方法
+getRuntime()
+获取其实例，进而执行系统命令。
+SPEL表达式用法
+SpEL 的典型使用方式主要有以下三种：
+注解方式
+：通过
+@Value
+注解，例如
+@Value(&#34;#{systemProperties[&#39;user.home&#39;]}&#34;)
+XML 配置方式
+：在 Spring 的 XML 配置文件中使用
+#{...}
+表达式，例如
+&lt;property name=&#34;defaultLocale&#34; value=&#34;#{systemProperties[&#39;user.region&#39;]}&#34; /&gt;
+编程方式
+：在 Java 代码中直接创建
+ExpressionParser
+解析表达式，例如
+new SpelExpressionParser().parseExpression(&#34;...&#34;).getValue()
+这块着重介绍一下第3种
+Expression用法
+后续分析的SpringCVE漏洞都是基于Expression形式的SpEL表达式注入，因此这里单独说明一下该种形式的用法
+Expression用法分为四步：首先构造一个解析器，其次使用解析器去解析字符串表达式，然后构造上下文，最后根据上下文得到表达式运算后的值（其中第三步可以省略）
+ExpressionParser parser = new SpelExpressionParser();
+Expression expression = parser.parseExpression(&#34;(&#39;Hello&#39; + &#39; Drunkbaby&#39;).concat(#end)&#34;);
+EvaluationContext context = new StandardEvaluationContext();
+context.setVariable(&#34;end&#34;, &#34;!&#34;);
+System.out.println(expression.getValue(context));
+应用的示例如下，和xml配置的用法区别为：xml配置解析时，需要界定符
+#{}
+来注明SpEL表达式，而Expression用法，会将传入
+parseExpression
+方法的字符串直接当成SpEL表达式来解析
+​
+public class ExpressionCalc {// 字符串字面量  
+  
+ public static void main(String[] args) {  
+ // 操作类弹计算器，当然java.lang包下的类是可以省略包名的  
+        String spel = &#34;T(java.lang.Runtime).getRuntime().exec(\&#34;calc\&#34;)&#34;;  
+        // String spel = &#34;T(Runtime).getRuntime().exec(\&#34;calc\&#34;)&#34;;  
+        ExpressionParser parser = new SpelExpressionParser();  
+        Expression expression = parser.parseExpression(spel);  
+        System.out.println(expression.getValue());  
+    }  
+}
+具体步骤如下：
+创建解析器：SpEL 使用
+ExpressionParser
+接口表示解析器，提供
+SpelExpressionParser
+默认实现；
+解析表达式：使用
+ExpressionParser
+的
+parseExpression
+来解析相应的表达式为
+Expression
+对象；
+构造上下文：准备比如变量定义等等表达式需要的上下文数据；
+求值：通过
+Expression
+接口的
+getValue
+方法根据上下文获得表达式值；
+SpEL 调用流程：
+创建解析器 → 解析表达式 → 注册变量（可选） → 求值
+SPEL表达式漏洞注入
+漏洞原理
+SimpleEvaluationContext
+和
+StandardEvaluationContext
+是 SpEL 提供的两个
+EvaluationContext
+：
+SimpleEvaluationContext : 针对不需要 SpEL 语言语法的全部范围并且应该受到有意限制的表达式类别，公开 SpEL 语言特性和配置选项的子集。
+StandardEvaluationContext : 公开全套 SpEL 语言功能和配置选项。可以使用它来指定默认的根对象并配置每个可用的评估相关策略。
+SimpleEvaluationContext
+旨在仅支持 SpEL 语言语法的一个子集，不包括 Java 类型引用、
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

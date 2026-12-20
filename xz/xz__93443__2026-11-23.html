@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Microsoft Entra Agent ID 凭据注入与钓鱼攻击链分析及检测 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>Microsoft Entra Agent ID 凭据注入与钓鱼攻击链分析及检测</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-11-23
+ · 作者：wsece · <a href="https://xz.aliyun.com/news/93443" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+Microsoft Entra Agent ID 是微软为 AI 代理（AI Agent）设计的一套独立身份体系，建立在与服务主体相同的对象模型之上，引入了代理蓝图、蓝图主体、代理身份、代理用户等新目录对象，并配套 OAuth 2.0、OBO 及客户端凭据之上的代理专用令牌交换流程。2026 年 11 月后，M365 公告普通 Entra 用户默认可以创建代理蓝图，将原本需要管理员权限的攻击场景扩大到全员。代理身份是 Entra 中有权限的身份，蓝图凭据一旦落地，访问不再依赖任何人的实时认证，构成重大攻击面。
+
+时间线：
+- 2026 年 11 月：M365 发布公告，普通 Entra 用户默认可创建代理蓝图，攻击门槛大幅降低；
+- 2026-11-23：本文发布，系统性披露 Entra Agent ID 对象模型、认证流程、权限体系，并给出凭据注入与钓鱼两条完整攻击链及检测思路。
+
+攻击原理：
+1. 职责三分离：代理身份体系将传统应用的三件事拆给三个对象——谁能创建（蓝图创建权）、谁能配置凭据（蓝图 owner）、谁能授予权限（管理员同意），攻击着力点从夺取单一角色变为分别打击三条线上的薄弱环节。
+2. 凭据集中且不可拆分：凭据只存在于蓝图一处（无法直接加到蓝图主体或代理身份上），支持联合标识凭据、证书/密钥、客户端密码三种类型；蓝图凭据一旦被窃取，其下所有子代理身份一并沦陷。
+3. 两级令牌交换：蓝图凭据先经 client_credentials（携带 fmi_path 指定代理身份 OID，受众为 api://AzureADTokenExchange/.default）换取蓝图主体令牌，再以该令牌作为 client_assertion 换取代理身份令牌，实现&#34;凭据在蓝图、权限在代理身份、日志留代理身份&#34;的分工。
+4. 权限四来源与继承：安全组（含可分配角色组）、Entra ID/Azure RBAC 角色、OAuth2 委派权限、应用角色；蓝图主体上的可继承权限会被所有关联代理身份继承，且仅查看代理身份对象看不到继承权限，需合并蓝图配置与蓝图主体权限综合分析。
+5. 隐蔽的固有权限：蓝图主体令牌中始终存在 AgentIdentity.CreateAsManager（门户与 Graph 均无同意记录），意味着蓝图主体随时可在本租户或受害租户创建新的子代理身份。
+
+攻击详情：
+案例一（凭据注入→全局管理员提权）：
+1. 攻击者先拿下宿主应用已登录会话，获取 Azure Portal 的 refresh token；
+2. 借该 refresh token 换取&#34;应用注册&#34; blade（Microsoft_AAD_RegisteredApps）的 Graph 访问令牌；
+3. 调用 /applications/&lt;blueprint-id&gt;/addPassword 为蓝图添加密码凭据，取回 secretText，凭此可直接冒充蓝图本身；
+4. 用蓝图 secret 执行两级令牌交换，指定目标子代理身份，换出携带继承权限的代理身份令牌；
+5. 利用继承的 RoleAssignmentSchedule.ReadWrite.Directory 权限直接分配 Entra ID 角色，将自己提升为 Global Administrator，实现租户沦陷。
+
+案例二（同意钓鱼→跨租户代理身份植入）：
+1. 攻击者在已控制租户配置多租户代理蓝图，填入所需权限并对 Graph 开 allAllowed 允许继承；
+2. 构造携带蓝图应用 ID 的 adminconsent 同意钓鱼链接，发送给受害组织管理员；
+3. 管理员点击同意（需两次：本租户创建蓝图主体+授权权限），受害租户中出现蓝图主体；
+4. 攻击者用蓝图凭据（凭据在原租户管理）登录蓝图主体，利用令牌中固有的 AgentIdentity.CreateAsManager 在受害租户创建子代理身份；
+5. 继承权限激活，攻击者获得如 Group.Read.All 等受害租户访问权限。
+
+攻击特征：
+1. 权限限制缺口大：作者实测 79 个资源、1041 项权限，97 项被拦截、944 项照过，其中含 6 项危险级 Graph 应用权限；Application.ReadWrite.All 被封但 Application.ReadUpdate.All 仍可授予，加凭据、改应用对象同样可行；ADSynchronization.ReadWrite.All 亦可授予代理身份。
+2. 角色白名单不完整：全局管理员、特权角色管理员、用户管理员受限，但 Exchange/SharePoint/M365 管理员仍可授予；Azure RBAC 角色基本无限制，代理身份可持有 Azure 资源特权权限。
+3. 日志与令牌特征：令牌 oid 声明引用蓝图主体，审核日志记录为&#34;由代理标识蓝图主体执行&#34;，是防御方关键检测锚点。
+4. 跨租户能力：多租户蓝图可在对方租户实例化蓝图主体并生成本地代理身份，代理身份本身始终单租户；可继承权限跨租户照常生效。
+5. 权限配置分散于四个位置（蓝图 required resource access、蓝图 inheritable permission、蓝图主体、代理身份），实际生效权限审计难度显著提升。
+6. 攻击链末端依赖 RoleAssignmentSchedule.ReadWrite.Directory 等 Graph 权限完成权限提升，属于典型的云身份平台提权路径，且代理用户对象外观与普通用户无异，进一步增加检测难度。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T18:42:47</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">前言
+Entra Agent ID 是微软给 AI agent 用的一套身份体系。M365 发布了公告说 11月后普通 Entra 用户默认可以创建代理蓝图，这就把某些攻击场景所需要的管理员权限扩大到了全员。
+代理身份是 Entra 里有权限身份， 一旦有人在租户里建起蓝图并配上凭据，凭据一旦落地，访问不再依赖任何人的实时认证，本文从基础知识点入手用完整的攻击链展示：这个载体是怎么被建起来的、权限是怎么流到它身上的、 以及防御方在哪些环节还能看见它。
+Entra Agent ID
+在 Entra ID 里，Microsoft Entra Agent ID为 AI 代理设计了一套独立的身份体系。它建立在与服务主体（service principal）相同的对象模型之上，同时加入了一组新的目录对象和它们之间的关联关系：agent blueprints, blueprint principals, agent&#39;s identities, 以及可选的 agent user。并配套 OAuth 2.0、OBO 与客户端凭据之上的代理专用令牌交换流程。
+站在安全的立场上，光判断租户里有没有这类 AI 代理还不够。更需要弄明白的是，代理身份和传统服务主体（比如企业应用）到底哪里不同。具体来说，就是控制权归谁、凭据由谁持有并以何种方式完成认证、它最终能触达哪些资源。
+本篇不打算逐个讲明白 Entra Agent ID 的所有对象和认证流程，这里只是简单过一遍这些概念，让读者有个基本背景，为后文的安全分析提供必要的概念背景。
+01 对象模型
+1.1 四个新对象
+Microsoft 通过 Entra Agent ID 为 Entra ID 引入了新的对象、新的关联方式。这些跟以前那种先注册应用、再变成企业应用的模型不一样。以前传统的模型很直白：应用注册负责管这个应用是什么，企业应用负责管它在这个租户里是谁，两句话就说完了。现在换成 Entra Agent ID，层级就多起来了。到底牵涉哪几个东西，依具体场景而定，可能包括代理蓝图、蓝图主体、一个或多个代理身份，以及可选的代理用户。
+关系如下图：
+1）Agent identity blueprint（代理蓝图）
+可以把蓝图理解成一张模板：代理身份照着它来生成，而凭据、需要访问哪些资源这类全局设置，都放在蓝图里，其实就跟传统模型里应用注册承担的角色差不多
+官方定义：代理标识蓝图是 Microsoft Entra ID 中的一个对象，用作创建代理标识的模板，参考
+Microsoft Entra Agent ID | agent-blueprint
+2）blueprint principa（蓝图主体）
+蓝图主体可以理解为蓝图落地到某个租户后的那份实例。它是替这张蓝图来管下面那批代理身份的，自己不当代理身份。
+官方定义：表示特定租户中是否存在代理标识蓝图，令牌的
+oid
+声明引用智能体标识蓝图主体在审核日志中记录为由代理标识蓝图主体执行，参考
+Microsoft Entra Agent ID | agent-blueprint
+代理身份按需创建，代理用户在其上再叠加一层。那么两个身份对象就会分别产生代理实例：代理身份和代理用户。
+3）agent identity（代理身份）
+AI 代理去访问不同系统时，用来完成认证的那个主账户，就是代理身份。一个蓝图主体底下可以带好几个代理身份，不限于一个。
+官方定义：其蓝图定义身份验证设置，并持有所有客户端凭据凭据是在蓝图上配置的，而不是代理标识。
+参考
+https://learn.microsoft.com/zh-cn/entra/agent-id/agent-identities
+4）agent&#39;s user（代理用户）
+除了主账户之外，AI 代理还可以选用一个附加账户去访问各类系统，这就是代理用户。它只在代理需要访问那些要求用户对象的系统（如邮箱、Teams）时才必要，并且与代理身份严格一对一。
+官方定义：代理的用户帐户表示 Microsoft Entra 中的用户标识子类型与代理标识 1:1 映射接收具有声明
+idtyp=user
+的令牌，参考
+了解 Microsoft Entra 智能体 ID 中的智能体用户帐户 - Microsoft Entra Agent ID | agent-users
+1.2 蓝图创建的流程
+1、 Entra 管理中心创建蓝图
+2、蓝图创建时自动生成蓝图主体；代理身份需另建
+3、每个代理身份可以拥有一个代理用户。目前还无法在 Entra 管理中心创建代理用户。只有使用包含至少一个必需权限的令牌，通过调用
+/beta/users/microsoft.graph.agentUser
+Microsoft Graph API 端点，才能创建代理用户账户。
+对该端点的一个 POST 请求示例
+POST /beta/users/microsoft.graph.agentUser HTTP/2
+Host: graph.microsoft.com
+Content-Type: application/json
+Authorization: Bearer eyJ...
+
+{
+  &#34;accountEnabled&#34;: true,
+  &#34;displayName&#34;: &#34;Agent User Identity&#34;,
+  &#34;mailNickname&#34;: &#34;AgentUser&#34;,
+  &#34;userPrincipalName&#34;: &#34;agentuser@[domain]&#34;,
+  &#34;identityParentId&#34;: &#34;[Agent_Identity_Object_ID]&#34;
+}
+4、总体信息如下:
+1.3 凭据为何只存在于蓝图
+1、跟老的企业应用那套相比，不同的点是：凭据只放在蓝图这一个地方。
+2、这些新对象所支持的凭据类型有3种：
+1）Federated credentials（联合标识凭据）
+2）Certificates / cryptographic keys（证书或加密密钥）
+3）Client secrets（客户端密码）
+3、尝试过直接往
+蓝图主体
+或
+代理身份
+上加凭据，是加不上的
+02 认证令牌
+2.1 三种认证流程
+Autonomous app OAuth flow（自主应用流）代理以自身身份运行，只取应用权限
+On-behalf-of OAuth flow（代表流）代理代表已登录用户行事，取委派权限
+Agent&#39;s user account OAuth flow（代理用户流）以代理专属用户账户的身份行事
+三种流程都建立在两级令牌交换上。
+2.2 两级令牌交换过程
+Entra Agent ID 这套专属的认证流程的关键在于，代理不再自己持有凭据直接换令牌，改走两级令牌交换（由蓝图代认证，再由代理身份完成访问资源）。
+第一步交换 Blueprint principal token
+该蓝图的身份凭证被用于
+client_credentials
+操作，以获取作为蓝图主体身份的令牌。其中一个属性(
+fmi_path
+)用于指定令牌所对应代理对象的 ID（OID）。这个令牌的接收者为
+api://AzureADTokenExchan
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

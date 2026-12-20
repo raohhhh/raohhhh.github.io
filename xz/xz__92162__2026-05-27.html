@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Linux内核漏洞分析之CVE-2025-39682 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>Linux内核漏洞分析之CVE-2025-39682</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-05-27
+ · 作者：用户662gjNPWLn · <a href="https://xz.aliyun.com/news/92162" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：权限提升        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+本文分析CVE-2025-39682，是Linux内核kTLS（内核TLS卸载）子系统的UAF（Use-After-Free，释放后使用）漏洞，影响Linux Kernel &lt; v6.17版本，利用效果为本地提权（LPE）。该漏洞实际上是CVE-2024-58239的修复不完全版本：原补丁（fdfbaec5923d9359698cbb286bc0deadbb717504）忽略了非data类型record长度为0的场景，当copied值为0时产生逻辑短路，绕过了control != TLS_RECORD_TYPE_DATA这条检查，最终由补丁62708b9452f8eb77513115b17c4f8d1a22ebf843完整修复。
+
+时间线：
+- CVE-2024-58239：最初的kTLS UAF漏洞，修复补丁不完整
+- CVE-2025-39682：原补丁的逻辑绕过变种，由补丁62708b9452f8eb77513115b17c4f8d1a22ebf843完整修复
+- 复现环境：qemu + linux kernel v6.16（作者在已修复的6.12.67版本上反向patch构造出漏洞环境），运行PoC即可触发KASAN报告
+- 文章发布日期：2026-05-27
+
+攻击原理：
+漏洞本质是kTLS接收路径零拷贝解密中的UAF。当ktls使用zc（zero-copy，零拷贝）解密时，内核不会额外分配新的skb，而是通过tls_rx_rec_wait -&gt; tls_strp_msg_load -&gt; tls_strp_load_anchor_with_queue调用链将接收队列上原有的skb加载到strp-&gt;anchor引用上直接复用；解密完成后tls_rx_rec_done会释放该引用。而在tls_sw_recvmsg中，当record的content type与已记录的control不一致时，处理逻辑是通过__skb_queue_tail将darg.skb（zc路径下即strp-&gt;anchor）放入ctx-&gt;rx_list等待下次接收读取。由于此时该skb内存已被tls_rx_rec_done释放，已释放内存的引用残留在rx_list中，形成UAF。代码中DEBUG_NET_WARN_ON_ONCE(darg.zc)的告警也表明zc路径本不应进入该分支。
+
+攻击详情：
+PoC在本地回环地址上建立TCP连接并启用kTLS（TLS 1.2 + AES-CCM-128），通过三个record触发漏洞：
+1. 发送record 1（data类型，明文Hello world）与record 2（非data类型0x16，明文为空）；
+2. 第一次read：处理data record并初始化control为TLS_RECORD_TYPE_DATA；处理非data record时因类型不一致，其skb被加入rx_list；
+3. 发送record 3（data类型）；
+4. 第二次recvmsg（走zc零拷贝路径）：优先处理rx_list中的数据，control被置为0x16；因读取长度不足继续读取record 3，再次触发类型不一致分支，此时已释放的strp-&gt;anchor被加入rx_list，造成UAF。
+利用思路：skb的frags数组中含page时，可将skb UAF转化为page UAF，再以data-only方式堆喷filp结构体篡改/etc/passwd，实现本地提权。
+
+攻击特征：
+- 漏洞类型：内核UAF，位于kTLS接收解密路径（tls_sw_recvmsg/tls_decrypt_sg）；
+- 利用前提：攻击者需具备本地代码执行能力（可编译并运行PoC）；
+- 利用效果：本地权限提升；
+- 触发条件：需构造data与非data类型record交替的特定序列，且第二次接收需满足zc零拷贝条件；
+- 检测特征：KASAN可捕获该UAF报告；利用阶段伴随堆喷行为与/etc/passwd文件篡改；
+- 属于典型的补丁修复不完整导致漏洞复活/绕过的案例（CVE-2024-58239 -&gt; CVE-2025-39682）。
+
+匹配说明：文章核心内容为Linux内核本地提权漏洞的原理分析与利用，漏洞利用效果明确为本地提权，利用路径（page UAF -&gt; 堆喷filp -&gt; 篡改/etc/passwd）属于主机安全中权限提升技术范畴，故匹配权限提升标签。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T21:37:37</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">漏洞简介
+漏洞编号
+: CVE-2025-39682
+影响版本
+： Linux Kernel &lt; v6.17
+漏洞产品
+: linux kernel - tls &amp; tls_record_content_type &amp; uaf
+利用效果
+: 本地提权
+注：由于早期内核版本编译有问题，作者并未实测过该漏洞最早受影响的版本，且该漏洞实际上是另一个漏洞的未修复完全版本，作者稍后会在文末详细解释
+​
+环境搭建
+复现环境
+：qemu + linux kernel v6.16
+环境附件：
+bzImage
+复现流程
+： qemu启动patch的内核后，将poc编译传到vm中（或者编译好重新打包文件系统），运行即可触发kasan报告
+注：作者测试的内核是图方便直接在一个已修复版本进行patch的，6.12.67这个版本已修复该漏洞
+​
+漏洞原理
+漏洞的本质是uaf。当ktls使用zc零拷贝时，内核并不会额外分配一个skb而是选择直接复用接收队列上原有的skb，在解密完成后该skb会被直接释放，而在同一解密流中当record类型不一致时，ktls的处理逻辑是将skb放入rx_list中等下一次接收再读取，最终导致释放的内存残留额外引用在rx_list中引发uaf
+​
+漏洞分析
+在
+tls_sw_recvmsg
+函数中有这么一段代码
+err = tls_record_content_type(msg, tls_msg(darg.skb), &amp;control);
+		if (err &lt;= 0) {
+			DEBUG_NET_WARN_ON_ONCE(darg.zc);
+			tls_rx_rec_done(ctx);
+put_on_rx_list_err:
+			__skb_queue_tail(&amp;ctx-&gt;rx_list, darg.skb);
+			goto recv_end;
+		}
+简单理解它的逻辑就是，当处理多个record时，如果当前record的type与之前不一致，则将当前record对应的skb存入rx_list中
+在
+tls_sw_recvmsg
+函数的开头有这么一段代码
+err = process_rx_list(ctx, msg, &amp;control, 0, len, is_peek, &amp;rx_more);
+	if (err &lt; 0)
+		goto end;
+
+	copied = err;
+	if (len &lt;= copied || (copied &amp;&amp; control != TLS_RECORD_TYPE_DATA) || rx_more)
+		goto end;
+就是说当rx_list中有数据时优先读取，如果读取的长度rx_list已经能满足甚至直接就goto end
+结合起来看其实就是，当record的type不一致时存放到rx_list中供下次读取，那么为什么这段代码会引发漏洞呢？其实这条代码也给出了提示DEBUG_NET_WARN_ON_ONCE(darg.zc)
+它想表达的是，如果设置了darg.zc，不应该走到这个路径，为何？
+在tls解密之前有这么一条调用链：
+tls_rx_rec_wait -&gt; tls_strp_msg_load -&gt; tls_strp_load_anchor_with_queue
+最终会将接收队列的一个skb加载到strp-&gt;anchor这条引用中
+进行tls解密时则有这么一条调用链：
+tls_rx_one_record -&gt; tls_decrypt_sw -&gt; tls_decrypt_sg
+不讨论后续具体加密细节，就分析tls_decrypt_sg这个函数
+static int tls_decrypt_sg(struct sock *sk, struct iov_iter *out_iov,
+			  struct scatterlist *out_sg,
+			  struct tls_decrypt_arg *darg)
+{
+	......
+	if (darg-&gt;zc &amp;&amp; (out_iov || out_sg)) {
+		clear_skb = NULL;
+
+		if (out_iov)
+			n_sgout = 1 + tail_pages +
+				iov_iter_npages_cap(out_iov, INT_MAX, data_len);
+		else
+			n_sgout = sg_nents(out_sg);
+	} else {
+		darg-&gt;zc = false;
+
+		clear_skb = tls_alloc_clrtxt_skb(sk, skb, rxm-&gt;full_len);
+		if (!clear_skb)
+			return -ENOMEM;
+
+		n_sgout = 1 + skb_shinfo(clear_skb)-&gt;nr_frags;
+	}
+  ......
+	if (clear_skb) {
+		sg_init_table(sgout, n_sgout);
+		sg_set_buf(&amp;sgout[0], dctx-&gt;aad, prot-&gt;aad_size);
+
+		err = skb_to_sgvec(clear_skb, &amp;sgout[1], prot-&gt;prepend_size,
+				   data_len + prot-&gt;tail_size);
+		if (err &lt; 0)
+			goto exit_free;
+	} else if (out_iov) {
+		sg_init_table(sgout, n_sgout);
+		sg_set_buf(&amp;sgout[0], dctx-&gt;aad, prot-&gt;aad_size);
+
+		err = tls_setup_from_iter(out_iov, data_len, &amp;pages, &amp;sgout[1],
+					  (n_sgout - 1 - tail_pages));
+		if (err &lt; 0)
+			goto exit_free_pages;
+
+		if (prot-&gt;tail_size) {
+			sg_unmark_end(&amp;sgout[pages]);
+			sg_set_buf(&amp;sgout[pages + 1], &amp;dctx-&gt;tail,
+				   prot-&gt;tail_size);
+			sg_mark_end(&amp;sgout[pages + 1]);
+		}
+	} else if (out_sg) {
+		memcpy(sgout, out_sg, n_sgout * sizeof(*sgout));
+	}
+	dctx-&gt;free_sgout = !!pages;
+
+	/* Prepare and submit AEAD request */
+	err = tls_do_decryption(sk, sgin, sgout, dctx-&gt;iv,
+				data_len + prot-&gt;tail_size, aead_req, darg);
+	if (err) {
+		if (darg-&gt;async_done)
+		
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

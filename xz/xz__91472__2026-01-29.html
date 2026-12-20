@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CVE-2026-24779：vLLM多模态解析不一致SSRF后端调用链精解 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>CVE-2026-24779：vLLM多模态解析不一致SSRF后端调用链精解</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-29
+ · 作者：waxia · <a href="https://xz.aliyun.com/news/91472" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">- 攻击事件背景：vLLM是广泛部署的大语言模型（LLM）推理与服务引擎。CVE-2026-24779是vLLM多模态功能中MediaConnector类的SSRF（服务端请求伪造）漏洞，CVSS评分7.1，影响0.14.1之前的所有版本。该漏洞在容器化环境（如LLM-d）中尤为关键，被攻破的vLLM Pod可被用于扫描内部网络、与其他Pod交互，甚至导致拒绝服务或访问敏感数据。由于攻击目标是AI基础设施（LLM推理服务引擎）本身，属于针对AI系统的攻击范畴。
+
+- 时间线：漏洞存在于vLLM 0.14.1之前的版本；0.14.1版本包含该问题的补丁（修复commit为f46d576c54fb8aeec5fc70560e850bed38ef17d7）；文章于2026-01-29发布，属于漏洞修复后的深度分析。
+
+- 攻击原理：漏洞根因是URL解析库不一致（parser differential）。load_from_url和load_from_url_async方法在限制目标主机时使用Python标准库urlparse（遵循RFC 3986规范，将反斜杠视为普通字符），而实际发起HTTP请求的aiohttp客户端使用parse_url（遵循WHATWG标准，将@符号识别为认证信息分隔符，即使前面有反斜杠）。攻击者构造形如 http://allowed.com\@192.168.1.100:8080/internal-api/admin 的URL：urlparse解析时hostname为None或空字符串，导致白名单检查逻辑短路（if False and True → False）从而跳过校验；而aiohttp实际请求时将allowed.com\视为用户信息部分，真正请求目标是内部地址192.168.1.100:8080，实现主机名限制绕过。
+
+- 攻击详情：攻击者通过POST /v1/chat/completions接口提交包含恶意image_url的多模态请求（需携带有效Bearer token）。后端调用链为：chat handler获取OpenAIServingChat实例 → create_chat_completion → _preprocess_chat → parse_chat_messages_futures创建异步媒体获取任务 → _parse_chat_message_content → _parse_chat_message_content_parts逐部分解析 → _parse_chat_message_content_part识别image_url类型并调用mm_parser.parse_image → fetch_image_async → load_from_url_async中urlparse解析恶意URL且白名单校验被绕过 → async_get_bytes → get_async_response中_validate_http_url仅检查scheme未校验主机名 → aiohttp的ClientSession.get()按WHATWG标准解析并实际向内部地址发起请求。攻击者可让vLLM向内部LLM-d管理端点发送恶意请求，通过错误报告KV缓存状态等指标导致系统不稳定。
+
+- 攻击特征：①利用双解析器对反斜杠语义差异实现SSRF白名单绕过，属于典型的URL解析不一致漏洞；②攻击入口为多模态输入的image_url字段，而非文本提示词，与提示词注入类攻击路径不同；③需要有效API认证凭据，属于认证后攻击；④危害集中于云原生/容器化LLM部署环境，可实现内网探测、跨Pod交互、拒绝服务与敏感数据访问；⑤修复方案为统一使用parse_url解析URL，并更新_assert_url_in_allowed_media_domains方法以严格验证URL主机名是否在允许域名列表中。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T23:32:49</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">漏洞简介
+vLLM 是大型语言模型（LLM）的推理和服务引擎。在 0.14.1 版本之前，vLLM 项目多模态功能集中的“MediaConnector”类别存在SSRF漏洞。load_from_url和load_from_url_async方法通过用户提供的URL获取和处理媒体，在限制目标主机时使用不同的Python解析库。这两个解析库对反斜线有不同的解释，这使得可以绕过主机名的限制。这使得攻击者能够胁迫vLLM服务器对内部网络资源发出任意请求。该漏洞在容器化环境中尤为关键，如“LLM-d”，其中被攻破的vLLM胶囊可能被用来扫描内部网络、与其他胶囊交互，甚至可能导致拒绝服务或访问敏感数据。例如，攻击者可能会让vLLM播客向内部的“LLM-d”管理端点发送恶意请求，从而通过错误报告如KV缓存状态等指标导致系统不稳定。0.14.1版本包含该问题的补丁。
+漏洞影响
+评分：7.1
+影响：&lt;
+0.14.1
+漏洞分析
+前端请求
+POST /v1/chat/completions HTTP/1.1
+Authorization: Bearer &lt;valid_token&gt;
+Content-Type: application/json
+
+{
+    &#34;model&#34;: &#34;llava&#34;,
+    &#34;messages&#34;: [
+        {
+            &#34;role&#34;: &#34;user&#34;, 
+            &#34;content&#34;: [
+                {
+                    &#34;type&#34;: &#34;text&#34;,
+                    &#34;text&#34;: &#34;请分析这张图片的内容&#34;
+                },
+                {
+                    &#34;type&#34;: &#34;image_url&#34;,
+                    &#34;image_url&#34;: {
+                        &#34;url&#34;: &#34;http://allowed.com\\@192.168.1.100:8080/internal-api/admin&#34;
+                    }
+                }
+            ]
+        }
+    ],
+    &#34;max_tokens&#34;: 100
+}
+后端调用链
+这里开始响应
+handler = chat(raw_request)
+获取处理器
+走到chat方法
+从当前应用的全局状态中取出名为 openai_serving_chat 的对象，并返回它。该属性的值是一个 OpenAIServingChat 类的实例
+generator = await handler.create_chat_completion(request, raw_request)
+调用 handler 的 异步方法 create_chat_completion
+实际上就是
+OpenAIServingChat.
+create_chat_completion
+跳到create_chat_completion函数处
+conversation, engine_prompts = await self._preprocess_chat(
+                    request,
+                    tokenizer,
+                    request.messages,
+                    chat_template=request.chat_template or self.chat_template,
+                    chat_template_content_format=self.chat_template_content_format,
+                    add_generation_prompt=request.add_generation_prompt,
+                    continue_final_message=request.continue_final_message,
+                    tool_dicts=tool_dicts,
+                    documents=request.documents,
+                    chat_template_kwargs=chat_template_kwargs,
+                    default_chat_template_kwargs=self.default_chat_template_kwargs,
+                    tool_parser=tool_parser,
+                    add_special_tokens=request.add_special_tokens,
+                )
+开始预处理消息，其中request.messages包含了前端传入的恶意url
+跳到_preprocess_chat看看如何进行消息预处理的
+conversation, mm_data_future, mm_uuids = parse_chat_messages_futures(
+            messages,
+            model_config,
+            content_format=resolved_content_format,
+        )
+        mm_data = await mm_data_future
+解析消息，创建异步媒体获取任务，parse_chat_messages_futures方法接收了含恶意URL的messages
+mm_data等待媒体数据
+跳到parse_chat_messages_futures方法看看
+mm_tracker = AsyncMultiModalItemTracker(model_config)
+    for msg in messages:
+        sub_messages = _parse_chat_message_content(
+            msg,
+            mm_tracker,
+            content_format,
+            interleave_strings=(
+                content_format == &#34;string&#34;
+                and model_config.multimodal_config is not None
+                and model_config.multimodal_config.interleave_mm_strings
+        
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

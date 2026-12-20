@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MCP加持下全自动化绕过验签与加密App - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>MCP加持下全自动化绕过验签与加密App</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：MCP加持下全自动化绕过验签&amp;加密app</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-08
+ · 作者：xia0mai · <a href="https://xz.aliyun.com/news/91055" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+本文是作者记录的一次实际移动App安全测试案例。目标App在发送验证码等敏感接口的请求中实施了双重防护：请求头携带Method、Time、Sign等验签字段实现防篡改（请求体任何改动都会导致验签失败），同时请求体中的手机号等敏感字段经过AES加密。作者展示了在MCP（Model Context Protocol）与大模型加持下，实现不看一行代码、不写一行代码的全自动化验签绕过方案，属于AI赋能攻击自动化（AI驱动攻击）的典型实践，文章原始归类即为AI专栏。
+
+【时间线】
+1. 初始侦察：抓包分析发送验证码数据包，确认请求头验签与请求体加密的防护形态；
+2. 动态分析：使用hooker（基于Frida的hook工具）hook MessageDigest.update/digest方法，定位明文到密文的转换点与调用堆栈，并hook到两组AES密钥，由AI编写脚本验证密钥正确性；
+3. AI静态分析：借助ida-pro-mcp让AI分析脱壳后经混淆的反编译代码，还原sign生成逻辑及JSON请求体字段的拼接规则（按字母排序拼接）；
+4. 自动化开发：让AI学习既有的frida-rpc、flasktestheader.py、autodecrypt脚本后，重新编写Flask签名生成服务器，配合Burp autoDecoder插件；
+5. 成果验证：发包成功绕过验签，开启Burp各模块开关后实现全自动绕过，并通过加密字典fuzz在App中挖掘到多个漏洞。
+
+【攻击原理】
+目标App的验签机制为：Sign = md5(clientSecret=固定字符串 &amp; clientType=手机型号 &amp; method=调用的类 &amp; 请求体JSON字段按字母排序循环取值拼接 &amp; requestUri=请求路径 &amp; time=时间戳 &amp; version=版本号)。绕过核心在于完整复现该拼接逻辑——尤其JSON字段并非按原始顺序而是按字母排序拼接这一关键细节——对每次修改后的请求体动态重算MD5并替换Sign请求头，使服务端防篡改校验失效。
+
+【攻击详情】
+- 工具链：hooker（Frida动态hook）、ida-pro-mcp（AI驱动的IDA Pro自动化逆向）、Flask签名生成服务器、Burp Suite autoDecoder插件；
+- AI应用方式：采用分批提示词策略引导AI逐步完成逆向分析任务（避免上下文长度限制）；让AI学习历史脚本后按新需求重写自动化脚本；通过让AI打印日志辅助定位问题；
+- 自动化流程：Burp拦截请求 → autoDecoder转发至Flask服务器 → 服务器解析headers与body → 按字母排序拼接参数并计算新Sign → 正则替换Sign请求头后放行，实现修改请求体后发包时全自动重签名。
+
+【攻击特征】
+- AI全流程赋能：逆向分析（AI解析混淆代码定位签名算法）、逻辑还原（AI给出JSON按字母排序拼接规则）、工具开发（AI编写全部自动化代码）均由AI完成，作者全程未手写一行代码；
+- MCP协议落地攻击场景：通过MCP将IDA Pro等传统逆向工具接入大模型，实现自然语言驱动的自动化逆向分析；
+- 动静结合：Frida动态hook定位加密点与密钥 + AI静态分析还原算法逻辑；
+- 提示词工程化：将复杂任务拆分为小步骤分批执行，逐步纠偏；
+- 该案例体现了AI驱动攻击自动化的趋势：显著降低App逆向分析与验签绕过的技术门槛，代码混淆等传统防护手段对AI辅助分析的抵御能力有限。
+
+【补充说明】
+文章明确声明仅记录绕过方案、不涉及具体渗透测试操作，属于授权安全测试场景下的技术分享。文章不涉及信令攻击、5G/4G等移动网络与核心网安全、主机威胁检测/APT等终端安全主题，也未涉及后量子密码，其与标签库的唯一契合点在于AI安全类别下的AI攻击（利用AI实施/自动化攻击）方向。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T01:16:00</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>MCP加持下全自动化绕过验签&amp;加密app</p>
+    <div class="analysis" style="white-space:pre-wrap;">记录了一下工作中遇到的验签和加密的app的全自动化分析和绕过方案,其中值得关注的是如何不看一点代码和写一点代码就实现全自动化绕过的过程,本文只记录绕过方案,不涉及任何渗透测试操作
+1.初始情况展示
+这是一个发送验证码操作的一个数据包,可以看到请求头做了相关验签操作,以及手机号是被加密的
+目前我猜测的是Method Time Sign和请求体是有关联的  任何一个发生改变都会造成验签不通过 也就是老生常谈的防篡改
+2.尝试手工寻找加密逻辑以及加密密钥
+一般我喜欢用hooker这个工具先看看能不能hook到相关加解密密钥,以及看看从明文到密文的一个堆栈信息,工具地址如下,这是一个非常好用的工具
+https://github.com/CreditTone/hooker?tab=readme-ov-file
+在发送验证码出抓包查看hook到的信息
+从下图可以发现一处明文到密文的转变,以及相关的堆栈信息
+这里我并不清楚这个MessageDigest.update到底是什么作用,我只知道他生成的md5值与我数据包中的sign值相匹配
+但是这个MessageDigest.digest方法应该就是将MessageDigest.update的结果md5加密的意思
+sign的生成逻辑现在我们已经知道一半了,sign是由md5加密MessageDigest.update的结果生成的,但是MessageDigest.update这个方法的代码逻辑我们不清楚,这个问题先留着等会再看,先接着看看在发送验证码这一步,请求体加密的那一段的hook结果
+看到hook到两组密钥,ai写了个脚本验证了密钥是正确的
+3.ida-pro-mcp初体验
+此时可以说问题已经解决了三分之一,现在加密逻辑我已经知道了,sign生成的方式我也知道了,就是不知道被md5加密的这个值到底是怎么来的,因为不同接口,不同请求他被md5加密前的值是会变化的,最近刚好学习了各种mcp的一些手法,就想着试试用ida-pro-mcp去替我解决这个问题,相关的配置可以看看这篇文章
+https://mp.weixin.qq.com/s/ey7oXVW0iUlmaCVRZnaH5A
+提示词可以分批完成,不要一口气把想干什么都告诉他,因为上下文有限,而且他不可能给我们一步到位,一步步来我们会知道问题出在哪里然后去纠正他(这里有点错别字)
+有点惊讶,图居然很快给了我一个答案,这个app是经过混淆的,人工去找得花不少功夫,下面是app脱壳后反编译的包名类名以及ai给我的回答结果
+看到这个结果可能感觉已经找到一半了,但这时候我发现我的思路可能有点问题,我想去hook这个MessageDigest.update的值把他当成解密后的sign,但我完全没必要这么做,我不需要看到sign是什么东西,也不需要手动修改他,我只需要能修改请求体并绕过验签就行了
+这时候观察了一下md5加密前的这一段字符串,发现其实是有迹可循的,有些东西是固定的,有些是请求头获取,有些是从请求体的json中提取进来的
+到这里我现在已经清楚了他整体的验签逻辑
+Method : 当前接口是对应类
+Time   : 当前时间戳
+Sign   : md5(clientSecret=固定的字符串&amp;clientType=固定的手机型号&amp;method=调用的类&amp;mobile=从JSON请求体中循环取值并拼接后的字符串&amp;requestUri=(请求路径 例如/vuc/user 去除/yuc)&amp;time=时间戳&amp;version=固定的请求头)
+Version: 版本号
+Client-Type:手机型号
+这里还有一关键的问题,就是从JSON请求体中循环取值并拼接后的字符串,他并不是直接一个循环直接拼接过去的,我发现每个包拼接顺序和从json中直接提取数据拼接过去的字符串顺序不一样,这会影响到时候md5加密的值不同,导致验签失败
+Sign   : md5(clientSecret=固定的字符串&amp;clientType=固定的手机型号&amp;method=调用的类&amp;mobile=从JSON请求体中循环取值并拼接后的字符串&amp;requestUri=(请求路径 例如/vuc/user 去除/yuc)&amp;time=时间戳&amp;version=固定的请求头)
+这个问题,直接使用ida-mcp让它去给我找出来了这段拼接逻辑,他给出的结果是json中提取到的数据,按字母排序拼接,它给的说明文档如下所示
+综上来看,我们渗透的时候一般只改变请求体,所以我们只需要把每次发包的请求体动态拼接成字符串然后md5加密,就能绕过这个验签了
+4.flasktestheader.py&amp;autodecrypt实现自动化绕过
+接下来开始借助 AI 编写脚本,把之前做过的一些使用frida-rpc&amp;flasktestheader.py&amp;autodecrypt的脚本拉到工作区,让ai学习,参照我之前的例子对我本次要实现自动化加解密的需求重新改一份脚本,期间会出现一些问题,可以这些任务拆分成一些小任务,或者叫他打印日志,方便我们和ai分析问题出在哪,下面直接放图了
+最终脚本如下:
+# -*- coding:utf-8 -*-
+&#34;&#34;&#34;
+Sign 生成服务器 - 纯 Sign 生成版本
+配合 Burp autoDecoder 插件使用
+
+只负责生成 sign，不做任何加解密
+&#34;&#34;&#34;
+
+from flask import Flask, request
+import json
+import hashlib
+import re
+
+# ========== 配置参数 ==========
+
+# Sign 参数
+CLIENT_SECRET = &#34;Vxxxxx3v2XM&#34;
+CLIENT_TYPE = xxxxid&#34;
+VERSION = &#34;xxxx.0&#34;
+URI_PREFIX = &#34;/vxxx&#34;
+
+FLASK_PORT = 8888
+app = Flask(__name__)
+
+# ========== HTTP 请求解析 ==========
+
+def parse_headers_string(headers_str):
+    &#34;&#34;&#34;解析 autodecrypt 发送的 headers 字符串&#34;&#34;&#34;
+    headers = {}
+    path = &#34;&#34;
+    
+    lines = headers_str.replace(&#34;\r\n&#34;, &#34;\n&#34;).split(&#34;\n&#34;)
+    
+    for i, line in enumerate(lines):
+        if i == 0:
+            parts = line.split(&#34; &#34;)
+            if len(parts) &gt;= 2:
+                path = parts[1].split(&#34;?&#34;)[0]
+        elif &#34;: &#34; in line:
+            k, v = line.split(&#34;: &#34;, 1)
+            headers[k] = v.strip()
+    
+    return headers, path
+
+
+de
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

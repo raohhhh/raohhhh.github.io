@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>【AI安全】模型文件攻击面：从 Pickle 反序列化到 GGUF 模板注入 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>【AI安全】模型文件攻击面：从 Pickle 反序列化到 GGUF 模板注入</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-07-27
+ · 作者：Fausto · <a href="https://xz.aliyun.com/news/92587" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+本文研究AI模型文件（.ckpt/.pt/.gguf）这一常被忽视的攻击面。模型文件通常被理解为纯权重数据，只要来源可信、哈希一致即可直接加载，但实际上其中还包含Pickle对象描述、metadata、tokenizer.chat_template等非权重内容。这些内容经过反序列化器、模板引擎或Python import处理后，会从静态&#34;数据&#34;转变为影响宿主进程的&#34;执行语义&#34;。文章结合两个真实漏洞展开分析：InvokeAI的CVE-2024-12029（不可信数据反序列化导致RCE）和llama-cpp-python的CVE-2024-34359（GGUF metadata中chat_template引发的Jinja2 SSTI/RCE）。
+
+二、时间线
+- CVE-2024-12029：影响InvokeAI 5.3.1至5.4.2版本，官方修复版本为5.4.3rc2及以上，漏洞入口为/api/v2/models/install API；
+- CVE-2024-34359：影响llama-cpp-python 0.2.30至0.2.71版本，修复版本为0.2.72及以上，攻击载体为GGUF metadata中的tokenizer.chat_template；
+- 文章发布于2026-07-27，属于对上述历史漏洞的深度复盘与攻击面体系化研究。
+
+三、攻击原理
+文章提炼出两条&#34;从数据到执行语义&#34;的路径：
+1. Pickle反序列化路径：torch.save生成的ZIP容器中data.pkl保存对象恢复指令，torch.load时Unpickler处理GLOBAL/STACK_GLOBAL/REDUCE/NEWOBJ/BUILD等opcode，恢复攻击者可控的callable并执行callable(*args)，副作用发生在checkpoint反序列化阶段，完全不依赖模型推理；
+2. GGUF模板注入路径：GGUF metadata中的chat_template进入Jinja2 Formatter渲染，模板注入（SSTI）在请求阶段产生副作用。
+
+四、攻击详情（以CVE-2024-12029端到端复现为主线）
+1. 入口与调用链：POST /api/v2/models/install接收外部source，_guess_source()将HTTP URL识别为URLModelSource，经_import_from_url()、_remote_files_from_source()、_multifile_download()将外部checkpoint拉取到本地安装目录；
+2. 扫描准入缺陷：ModelProbe._scan_and_load_checkpoint()调用_scan_model()（基于picklescan），旧版核心条件仅为infected_files != 0，导致扫描未完成（scan_err=True）或仅命中Suspicious级别全局的情况被混同为&#34;文件安全&#34;并继续进入torch.load，属于典型的fail-open策略；
+3. Payload构造与扫描绕过：为穿过旧版判断，Payload避免直接引用被picklescan标记为Dangerous的全局（exec、os.system、subprocess、builtins.getattr等），改用三个Suspicious全局动态组合恢复危险函数——__builtin__.__import__导入os模块、__builtin__.vars获取os.__dict__、_operator.getitem取出os.system，并通过可pickle的Call thunk生成嵌套REDUCE，使顶层func本身成为上一层REDUCE的返回值，从而在GLOBAL中不直接出现os.system；
+4. 验证结果：scan_file_path返回infected_files=0、scan_err=False、suspicious_count=3，三个GLOBAL均为Suspicious，旧版策略据此放行进入torch.load，marker文件在反序列化阶段被创建；
+5. 实测复现：在InvokeAI 5.4.2 + picklescan 1.0.5 + PyTorch 2.4.1环境中，通过本地HTTP服务托管恶意ckpt，以全新root目录启动服务并提交安装请求，后台日志显示checkpoint穿过下载队列进入模型处理阶段，marker由InvokeAI服务进程创建；进一步将命令替换为复合命令成功拉起macOS Calculator，直观证明以当前用户身份实现RCE；
+6. 修复分析：官方将条件修改为infected_files != 0 or scan_err（由fail-open转为fail-closed），并将read_checkpoint_meta默认行为改为启用扫描；作者进一步指出该条件仍未表达&#34;拒绝所有非Innocuous全局&#34;，并提出更严格的参考准入策略——任何无法明确确认安全的扫描结果都不应进入高能力反序列化器。
+
+五、攻击特征
+1. 攻击载体为模型文件本身，利用对可信文件格式的隐式信任，将&#34;数据&#34;转化为&#34;执行语义&#34;；
+2. 副作用发生在加载/反序列化或模板渲染阶段，无需模型推理参与；
+3. 核心缺陷是fail-open安全策略：扫描结论未被作为进入高能力解释器前的确认安全准入门槛；
+4. 扫描绕过利用Dangerous与Suspicious的分类差异，通过间接调用链（__import__→vars→getitem）动态恢复危险函数，属于针对安全扫描器的规避技术；
+5. 具有供应链攻击属性：通过外部URL下载模型即可进入完整安装链路，攻击者无需接触宿主；
+6. 代码以宿主进程权限执行，可直接造成RCE。整体属于针对AI/ML系统模型加载链路的攻击研究，符合AI攻击标签范畴。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:20:52</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">本文内容仅供技术学习与交流使用，严禁用于任何非法用途。请遵守《中华人民共和国网络安全法》等相关法律法规，因违规使用产生的一切后果，由使用者自行承担，与作者无关。
+引言
+近期在整理模型安全相关漏洞时，我发现自己过去也习惯把
+.ckpt
+、
+.pt
+、
+.gguf
+这类文件理解为单纯的模型权重，只要来源可信、哈希一致，似乎就可以直接交给框架加载。但继续跟进加载链路后会发现，模型文件中还可能包含 Pickle 对象描述、metadata、chat template 等内容，它们经过反序列化或模板渲染后，会从“数据”变成能够影响宿主进程的执行语义。因此，个人围绕模型文件这一容易被忽略的攻击面进行了一些研究，并结合 InvokeAI 与 llama-cpp-python 的真实漏洞，从文件结构、产品调用链、漏洞触发和修复方式几个角度进行分析。如有理解不准确或遗漏的地方，欢迎批评指正。
+一、模型文件攻击面概述
+1.1 模型文件中的非权重内容
+在模型加载场景中，真正被处理的通常不只有 Tensor。一个完整的模型工件还可能包含以下内容：
+checkpoint 中用于恢复 Python 对象的 Pickle 数据；
+GGUF、tokenizer 或配置文件中的 metadata；
+用于组织对话消息的
+tokenizer.chat_template
+；
+与模型一同分发的自定义 Python 代码、转换脚本和加载配置。
+这些内容在磁盘上仍是普通字节或字符串，但它们与权重数据的安全属性并不相同。Tensor 通常只参与数值计算，而
+对象描述、模板和代码会继续进入反序列化器、模板引擎或 Python import 等处理流程，造成新的攻击面
+。
+1.2 从数据到执行语义
+模型文件刚下载到本地时通常只是静态字节，真正的风险出现在框架开始识别格式、解析容器、提取 metadata、恢复对象或编译模板之后。整个过程可以概括为下面这条链路：
+因此，模型文件是否安全不能只根据扩展名判断。更关键的是：
+文件中的哪些内容可以被外部控制，这些内容经过了什么转换，最终进入了哪个解释器，以及解释器具备哪些运行时能力。
+后文分别分析两条不同的执行路径：
+Pickle 对象描述 → Python Unpickler → callable 恢复 → 反序列化副作用
+GGUF chat template → Jinja2 Formatter → 模板渲染 → 请求阶段副作用
+二、Pickle 对象恢复攻击面
+2.1 漏洞背景
+项目
+信息
+组件
+InvokeAI
+漏洞编号
+CVE-2024-12029 / GHSA-mcrp-whpw-jp68
+影响版本
+5.3.1
+至
+5.4.2
+官方修复版本
+5.4.3rc2
+及以上
+网络入口
+/api/v2/models/install
+漏洞类型
+不可信数据反序列化 / RCE
+CVE-2024-12029 是一个影响 InvokeAI 的远程代码执行漏洞。该漏洞存在于 InvokeAI 的 5.3.1 至 5.4.2 版本中，通过 /api/v2/models/install API 进行利用。漏洞的根源在于使用 torch.load 反序列化模型文件时缺乏适当的验证，导致攻击者可以通过嵌入恶意代码的模型文件进行攻击。
+2.2 执行机制
+首先搞清楚两个机制：
+对象恢复机制
+Pickle 保存的不是纯数据，而是一组对象恢复指令；当反序列化器处理攻击者可控的 callable 与参数时，加载过程本身就可能产生副作用。checkpoint 从对象描述进入反序列化器并产生副作用的过程如下：
+与安全相关的常见 opcode 包括：
+Opcode
+作用
+GLOBAL
+解析模块中的全局函数或类
+STACK_GLOBAL
+从栈中组合模块名和对象名
+REDUCE
+使用 callable 与参数恢复对象
+NEWOBJ
+/
+NEWOBJ_EX
+构造对象
+BUILD
+恢复对象状态
+我们可以构造一个只写入本地 marker 的最小样本：
+import builtins
+import torch
+
+
+class Marker:
+    def __reduce__(self):
+        code = (
+            &#34;open(&#39;/tmp/invokeai_pickle_marker.txt&#39;, &#39;w&#39;, encoding=&#39;utf-8&#39;)&#34;
+            &#34;.write(&#39;executed during checkpoint deserialization&#39;)&#34;
+        )
+        return builtins.exec, (code,)
+
+
+payload = {
+    &#34;state_dict&#34;: {},
+    &#34;metadata&#34;: Marker(),
+}
+
+torch.save(payload, &#34;/tmp/evil_zip.pt&#34;)
+显式启用完整 Pickle 语义进行加载：
+import torch
+
+torch.load(
+    &#34;/tmp/evil_zip.pt&#34;,
+    map_location=&#34;cpu&#34;,
+    weights_only=False,
+)
+执行后，我们可以看到
+/tmp/invokeai_pickle_marker.txt
+被创建。该结果说明副作用发生在 checkpoint 反序列化阶段，不依赖模型推理。
+Checkpoint 内部结构
+现代
+torch.save()
+通常生成 ZIP 容器，Tensor 数据与 Python 对象图分开保存：
+model.pt
+├── data.pkl
+├── byteorder
+├── data/
+├── version
+└── .data/serialization_id
+其中
+data.pkl
+保存对象恢复描述。使用
+pickletools
+对其反汇编：
+import pickletools
+import zipfile
+
+with zipfile.ZipFile(&#34;/tmp/evil_zip.pt&#34;) as archive:
+    pkl_name = next(name for name in archive.namelist() if name.endswith(&#34;data.pkl&#34;))
+    data = archive.read(pkl_name)
+
+for opcode, arg, offset in pickletools.genops(data):
+    if opcode.name in {&#34;GLOBAL&#34;, &#34;STACK_GLOBAL&#34;, &#34;REDUCE&#34;}:
+        print(hex(offset), opcode.name, arg)
+关键输出如下：
+0x29 GLOBAL __builtin__ exec
+0xbd REDUCE None
+对应的 opcode 反汇编结果如下：
+GLOBAL __builtin__ exec
+负责解析 callable，REDUCE 从栈中取出 callable 和参数元组，并执行
+callable(*args)
+
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

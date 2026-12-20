@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CVE-2026-55785 free5GC AUSF 的非常数时间比较与 XRES* 日志泄露 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>CVE-2026-55785 free5GC AUSF 的非常数时间比较与 XRES* 日志泄露</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-09-04
+ · 作者：Geimptpi · <a href="https://xz.aliyun.com/news/92779" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">漏洞分析</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">信令安全</span>：信令攻击        </div>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">通信安全</span>：5G安全、核心网安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+本文分析 CVE-2026-55785，针对开源 5G 核心网实现 free5GC 中的 AUSF（鉴权服务功能）组件。该漏洞包含两类彼此独立的缺陷：其一是 CWE-532（敏感信息写入日志），AUSF 在 5G-AKA/EAP-AKA&#39; 认证流程中，于向量生成阶段（ue_authentication.go:394）和 5G-AKA 比较前（ue_authentication.go:578）以 INFO 级别将期望认证响应值 XRES* 以可逆编码形式写入应用日志；其二是 CWE-208/CWE-385（非常数时间比较），认证响应值通过 strings.EqualFold、bytes.Equal 和字符串 == 进行比较，未使用 crypto/subtle.ConstantTimeCompare 等常数时间原语。CVSS 3.1 评分 3.7（LOW），向量 AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:N/A:N。
+
+时间线：
+- 受影响版本：github.com/free5gc/ausf &lt; v1.4.5（含 v1.4.4 及 2026-05 main 分支 bfc4a100）
+- 修复 PR #63 于 2026-06-22 合并（作者 wiwi878）
+- 修复随 v1.4.5 于 2026-06-30 发布（GHSA patched versions 字段尚未同步）
+- 文章发布于 2026-09-04，属于漏洞修复后的深度复盘分析
+
+攻击原理：
+1. 认证材料泄露：XRES*（5G-AKA）和 XRES/K_aut（EAP-AKA&#39;）均为归属网络侧认证材料，本应仅在 AUSF 进程内按需使用，却被写入可被多个主体读取的普通日志，跨越了信任边界。
+2. 时序侧信道：比较攻击者可控值与机密基准值时，等长输入的执行时间取决于首个失配位置，理论上可通过远程定时分析逐字节恢复 XRES*（但文章明确指出远程定时恢复缺乏端到端证据）。
+3. 上下文缺乏一次性消费：AUSF 的 5G-AKA 确认入口既不检查已有 AuthStatus，也无删除或 TTL 逻辑，若日志读取者同时具备 SBI 调用权限或网络路径，可利用泄露的 XRES* 提交认证确认。
+
+攻击详情：
+- 攻击入口共三个：E1（POST /nausf-auth/v1/ue-authentications，可控 supiOrSuci 与 servingNetworkName）、E2（PUT /ue-authentications/{authCtxId}/5g-aka-confirmation，可控 resStar 且无格式/长度校验）、E3（POST /ue-authentications/{authCtxId}/eap-session，可控 eapPayload 中的 AT_MAC/AT_RES 值）。
+- 5G-AKA 派生链：HXRES* = SHA256(hexDecode(Rand || XRES*))[16:]，Kseaf = KDF(Kausf, FC_FOR_KSEAF_DERIVATION, servingNetworkName)；泄露目标是原始 XRES* 而非 HXRES*。
+- EAP-AKA&#39; 派生链：K_aut = MK[16:48]（由 eapAkaPrimePrf 从 IkPrime/CkPrime 派生），XMAC = HMAC-SHA256(K_aut, MACInput)[:16]，随后比较 AT_MAC 与 XMAC、RES 与 XRES。
+- 实验环境使用 mock NRF/UDM 与脱敏认证向量，仅对 5G-AKA 做端到端回归，不能外推至 EAP-AKA&#39;。
+
+攻击特征：
+- 双重基本安全规则同时失守：认证材料比较非常数时间 + 认证材料写入常规日志，而非普通输入校验遗漏。
+- 攻击前置条件较高：需同时具备日志读取能力与 SBI 调用权限或网络路径，故 CVSS 仅为 LOW 且攻击复杂度为 High。
+- 跨主体影响存在不确定性：能否在真实部署中演变为跨主体影响取决于 SBI 授权与 UDM 行为。
+- 漏洞本质属于 5G 核心网 SBI 信令面认证流程（5G-AKA/EAP-AKA&#39; 确认）中的实现缺陷，攻击面为 AUSF 的认证信令处理接口，涉及 5G 核心网网元间鉴权信令的机密性与完整性保障失效。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T19:45:22</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">0. 核心结论
+free5GC AUSF 在 5G-AKA / EAP-AKA&#39; 认证流程中存在两类彼此独立的缺陷：
+CWE-532（敏感信息写入日志）
+：向量生成阶段（
+internal/sbi/processor/ue_authentication.go:394
+）和 5G-AKA 比较前（
+internal/sbi/processor/ue_authentication.go:578
+）均以 INFO 级别将期望认证响应值
+XRES*
+以可逆编码形式写入应用日志。
+CWE-208 / CWE-385（非常数时间比较）
+：认证响应值通过
+strings.EqualFold
+、
+bytes.Equal
+和字符串
+==
+比较，没有使用
+crypto/subtle.ConstantTimeCompare
+等常数时间原语。
+一句话结论
+：这并非普通的输入校验遗漏，而是两条基本安全规则同时失守：认证材料的比较未采用常数时间实现，认证材料本身又被写入常规日志。已证实的直接影响是认证材料经由日志跨越了信任边界。若日志读取者同时具备相应的 SBI 调用权限或网络路径，便可能利用泄露的
+XRES*
+提交确认；原因是 AUSF 未对 5G-AKA 认证上下文实施一次性消费。至于这能否在真实部署中演变为跨主体影响，仍取决于 SBI 授权与 UDM 行为；远程定时恢复同样缺乏端到端证据。
+1. 范围、版本与证据模型
+1.1 版本与对象
+属性
+值
+证据
+CVE
+CVE-2026-55785
+GHSA-fp46-6vfw-gc9c
+、
+MITRE
+、
+NVD
+受影响组件
+github.com/free5gc/ausf
+（AUSF 认证服务功能）
+GHSA 公告、
+Issue #1067
+受影响版本
+&lt; v1.4.5
+（含 v1.4.4 与 2026-05 main 分支
+bfc4a100…
+）
+GHSA 公告、仓库提交记录
+修复交付
+修复提交已包含于
+v1.4.5
+（发布 2026-06-30）；GHSA 的
+patched versions
+字段仍显示
+None
+GitHub PR/Release API 与发布产物交叉核对
+修复 PR
+#63（2026-06-22 合并，作者 wiwi878）
+GitHub PR API
+CVSS 3.1
+3.7
+（LOW），
+CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:N/A:N
+GHSA 公告、
+NVD API
+CWE
+CWE-208 / CWE-385 / CWE-532
+GHSA 公告、NVD API
+漏洞模块
+internal/sbi/processor/ue_authentication.go
+脆弱版固定源码
+经 GitHub 提交、PR 和发布产物核验，修复已随
+v1.4.5
+发布。需要注意的是，GHSA 的
+patched versions
+字段尚未同步，因此本文仅将
+v1.4.5
+描述为包含修复的发布版本，而非 GHSA 已确认的修复版本。NVD 2.0 API 亦记录修复版本为
+1.4.5
+；其 CVSS 为 GitHub 提供的 Secondary 评分，并非 NVD 的独立重评。
+除非另有标注，源码位置均以脆弱提交
+bfc4a100…
+为准，并写为
+相对路径:行号
+。在同一段落或表格中，首次出现完整路径后可简写为
+文件名:行号
+；两种写法都明确包含文件名。例如，
+internal/sbi/processor/ue_authentication.go:394
+表示该文件第 394 行。
+1.2 审计与测试环境
+项
+值
+审计源码
+ausf/src/
+（随仓库交付，构建不依赖 git 拉取；
+ausf/src/COMMIT
+=
+bfc4a100…
+）
+修复源码
+ausf-fixed/src/
+（由固定 commit 的 codeload tarball 落地，单文件 diff 与
+raw.githubusercontent.com
+核对一致）
+构建镜像
+golang:1.26.3-alpine
+，
+CGO_ENABLED=0
+；运行镜像
+alpine:3.20
+mock NRF/UDM
+mockcore/
+（最小 SBI + h2c），
+golang:1.26.3-alpine
+编排
+docker-compose.yml
+（脆弱版：18000/18001/18002）、
+docker-compose.fixed.yml
+（修复版：19100/19101/19102）
+运行时复现/截图环境
+一次性 Linux 容器（linux/arm64）：
+go1.26.5
+、Docker CLI
+29.7.2
+、Compose
+v5.5.0
+，运行于 Apple M2（Docker Desktop）；命令通过 Docker socket 驱动同一 Docker Desktop 环境
+静态分析环境（CodeQL）
+macOS (darwin/arm64)，CodeQL CLI
+2.26.1
++
+codeql/go-all@7.1.0
+；Go 数据库为平台相关产物，未在容器中重建
+NRF/UDM 均为
+mock 实现
+（
+mockcore/main.go
+），只提供 AUSF 跑通 5G-AKA 所需的最小 SBI 接口，不代表真实 NRF/UDM 的鉴权、限流和状态语义。实验使用下列固定的脱敏认证向量，不涉及真实订户材料。
+mock UDM 的实际响应逻辑如下。它只在
+POST .../security-information/generate-auth-data
+时返回
+5G_AKA
+向量，且对
+POST .../auth-events
+始终返回
+201 Created
+。因此，本文只能对 5G-AKA 做端到端
+回归，不能将结果外推至 EAP-AKA&#39;：该 mock 不生成 EAP 向量。
+case r.Method == http.MethodPost &amp;&amp;
+    strings.HasSuffix(r.URL.Path, &#34;/security-information/generate-auth-data&#34;):
+    w.Header().Set(&#34;Content-Type&#34;, &#34;application/json&#34;)
+    w.WriteHeader(http.StatusOK)
+    _ = json.NewEncoder(w).Encode(map[string]interface{}{
+        &#34;authType&#34;: &#34;5G_AKA&#34;,
+        &#34;authenticationVector&#34;: map[string]interface{}{
+            &#34;rand&#34;: rand, &#34;xresStar&#34;: xresStar, &#34;autn&#34;: autn, &#34;kausf&#34;: kausf,
+        },
+        &#34;supi&#34;: supi,
+    })
+case r.Method == http.MethodPost &amp;&amp; strings.HasSuffix(r.URL.Path, &#34;
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

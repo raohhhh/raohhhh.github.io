@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>【AI安全】隔离沙箱中的共享状态信道风险研究 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>【AI安全】隔离沙箱中的共享状态信道风险研究</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-10-26
+ · 作者：Fausto · <a href="https://xz.aliyun.com/news/93045" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+2026年9月8日，Check Point Research公开披露ChatGPT代码执行沙箱中的一处跨账号数据泄露漏洞（研究者Alexey Bukhteyev发现，披露名称为&#34;The Shared Clipboard Inside the Sandbox&#34;）。该漏洞表明：即使不同账号的代码执行环境运行在相互隔离的容器中，攻击者仍可利用平台内部Artifactory制品仓库的对象属性实现跨账号数据传递，甚至进一步影响其他会话。本文作者针对该案例进行深度复盘，并扩展验证了同类共享状态信道在Jupyter、MinIO等组件上的普适性，属于针对AI平台（ChatGPT沙箱基础设施）的攻击研究。
+
+二、时间线
+- 2026年9月8日：Check Point Research披露ChatGPT沙箱跨账号数据泄露问题；
+- 2026年10月26日：本文发布，系统性分析该攻击的原理、接口机制、权限边界及跨组件普适性。
+
+三、攻击原理
+1. 间接状态传递：两个沙箱容器网络互相隔离且无法访问公网，但均可访问平台内部Artifactory。账号A通过PUT /api/storage接口向缓存对象写入Item Properties，账号B通过GET /api/storage查询相同repoKey+itemPath即可读回A写入的值。数据并非通过容器直连传输，而是以共享服务上的可变状态为中转，形成隐蔽信道。
+2. 对象坐标共享：公共依赖路径由包名和版本决定（如pypi-cache/packages/requests/2.32.3/requests-2.32.3.tar.gz），两个容器无需知道对方IP、无需开放端口即可定位同一对象。
+3. 权限错配：沙箱业务仅需Resolve/Download Artifact能力，但运行时凭据实际还具备Annotate权限（可修改Item Properties），形成数据面（包正文）与状态面（伴生属性）的权限错配。
+4. 租户隔离缺失：理想状态键应为tenant_id+repoKey+itemPath，而实际可观察行为等价于repoKey+itemPath，即可变属性未形成有效的账号隔离。
+
+四、攻击详情
+- 公开验证过程：账号A在缓存制品的Item Properties中写入chatgpt_test_ts时间戳，账号B查询相同repo+path读到该值，证明属性跨账号可见。
+- 接口机制：Artifactory的/api/storage API中，PUT请求携带properties=key=value参数写入属性（成功返回204 No Content，权限不足返回403 Forbidden，认证失败返回401 Unauthorized）；GET请求通过properties查询参数读取属性。属性键上限255字符、值上限2400字符，适合承载短标记，较长内容需编码分片。
+- 权限模型：Read权限用于下载制品及读取元数据，Annotate权限用于增改属性，两者独立；案例中提供给容器的reader凭据同时通过了属性读写检查，是风险根源。
+- 本地对照实验：作者按接口语义搭建本地对照服务，分别验证204（写入被接受）、403（撤销Annotate后被权限检查拦截）、401（错误Token认证失败）三种状态，厘清认证与授权的边界。
+- 跨组件验证：Jupyter Contents API（path映射到root_dir+path，同一实例/身份/根目录下两客户端操作同一文件，源码层面确认授权装饰器不自动产生租户作用域）和MinIO Object Tagging（bucket+objectKey定位对象，?tagging子请求由独立Handler处理，对应GetObjectTaggingAction/PutObjectTaggingAction权限）均复现了共享状态信道，证明该风险不限于制品仓库。
+- 共同条件：双方可访问同一服务、可定位同一对象、一侧可写状态、另一侧可读，即构成共享状态信道。
+
+五、攻击特征
+1. 隐蔽性强：不修改制品正文、不绕过认证、不覆盖包文件，仅改变共享元数据，传统基于内容完整性或网络异常的监控难以察觉。
+2. 绕过网络隔离：利用业务必需的网络出口例外（安装Python/npm依赖）触达共享服务，将&#34;网络可达性&#34;问题转化为&#34;对象状态可见性&#34;问题，网络白名单只解决请求能否到达，无法替代API授权。
+3. 合法凭据滥用：全程使用合法运行时凭据和官方API，无传统漏洞利用载荷。
+4. 跨租户影响：可导致AI平台不同用户间的数据泄露，威胁ChatGPT等AI服务用户的数据机密性。
+5. 普适性：共享状态原语（对象属性/标签/文件）在多种服务中普遍存在，属于一类系统性的隔离模型缺陷，而非单一产品漏洞。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T19:13:59</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">本文内容仅供技术学习与交流使用，严禁用于任何非法用途。请遵守《中华人民共和国网络安全法》等相关法律法规，因违规使用产生的一切后果，由使用者自行承担，与作者无关。
+引言
+以前看沙箱隔离，关注的基本都是容器、网络和文件系统，总觉得只要不同账号的环境互相隔离，数据就很难在它们之间传递。直到最近看到 Check Point Research 披露的 ChatGPT 沙箱跨账号数据泄露问题，才发现事情没这么简单。
+两个互不相通的容器，竟然能利用内部 Artifactory 的对象属性交换数据，甚至进一步影响其他会话。原本只是用来缓存依赖的服务，没想到还能成为数据传递的通道。刚好最近对这种比较隐蔽的攻击方式挺感兴趣，就想顺着这个案例深入研究一下，看看问题究竟出在哪里。
+一、隔离环境下的跨账号对象状态共享
+1.1 问题来源
+2026 年 9 月 8 日，Check Point Research 公开了 ChatGPT 代码执行沙箱中的一处跨账号数据泄露问题。研究者 Alexey Bukhteyev 发现，不同账号虽然运行在相互隔离的容器中，却能够通过内部 Artifactory 共享对象属性。
+公开验证的过程很简单：账号 A 在缓存制品的 Item Properties 中写入
+chatgpt_test_ts
+时间戳，账号 B 随后查询相同的
+repo + path
+，读到了 A 写入的值。
+这意味着数据并非从 A 的容器直接发给 B，而是先留在双方都能访问的缓存对象上。对象属性跨账号可见，才是这次现象的关键。
+相关研究：
+Check Point Research — The Shared Clipboard Inside the Sandbox
+1.2 基于共享服务的间接状态传递
+把这个过程拆开看，关键并不是两个容器建立了连接，而是它们各自通过允许的网络出口访问同一个 Artifactory。A 修改缓存对象的属性，B 再查询该对象的属性；整个过程中，软件包正文没有变化。下图展示了这条间接传递路径。
+图中虚线表示沙箱 A 与 B 不能直接通信。A 的
+PUT
+和 B 的
+GET
+分别到达内部 Artifactory，最终作用于同一对象的 Item Properties。B 读到的 Canary 不是来自 A 的网络连接，而是来自共同服务保存的属性值。
+所以，容器之间无法直连并不等于数据一定不能跨账号传递。如果共同服务允许两个身份读写同一份可变状态，它本身就可能成为间接通道。
+问题因此落到服务端：两个不能直接通信的运行时，为什么能够定位到同一份可修改的对象属性？
+二、网络隔离与对象状态边界
+要解释这种现象，先看沙箱允许访问什么。图中的 A、B 仍处于独立的网络边界内，但它们都能访问平台提供的内部制品服务；风险由此转向另一个问题：访问同一个
+repoKey + itemPath
+时，服务端如何区分不同账号的属性状态？
+这张图把网络和对象两层边界放在一起：共享依赖缓存是正常功能，但如果缓存对象还允许通过
+PUT properties
+改写属性，就需要额外检查这些属性是否对其他账号可见。
+2.1 隔离沙箱与共享服务可达性
+在网络视图中，账号 A 与账号 B 的代码执行容器不存在直接可达路径，容器也不能任意访问公网。这一层限制的目标是阻止传统的数据外传和横向通信：
+Sandbox A  ──X──&gt;  Sandbox B
+Sandbox A  ──X──&gt;  Public Internet
+Sandbox B  ──X──&gt;  Public Internet
+如果安全评估停在这里，系统看起来已经满足隔离要求。但网络策略仍然需要留下业务必需的例外，例如安装 Python 或 npm 依赖。允许出口因此指向内部软件包服务。
+两个沙箱分别访问同一个内部 Artifactory：
+Sandbox A ───────┐
+                 ├──&gt; Internal Artifactory
+Sandbox B ───────┘
+从网络层看，A 与 B 仍然互相隔离。问题出在两边都可以向 Artifactory 发送请求：如果后者没有按账号隔离可修改的对象属性，这个共同入口就足以承载信息。
+多个租户共享公共依赖的二进制内容本身没有问题，缓存本来就是为了复用。真正需要区分的是：
+对象正文可以共享，不代表对象旁边的可变状态也应该共享。
+以同一个缓存对象为例，正常依赖下载读取的是制品正文，而 Storage API 可以读取或修改附着在对象上的 Item Properties。下面的时序图将这两类操作按先后顺序放在一起，观察它们分别作用于哪部分数据。
+图中①～③表示依赖下载：包管理器发出
+GET package
+，由内部服务返回制品正文。④～⑥表示属性状态变化：一侧修改 Item Properties，另一侧查询相同对象的属性。这里的 Item Properties 表示逻辑状态，不是沙箱能直接连接的独立网络节点；实际读写仍需通过 Artifactory 提供的接口。
+把网络出口、对象路径和权限边界放在同一个视图中，可以进一步看到：网络放行只是请求到达共享服务的前提；真正决定能否修改属性的，是请求所调用的接口及其授权。
+这也引出了第二个问题：沙箱本来只需要下载依赖，为什么同一出口还能触达属性管理接口？
+2.2 允许出口与 API 权限边界
+网络出口通常先按主机和端口放行，具体 HTTP 接口则由 Artifactory 自己处理。对于同一个缓存对象，常见请求可以分成三类：
+GET  /artifactory/&lt;repo&gt;/&lt;path&gt;                 下载制品
+GET  /artifactory/api/storage/&lt;repo&gt;/&lt;path&gt;     查询对象信息
+PUT  /artifactory/api/storage/&lt;repo&gt;/&lt;path&gt;     修改对象属性
+白名单表达的是“能否到达”，不是“能调用什么”。如果下载接口和属性管理接口共用同一出口，允许拉包的网络规则本身就无法阻止属性修改。
+从图中可以看到，正常下载和属性写入共用 Artifactory 入口，区别在于请求方法、API 路径以及服务端权限检查。网络白名单只能解决“请求能不能到达”，不能代替“请求有没有权利修改属性”。
+从请求处理顺序看，网络白名单只决定流量能否到达 Artifactory；认证、对象定位和属性权限检查则发生在服务端：
+网络允许
+  → HTTP 认证
+  → 解析 repoKey + itemPath
+  → 定位缓存对象
+  → 判断 Read / Annotate
+  → 读取或修改 properties
+白名单决定请求能否到达，API 授权决定请求能做什么。公开案例中使用的是合法运行时凭据；关键在于这组凭据也通过了属性写入授权。
+Item Properties 附着在制品对象上，对象由仓库和路径共同定位：
+ObjectID = repoKey + itemPath
+公共依赖路径通常由包名和版本决定，例如
+pypi-cache/packages/requests/2.32.3/requests-2
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

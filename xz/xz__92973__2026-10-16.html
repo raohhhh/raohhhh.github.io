@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MCP SDK 的 Host 校验漏在了授权服务器上 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>MCP SDK 的 Host 校验漏在了授权服务器上</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-10-16
+ · 作者：zhousir · <a href="https://xz.aliyun.com/news/92973" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">漏洞分析</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">匹配依据：MCP（Model Context Protocol，模型上下文协议）是 AI Agent 连接外部工具与数据资源的标准协议，本文分析的正是 MCP 官方 Python SDK 中 OAuth 授权服务器的安全缺陷，属于 AI Agent 生态基础设施（Agent 工具链认证授权层）的安全问题，故归入 AI Agent安全。
+
+攻击事件背景：MCP 官方 Python SDK 同时提供两类对外 HTTP 组件：传输层（streamable-http/SSE）与 OAuth 2.0 授权服务器（create_auth_routes() 返回的 metadata、authorize、token、register、revoke 五组路由），二者常运行在同一进程、同一台机器上。传输层自 2025 年 6 月起内置针对 DNS rebinding 的 Host/Origin 校验中间件（不合规返回 421 Misdirected Request），但授权服务器侧从未挂载该中间件——auth/routes.py 仅引入了请求体大小限制类 RequestBodyLimitMiddleware，Host/Origin 校验类 TransportSecurityMiddleware 在整个 server/auth/ 目录中出现次数为零。签发访问令牌的授权服务器因此成为防护盲区，直接影响 AI Agent 工具生态的访问控制安全。
+
+时间线：2025-05 auth/routes.py 首次提交（至 2026-08 共 19 次提交，无一次涉及请求 Host 校验）；2025-06 传输侧 DNS rebinding 防护进入 SDK（PR #861）；2026-03 #2269/#2275/#2287 将防护从默认关闭改为默认开启；2026-08 #3364 修复白名单前缀匹配绕过；2026-08-20 #3336 将请求体限制应用到 SSE 与 OAuth 端点（同一文件中的另一个类被补上，Host 校验仍缺失）；2026-09 #3465 修复端口通配校验、#3594 非本机绑定自动开启防护；2026-10-02 mcp 2.3.0 发布（PyPI），问题依旧存在，1.x 线（最新 1.30.0）同样缺失；2026-10-16 本文发布并披露完整复现链路。
+
+攻击原理：利用 DNS rebinding 绕过浏览器同源策略——攻击者域名先解析到公网 IP，随后重新解析到 127.0.0.1，使受害者浏览器中的恶意页面与本机授权服务器变为同源，可任意发请求并读取响应。由于授权服务器不校验 Host 头，攻击者页面能以伪造 Host（如 evil.example）直接访问 /register、/authorize、/token 等端点完成整套 OAuth 流程。虽然 /register 响应带 access-control-allow-origin: *，但缺少 access-control-allow-private-network 头，现代 Chrome 的 Private Network Access 会拦截公网页面直连本机端口，因此 DNS rebinding（同源化后预检与 PNA 均不参与）成为实际可行的攻击入口。
+
+攻击详情：(1) 端点探测：对授权服务器 7 个端点（/.well-known/oauth-authorization-server、/.well-known/oauth-protected-resource、/authorize、/register、/token、/revoke、/introspect）发送带伪造 Host/Origin 的请求，返回 200/404/400/201/401/404/400，无一返回 421，说明请求全部进入业务逻辑；对照组 MCP 资源服务器 /mcp 与 legacy SSE 端点对同样请求均返回 421。(2) 完整攻击链六步（前四步均带 Host: evil.example）：POST /register 注册 redirect_uris 指向攻击者域名的客户端（201，返回 client_id/client_secret，服务端不看 Host 也不限制回调地址）→ GET /authorize 带 client_id、redirect_uri、PKCE code_challenge 发起授权（302 跳登录页）→ POST /login/callback 提交登录表单（302 Location 指向 evil.example/cb 并携带授权码）→ POST /token 用授权码加 code_verifier 换取有效访问令牌（200）→ POST /introspect 确认令牌 active 且 aud 指向 MCP 资源服务器 → POST /mcp initialize 以正常 Host 携带令牌成功建立会话，攻击链条闭合。(3) 版本对比：mcp 2.0.0 与 2.3.0 上伪造 Host 的 /register 均返回 201，差异仅在 5MB 请求体（2.0.0 照单收下、2.3.0 返回 413），证明 2026 年 8-9 月的修复只补了同文件中的请求体限制类，未补 Host 校验；从 1.x 到 2.x，TransportSecurityMiddleware 在 auth 侧出现次数始终为 0。
+
+攻击特征：认证中间件位于传输防护外层，无令牌请求先返回 401 而非 421，复现需先取得授权服务器签发且 resource/aud 匹配的令牌；攻击不依赖猜测密码——登录环节强度取决于 provider 配置，对接企业 IdP 且受害者有活跃会话时授权流程可自动走完，攻击者只需等待授权码回到自己的回调地址，本地表单登录则可被 rebinding 后的同源身份用于拉取并渲染登录页实施凭据钓鱼；源码特征明确（auth/routes.py 仅 import RequestBodyLimitMiddleware，grep TransportSecurityMiddleware 在 server/auth/ 目录零命中，传输侧 streamable_http.py/sse.py 命中 7 行）；影响面为 create_auth_routes() 这一 SDK 公开接口的所有部署（直接当授权服务器用或作为对接企业 IdP 的中间层），示例标注 NOT production-ready 不影响结论，因为缺校验的是 SDK 公开接口返回的路由本身；攻击入口限定为 DNS rebinding 而非浏览器直连 fetch（PNA 预检拦截），这决定了实际利用条件与防御检测侧重点。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T19:19:50</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">复现环境：Ubuntu 24.04.4 LTS，Python 3.12.3，venv 隔离。授权服务器和 MCP 资源服务器都跑在这一台机器上，监听 127.0.0.1，端口 9000 和 8001；代码取自官方示例
+examples/servers/simple-auth
+（tag v2.3.0）。对照组另外起了两个实例：一个跑 2.0.0 的授权服务器（端口 9100），一个给授权服务器套上 SDK 自带的传输安全中间件（端口 9001）。文中出现的 Host 值、客户端凭据都是我自己写的测试值，命令在 SSH 里执行，输出没有修改过，截图可复现。
+写在前面
+这篇讲一个我查了几天才敢下结论的缺口：MCP 官方 Python SDK 会给传输层的请求做 Host/Origin 校验，不合规直接回 421，但它自带的那套 OAuth 授权服务器不做这件事。授权服务器是发访问令牌的地方，两种请求落在同一个进程里。
+版本是现查的，不是凭印象写的：
+mcp
+在 PyPI 上的最新发行版是 2.3.0（2026-10-02 上传），1.x 线最新是 1.30.0（2026-09-07）。下面所有结论都是在这条线上验证的。
+起环境就三条命令：
+python3 -m venv ~/mcp-venv
+~/mcp-venv/bin/pip install mcp uvicorn pydantic-settings click requests
+cd ~/asdemo
+setsid nohup ~/mcp-venv/bin/python -m mcp_simple_auth.auth_server --port 9000 &amp;
+setsid nohup ~/mcp-venv/bin/python -m mcp_simple_auth.server     --port 8001 &amp;
+结构大概是这样：
+攻击者页面（浏览器里）
+                |
+                | DNS rebinding：攻击者域名解析到 127.0.0.1
+                v
+   +---------------------------- 本机 127.0.0.1 ----------------------------+
+   |                                                                        |
+   |   :9000  自带 OAuth 授权服务器                                          |
+   |          /.well-known/oauth-authorization-server   /authorize          |
+   |          /register   /token   /revoke   /introspect                     |
+   |          ^ Host/Origin 不校验                                           |
+   |                                                                        |
+   |   :8001  MCP 资源服务器（streamable-http 的 /mcp）                       |
+   |          ^ Host 不对 -&gt; 421 Invalid Host header                         |
+   +------------------------------------------------------------------------+
+导览一句：第一节说清这两个面为什么会被放在一起看，第二节到第四节是源码和实测的对照，第五节把链路走完，第六节往版本历史里找原因，第七节查台账，第八节划边界，剩下两节是工具和修复。
+一、先看清这两个面
+传输层那套防护是干嘛的
+MCP 的 HTTP 传输跑在本机端口上的场景很常见：用户在自己电脑上起一个 server，给本地的 AI 客户端连。这种部署最大的风险之一是 DNS rebinding —— 攻击者让一个域名解析到 127.0.0.1，受害者浏览器里的页面就和本机服务变成同源，可以随便发请求、也能读响应。
+SDK 为此写了专门的中间件：请求进来先看 Host 头在不在白名单里，Origin 头对不对，不在就返回 421 Misdirected Request。白名单支持
+127.0.0.1:*
+这种写法，端口部分做通配。
+sse_app()
+和
+streamable_http_app()
+在绑定地址是回环地址时会自动把防护打开。跑在本机的 Docker 或裸进程按默认写法起服务，这道检查是开着的。
+自带授权服务器是另一个东西
+除了传输，SDK 还提供一整套 OAuth 2.0 授权服务器：
+create_auth_routes()
+返回 metadata、authorize、token、register、revoke 五组路由，配一个 provider 就能跑。官方示例
+servers/simple-auth
+就是照着这个搭的，另外加了登录页、登录回调和自省端点。
+做 MCP 的人对这个不陌生：客户端要拿令牌才能连受保护的 server，很多部署就是拿这套路由直接当授权服务器用，或者把它当成对接企业 IdP 的中间层。
+它们在同一个进程里
+我一开始没把这两块放在一起想过。直到翻
+transport_security.py
+的时候发现一件事：传输层的防护和授权服务器需要的那个请求体限制，是写在同一个文件里的两个类。一个文件承担两种校验，说明维护者对 HTTP 面上该做什么是清楚的。那就该问一句：授权服务器那边的请求，有没有走同一套检查。
+二、两个类写在同一个文件里
+一个管 Host，一个管大小
+src/mcp/server/transport_security.py
+里定义了三个类，后面两个是重点：
+class TransportSecuritySettings(BaseModel):      # 白名单配置
+class TransportSecurityMiddleware:               # 校验 Host/Origin，不过就返回 421
+class RequestBodyLimitMiddleware:                # 限制请求体大小，超了返回 413
+前者就是第一节说的那套防护；后者是 2026 年 8、9 月才补进来的，管请求体大小。
+授权服务器只 import 了其中一个
+去看
+src/mcp/server/auth/routes.py
+的 import：
+from mcp.server.transport_security import DEFAULT_MAX_RE
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

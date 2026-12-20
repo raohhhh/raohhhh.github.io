@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CVE-2026-22218：Chainlit AI框架任意文件读取后端调用链深度解析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>CVE-2026-22218：Chainlit AI框架任意文件读取后端调用链深度解析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-28
+ · 作者：Wakaka · <a href="https://xz.aliyun.com/news/91456" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">- 攻击事件背景：CVE-2026-22218 是开源 AI 应用框架 Chainlit 中的任意文件读取漏洞（CVSS 评分 7.1，高危）。Chainlit 是用于快速构建对话式 AI 应用与 AI Agent 前端的 Python 框架，被广泛用于部署基于大模型的聊天机器人/智能体服务。2.9.4 之前的版本在 /project/element 更新流程中，未对客户端提交的自定义元素中的 path 字段做任何校验，认证攻击者可借此读取服务器上 Chainlit 服务进程可访问的任意文件，造成敏感信息泄露，直接威胁 AI Agent 应用的服务端安全。
+- 时间线：漏洞影响 Chainlit &lt; 2.9.4 版本；CVE 编号 CVE-2026-22218，CVSS 评分 7.1（高危）；官方通过 commit ffc3cce 引入 _sanitize_custom_element 函数完成修复；本文发布于 2026-01-28，属于漏洞披露后针对后端调用链的深度分析文章。
+- 攻击原理：漏洞根因是服务端完全信任客户端提交的 element 数据中的 path 字段。攻击分两步：第一步，认证攻击者向 /project/element 发送 PUT 请求，构造 type 为 custom 的自定义元素，将 path 指向任意文件（如 /etc/passwd），服务端将目标文件复制进攻击者会话并生成元素标识符 chainlitKey；第二步，攻击者通过 /project/file/&lt;chainlitKey&gt; 接口检索文件内容，完成任意文件读取。
+- 攻击详情（后端调用链）：① server.py 通过 element_dict = cast(ElementDict, payload.element) 接收前端 payload；② 调用 Element.from_dict(element_dict) 创建 Element 对象，依次完成创建 Element 实例、提取攻击者控制的路径、将路径放入 path 参数、创建并返回携带攻击者 path 的 CustomElement 实例；③ 调用 element.update() 进入 CustomElement.update()；④ 调用父类 Element.send()；⑤ 调用 _create() 方法，将包含 path=&#34;/etc/passwd&#34; 的 self 传给数据层；⑥ 数据层执行 content = await f.read()，实际读取攻击者指定路径的文件内容，整条链路无任何路径校验。
+- 攻击特征：前置条件为需有效认证（携带 session_id Cookie），属认证后利用；漏洞本质为服务端路径遍历/任意文件读取（用户控制的路径未经过滤）；攻击面为 AI Agent 应用的 Web API（/project/element 与 /project/file 接口）；利用复杂度低，仅需构造一个 JSON 请求体即可触发；影响为信息泄露，可读取服务权限范围内的任意文件（如 /etc/passwd、配置文件、环境变量、源码与密钥），在云/容器化部署场景下可能进一步导致凭据窃取与后续渗透；修复方案为在源头引入 _sanitize_custom_element 函数，对自定义元素字段进行白名单式过滤，剔除客户端可控的 path 字段，从信任边界上消除任意文件读取风险。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T23:41:56</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">漏洞简介
+2.9.4 之前的 Chainlit 版本在 /project/element 更新流程中存在任意文件读取漏洞。认证客户端可以发送带有用户控制路径值的自定义元素，从而使服务器将引用的文件复制到攻击者的会话中。由此产生的元素标识符（chainlitKey）可以通过 /project/file/&lt;chainlitKey&gt; 检索文件内容，从而允许披露 Chainlit 服务可读取的任何文件。
+​
+漏洞影响
+版本：&lt;
+2.9.4
+评分：7.1（高危）
+漏洞分析
+攻击数据请求包
+PUT /project/element HTTP/1.1
+Host: target-chainlit.com
+Content-Type: application/json
+Cookie: session_id=
+Content-Length: 258
+
+{
+  &#34;element&#34;: {
+    &#34;type&#34;: &#34;custom&#34;,
+    &#34;id&#34;: &#34;file-read-001&#34;,
+    &#34;name&#34;: &#34;用户配置文件&#34;,
+    &#34;display&#34;: &#34;inline&#34;,
+    &#34;path&#34;: &#34;/etc/passwd&#34;,
+    &#34;props&#34;: {},
+    &#34;sessionId&#34;: &#34;&#34;
+  }
+}
+下面是后端接收数据包时的响应调用
+element_dict = cast(ElementDict, payload.element)
+这里接收前端发送的payload
+​
+element = Element.from_dict(element_dict)
+这里创建Element对象，接收element_dict 参数，也就是前端数据，在这里我们跳到element看看
+​
+第一段创建Element实例
+​
+第二段提取攻击者控制的路径
+​
+第三段将攻击者控制的路径放入path参数
+​
+第四段创建并返回CustomElement实例，传入包含攻击者path的参数，然后返回server.py文件
+​
+element现在是一个CustomElement对象实例
+​
+调用element.update()方法跳转到CustomElement.update()
+​
+调用父类Element.send()
+​
+跳到这里调用_create()方法
+​
+将self传给数据层，self包含：path=&#34;/etc/passwd&#34;,
+​
+element就是传入的self
+content = await f.read()
+读取self里的：path=&#34;/etc/passwd&#34;,执行文件读取
+漏洞修复
+def _sanitize_custom_element(element_dict: &#34;ElementDict&#34;) -&gt; &#34;CustomElement&#34;:
+    from chainlit.element import CustomElement
+    return CustomElement(
+        id=element_dict[&#34;id&#34;],
+        for_id=element_dict.get(&#34;forId&#34;) or &#34;&#34;,
+        thread_id=element_dict.get(&#34;threadId&#34;) or &#34;&#34;,
+        name=element_dict[&#34;name&#34;],
+        props=element_dict.get(&#34;props&#34;) or {},
+        display=element_dict[&#34;display&#34;],
+使用_sanitize_custom_element函数，对源头进行过滤
+参考
+https://nvd.nist.gov/vuln/detail/CVE-2026-22218
+https://github.com/Chainlit/chainlit/commit/ffc3cce648b343b933e10e85ee5805c7e02ab3bf
+https://github.com/Chainlit/chainlit/releases/tag/2.9.3</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

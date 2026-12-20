@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CVE-2026-24291 Windows权限提升漏洞“RegPwn”复现分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>CVE-2026-24291 Windows权限提升漏洞“RegPwn”复现分析</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：CVE-2026-24291-Windows权限提升漏洞“RegPwn”复现分析</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-03-16
+ · 作者：ybdt · <a href="https://xz.aliyun.com/news/91762" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">漏洞分析</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：权限提升        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+CVE-2026-24291（代号“RegPwn”）是由英国安全公司MDSecLabs研究员Filip Dragovic发现的Windows本地权限提升漏洞。该漏洞利用Windows辅助功能（屏幕键盘osk.exe）的注册表多级同步机制缺陷，结合注册表符号链接与机会锁技术，使普通用户权限进程能够篡改System级高权限注册表项，实现本地权限提升。据发现者披露，该漏洞在红队评估中从2025年1月就被实际使用，属于实战价值极高的漏洞。
+
+时间线：
+- 2025年1月：MDSecLabs开始在红队评估中实际使用该漏洞；
+- 2026年2月：漏洞被报告给微软；
+- 2026年3月：微软在补丁星期二发布修复补丁，MDSecLabs公开漏洞分析原文；
+- 2026年3月16日：本文作者发布复现分析，并将整理优化后的利用代码开源至GitHub（evasion-hub仓库）。
+
+攻击原理：
+1. 系统防护机制背景：Windows通过完整性级别（IL）、UIPI（用户界面特权隔离）、UIAccess特许机制防止低权限进程操控高权限进程；安全桌面与用户桌面逻辑隔离，防止恶意软件通过窗口消息或模拟点击绕过UAC确认。
+2. 漏洞根源：启动屏幕键盘osk.exe时，系统会在HKCU\...\Accessibility\ATConfig\osk创建普通用户完全可控的注册表项；随后两个不同权限的ATbroker.exe进程进行多级注册表同步（HKCU → HKLM Session1 → HKU\.DEFAULT → HKLM Session1）。其中HKLM\...\ATConfig的ACL权限设置存在缺陷：普通用户虽不能完全控制，但可以删除项、创建子项、创建链接。
+3. 关键利用技术：
+- 注册表符号链接：由内核对象管理器实现的注册表重定向机制，访问链接项会被透明导向目标项，regedit中与普通项外观一致；
+- 机会锁：对系统进程必然访问的文件（如oskmenu.xml）设置独占OpLock，当高权限进程尝试打开该文件时被内核挂起并通知持锁者，形成“时间停止器”效果，为攻击者制造竞争窗口。
+
+攻击详情：
+攻击者首先在HKCU\...\ATConfig\osk下伪造注册表项，添加欲覆盖的高权限注册表项的值（如HKLM\SYSTEM\ControlSet001\Services\msiserver）；随后在用户权限ATbroker进程将osk项拷贝到HKLM\...\Session1\ATConfig\Osk的过程中，利用OpLock制造的竞争窗口，删除osk项并创建指向目标高权限注册表项的符号链接；System权限的ATbroker/osk.exe进程继续执行同步操作时，通过符号链接将恶意值写入高权限注册表项。复现演示中成功修改了msiserver服务的ImagePath值。作者对原始利用代码进行了整理优化并开源，测试环境为Windows 11 25H2（26200.7840）。需注意Microsoft Defender会将利用行为报毒，复现时需先关闭Defender。
+
+攻击特征：
+- 本地权限提升：从普通用户权限提升至System权限；
+- 滥用合法系统机制：利用辅助功能注册表同步、注册表符号链接、机会锁等系统原生机制，无明显恶意文件落地特征，隐蔽性强；
+- 典型竞争条件利用：属于TOCTOU（检查与使用时间差）漏洞利用模式，与CVE-2025-60710等提权漏洞利用手法类似；
+- 最终效果为劫持高权限注册表项（如服务ImagePath），实际攻击中可结合其他技术形成稳定的权限提升与持久化权限维持；
+- 红队实战属性强：漏洞在修复前已被红队使用超过一年，具有较高攻击面价值。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T22:47:18</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>CVE-2026-24291-Windows权限提升漏洞“RegPwn”复现分析</p>
+    <div class="analysis" style="white-space:pre-wrap;">前言
+这个漏洞是英国 MDSecLabs 的 Filip Dragovic 发现的，据作者讲述，这个漏洞由于很巧妙，它们在红队评估中从2025年1月就开始使用，直到2026年2月报告给微软后，才在3月的补丁星期二修复，这么看也用够本了，原文只是讲了漏洞的核心部分，本文会讲清楚这个漏洞涉及的概念、如何形成的，如何利用它
+原文地址：
+https://www.mdsec.co.uk/2026/03/rip-regpwn/
+01 漏洞复现
+个人理解原作者的漏洞复现视频中，最后弹出一个system权限的cmd，应该只是为了演示意图，这个漏洞最终的目的是劫持高权限注册表项，实际利用中，应该还会结合其他的挖掘成功，最终形成稳定的权限提升 + 权限维持，我的复现就先演示劫持高权限注册表项
+注意，Microsoft Defender会报毒，要先将Microsoft Defender关闭，下图可以看到，成功修改了注册表项msiserver下的，值名称为ImagePath的值内容
+原作者的代码有些混乱，我对代码整理及轻微改动了下，更简洁易读
+代码传到：
+https://github.com/ybdt/evasion-hub/tree/master/11-Privilege-Escalation/0x13-CVE-2026-24291-RegPwn
+02 前置知识
+想搞懂这个漏洞，需要先掌握下面几个概念，也可以直接看漏洞梳理，发现不懂的概念再过来看
+2.1 IL、UIPI、UI Access
+IL (Integrity Level) —— 完整性级别
+IL 是 Windows 强制访问控制 (Mandatory Integrity Control, MIC) 的核心。它为每个进程和对象分配一个“可信度”标签。
+Windows 主要有以下几个级别：
+Untrusted (不信任): 匿名登录进程。
+Low (低): 典型的沙盒环境（如浏览器的隐身模式、AppContainer）。
+Medium (中): 标准用户启动的普通程序。
+High (高): 以管理员身份运行的程序（通过 UAC 提权）。
+System (系统): 操作系统核心进程。
+核心原则: 进程不能向比自己 IL 等级更高的进程发送写入请求。
+UIPI (User Interface Privilege Isolation) —— 用户界面特权隔离
+UIPI 是基于 IL 的一种安全机制。在 Windows Vista 之前，任何程序都可以向其他程序的窗口发送消息（如点击按钮、输入文本）。恶意软件常利用这一点进行“粉碎攻击”（Shatter Attack），通过发送特定的窗口消息来劫持高权限进程。
+UIPI 的限制规则：
+禁止读取: 低 IL 进程无法查看高 IL 进程的窗口句柄。
+禁止写入: 低 IL 进程不能通过 PostMessage 或 SendMessage 向高 IL 进程发送消息（除了极少数安全的消息）。
+禁止挂钩: 低 IL 进程无法对高 IL 进程进行界面挂钩（Hooks）。
+UIAccess —— UI 自动化访问
+虽然 UIPI 保护了安全，但它也带来了一个麻烦：屏幕阅读器、放大镜或自动化测试工具通常以“中”或“低”权限运行，但它们必须能够操控“高”权限的窗口。
+UIAccess 就是为了打破 UIPI 限制而设计的“特许通行证”。如果一个程序的清单文件（Manifest）中设置了 uiAccess=&#34;true&#34;，它就能跨越 IL 限制向高权限窗口发送消息。
+获得 UIAccess 的严格条件：
+数字签名: 程序必须经过受信任机构的数字签名。
+安装目录: 程序必须位于安全目录中（如 C:\Program Files 或 C:\Windows\System32）。
+清单声明: 在 .manifest 文件中明确申请该权限，需要注意 .manifest 是嵌入在 exe 文件中的。
+这三个概念紧密相连，共同构成了用户界面特权隔离 (User Interface Privilege Isolation, UIPI) 的核心。简单来说，它们是为了防止“低权限程序”控制“高权限程序”
+2.2 安全桌面、用户桌面
+用户桌面 (Default Desktop)
+就是你每天工作的Windows界面。
+运行内容： explorer.exe（文件资源管理器）、浏览器、你的各种应用程序。
+安全级别： 相对较低。所有运行在用户桌面上的程序都可以通过窗口消息互相“聊天”（除非受 UIPI 隔离）。
+风险： 恶意软件可以尝试在你的用户桌面上叠加一个透明窗口（点击劫持），或者监听你的按键。
+安全桌面 (Secure Desktop)
+当你遇到 UAC（用户账户控制） 弹窗，或者按 Ctrl + Alt + Del 时，屏幕会变暗，只剩下一个对话框。这就是安全桌面。
+运行内容： 仅限受信任的系统进程（如 Consent.exe 负责 UAC，或 LogonUI.exe 负责登录）。
+隔离机制： 它与“用户桌面”在逻辑上是完全断开的。
+消息隔离： 用户桌面上的任何程序（包括病毒）都无法向安全桌面发送任何点击或输入指令。
+视觉隔离： 此时你看到的变暗的用户桌面，其实只是系统截取的一张“快照”背景，真实的用户桌面已被挂起。
+核心目的： 确保只有“人”物理点击了“是”，而不是某个脚本自动点击了“是”。
+为了防止恶意软件（即使是高权限的）通过模拟点击来绕过安全确认，Windows 将界面划分成了不同的物理隔离区域，当你在用户桌面（Session 1）运行一个需要管理员权限的安装包时，系统发出提权请求，Winlogon 立即切换当前的活动桌面，将显示输出切换到安全桌面，你在安全桌面上点击“确定”后，Winlogon 再将控制权切回用户桌面。
+2.3 机会锁
+机会锁（OpLock - Opportunistic Lock）这项技术经常用在Windows提权漏洞利用中，我之前分析的【Windows任务计划权限提升漏洞分析（CVE-2025-60710）】：
+https://xz.aliyun.com/news/19366
+也用到了机会锁
+在 Windows 操作系统中，机会锁（Oplock - Opportunistic Lock）是一种文件锁定机制，最初是为网络文件传输优化的，但在本地提权漏洞中，它常被黑客当作“时间停止器”。
+Oplock 的初衷：性能优化
+在网络共享环境下（如访问 NAS），客户端如果频繁读写同一个文件，每次都经过网络会话会很慢。
+原理：客户端告诉服务器：“我要锁定这个文件，并且假设我是唯一的访问者。”
+缓存：服务器说：“行，既然没别人用，你可以把数据缓存在你本地。”
+打破锁：当第二个程序（或用户）尝试访问该文件时，服务器会通知第一个客户端：“嘿，别人要用了，赶紧把缓存同步回来，我要撤销你的锁。”
+漏洞利用中的“黑客用法”：制造竞争（Race Condition）
+在 RegPwn 或类似的漏洞中，黑客并不是为了优化性能，而是为了利用 Oplock 的“挂起”特性。
+核心逻辑：
+抢先占坑：恶意程序先打开一个系统进程必然会访问的文件（例如 oskmenu.
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

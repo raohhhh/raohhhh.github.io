@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fastjson 反序列化实战复盘：从黑盒 AutoType 探测到容器层面的利用边界 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>Fastjson 反序列化实战复盘：从黑盒 AutoType 探测到容器层面的利用边界</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-11-12
+ · 作者：QSS · <a href="https://xz.aliyun.com/news/93279" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">渗透测试</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：无文件攻击、防御规避、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【标签匹配依据】文章虽以 Fastjson 反序列化渗透测试为主线，但其核心章节（第五、六节）系统论述了无文件落地内存马注入（对应无文件攻击）、基于 Filter 内存马的权限维持（对应持久化），且全文贯穿对 autoType 黑名单、safeMode、JNDI 远程类加载封锁、Nashorn 移除、静态文件扫描等多层安全机制的绕过（对应防御规避），与主机安全类子标签高度吻合。
+
+【攻击事件背景】本文为一次针对某金融企业外网资产的合法授权 SRC 渗透复盘。作者通过向 JSON 参数插入畸形闭合符触发 500 错误，堆栈暴露 com.alibaba.fastjson.JSONException，确认目标使用 Fastjson。文章强调『存在 Fastjson』与『拿下服务器』之间存在巨大鸿沟：autoTypeSupport/safeMode 状态、目标 JDK 版本、Classpath 第三方依赖、SupportNonPublicField 特性开关共同决定利用链能否走通。
+
+【时间线】
+1. 组件防御演进：1.2.24 前 autoType 默认开启（利用门槛最低）→ 1.2.25 引入 autoTypeSupport 默认关闭但黑名单覆盖不全 → 1.2.41/42/43/45/47 陆续修复绕过、攻防拉锯 → 1.2.68 引入 safeMode 硬拒绝所有 @type 加载 → 1.2.80 将 AutoCloseable 加入黑名单 → Fastjson2 架构级移除旧版 autoType 默认行为。
+2. 攻击实施路径：畸形 JSON 确认组件 → AutoCloseable 无害探测确认 autoType 可解析 → TemplatesImpl 链尝试（因未开启 SupportNonPublicField 静默失败）→ 转向 JdbcRowSetImpl/JNDI 出网 → LDAP 监听确认出网通道 → 本地工厂（BeanFactory+ELProcessor）实现命令执行 → 分析条件式 Filter 内存马注入边界。
+
+【攻击原理】
+1. Fastjson 的 @type 解析走 ParserConfig/checkAutoType，不经过 JEP 290 的 ObjectInputFilter（后者仅作用于 ObjectInputStream 类解析阶段，如 RMI 注册表与原生 Socket 反序列化）；入口只解析 JSON 文本时需突破的是 safeMode 与黑名单，只有出现 rO0AB/aced0005 字节流才涉及 JEP 290。
+2. TemplatesImpl 链（不出网）：恶意字节码置入 _bytecodes 由 Fastjson 本地 defineClass 加载，EvilTranslet 须继承 AbstractTranslet 并实现两个 transform 方法；硬性前提为开启 SupportNonPublicField（_bytecodes 为私有字段）且 _name 非空。
+3. JNDI 本地工厂链（出网）：JdbcRowSetImpl 在 setter 阶段触发 lookup()；JDK 8u191 后封死的是远程类加载而非 lookup 网络请求本身；NamingManager.getObjectFactoryFromReference 会从本地 Classpath 加载 Reference 指定的 factoryClassName 并实例化。Tomcat BeanFactory 仅接受 org.apache.naming.ResourceRef（普通 javax.naming.Reference 会被类型判断拒绝），通过 forceString: x=eval 将属性 x 映射到 ELProcessor.eval()，以纯 EL 反射链（forName→getMethod→invoke→Runtime.exec）执行命令，绕开 JDK 15+ 移除 Nashorn 导致的空指针问题。
+4. 条件式内存马（无文件持久化）：反射链 contextClassLoader→WebappClassLoaderBase.resources 字段→StandardContext，动态注册 FilterDef/FilterMap 并调用 filterStart()。核心物理限制：EL 表达式无公开 defineClass 能力（ClassLoader.defineClass 为 protected，JDK 9+ 模块系统进一步限制反射），纯 EL 无法凭空定义恶意字节码，必须依赖目标 Classpath 已有可复用 Filter 实现或其他字节码加载入口。
+
+【攻击详情】
+- 黑盒探测：发送 {&#34;@type&#34;:&#34;java.lang.AutoCloseable&#34;}，1.2.80 前通常不在默认黑名单（返回类加载/类型转换异常），之后返回 autoType is not support；本次目标返回类加载异常，判定 autoType 处于可解析状态。作者强调该探针仅能排除『明确拒绝』，需结合其他无害类交叉验证并观察 checkAutoType/ClassNotFoundException 等堆栈关键字。
+- TemplatesImpl 失败信号：Base64 编码 _bytecodes 连同 _name:&#34;a&#34; 发送后目标无回显、无文件落地、无 DNS 请求，明确指向 parseObject 未开启 SupportNonPublicField 导致字段未被赋值（区别于黑名单拒绝的显式报错）。
+- JNDI 阶段：LDAP 监听确认目标主动连入（验证的是出网通道存在而非利用成功）；构造指向 javax.el.ELProcessor 与 org.apache.naming.factory.BeanFactory 的 ResourceRef 并注入 forceString 与 EL Payload。链成立前提为目标 Classpath 存在 ELProcessor（Spring Boot 内嵌 Tomcat 与传统 Tomcat 8/9 通常具备，Jetty/Undertow 环境不成立），建议先通过响应头/错误页/静态资源指纹判断容器或发送只读 EL 表达式验证。
+- 内存马边界：给出传统 Tomcat 部署下反射获取 StandardContext 并注册 Filter 的完整代码；明确 Spring Boot fat-jar 的 LaunchedURLClassLoader 无 resources 字段不适用；若目标无可用类且无其他字节码加载入口，纯 EL 无法完成无文件落地内存马注入，权限维持只能是条件式的。
+
+【攻击特征】
+- 无文件攻击：全程追求无文件落地——TemplatesImpl 本地 defineClass、EL 纯反射执行、Filter 内存马驻留内存，基于类的静态文件扫描对该类注入完全无效。
+- 持久化：Filter 内存马通过运行时动态注册 filterDefs/filterMaps 并调用 filterStart() 实现权限维持，规避文件落盘检测（代价是重启即失效）。
+- 防御规避：多层绕过贯穿全文——利用各版本黑名单覆盖差异选择期望类路径、以本地工厂绕过 trustURLCodebase=false 的远程类加载封锁、以 ELProcessor 替代被移除的 Nashorn 引擎、内存马天然规避静态扫描。
+- 条件边界意识：严格区分『理论上可用』与『在该入口可用』，逐项确认每条链的成立前提，拒绝堆砌跑不通的 PoC，体现较高的工程严谨性。
+
+【防御建议】Fastjson 侧启用 safeMode（1.2.68+）或根本性升级 Fastjson2，审计 JSON.parseObject 的 Feature 参数确认未开启 SupportNonPublicField；JNDI 侧显式设置 trustURLCodebase=false 并审计 Classpath 中 BeanFactory 与 ELProcessor 组合；内存马侧依赖 RASP 或 Java Agent 监控 StandardContext 中 filterDefs/filterMaps 的非启动期新增、filterStart() 异常反射调用及 defineClass/newTransformer 等字节码加载入口。文章声明所有利用链均在合法授权的 SRC 靶场与内部测试资产上验证。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T18:56:44</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">背景：
+1.2.24 之前
+：
+autoType
+默认开启，
+@type
+可以直接指定任意类，利用门槛最低。
+1.2.25
+：引入
+autoTypeSupport
+，默认关闭；但黑名单覆盖不全，仍存在可绕过的期望类路径。
+1.2.41、1.2.42、1.2.43、1.2.45、1.2.47 等版本
+：陆续修复已知绕过，但每次修复后又会出现新的期望类路径，攻防进入拉锯。
+1.2.68
+：引入
+safeMode
+，开启后硬拒绝所有
+@type
+加载，比黑名单更彻底。
+1.2.80
+：将
+AutoCloseable
+加入黑名单，常见的探测类被收紧。
+Fastjson2
+：从架构上移除旧版
+autoType
+的默认行为，旧链的适用面进一步收窄。
+一、 引言：触发点
+在一次针对某金融企业的外网 SRC 打点中，我发现了一个返回数据极其复杂的业务接口。按照习惯，我向 JSON 参数中插入了一个畸形的闭合符，服务器直接返回了 500 错误，堆栈清晰可见：
+com.alibaba.fastjson.JSONException
+。
+很多人在这一步就直接上
+ysoserial
+或者现成的 Payload 了。但我要说的是：“存在 Fastjson”和“能够拿下服务器”之间，隔着一道巨大的鸿沟。Fastjson 的
+autoType
+状态、目标 JDK 版本、Classpath 下的第三方依赖，甚至传入参数的上下文，都会决定这条链能否走通。
+先纠正一个高频混淆：
+Fastjson 的
+@type
+解析不经过 JEP 290。
+JEP 290 的
+ObjectInputFilter
+作用于
+ObjectInputStream
+的类解析阶段，管的是 RMI 注册表、原生 Socket 反序列化这类入口。Fastjson 走的是自己的
+ParserConfig
+和
+checkAutoType
+。如果目标只接收 JSON 文本，要突破的是
+safeMode
+和黑名单；只有拿到
+rO0AB
+或
+aced0005
+开头的字节流，才轮到讨论 JEP 290。
+这个区分不是文字游戏，它直接决定排查方向。如果入口只解析 JSON，却把失败归因于“JEP 290 拦截”，后续所有链的选择都会南辕北辙。Fastjson 侧真正要确认的是：
+autoTypeSupport
+是否开启、
+safeMode
+是否启用、目标版本的黑名单覆盖了哪些类、业务代码是否开启了
+SupportNonPublicField
+、Classpath 中是否存在可被
+@type
+驱动的期望类。只有把这些条件逐项确认，才能判断一条链是“理论上可用”还是“在这个入口上可用”。
+二、 黑盒探测：先确认 autoType 的状态
+确认组件后，第一步不是盲目扔
+TemplatesImpl
+，而是判断
+autoType
+是否处于可被解析的状态。
+用
+{&#34;@type&#34;:&#34;java.lang.AutoCloseable&#34;}
+做无害探测。这个类的响应特征需要分版本看：
+在 Fastjson 1.2.80 之前，
+AutoCloseable
+通常不在默认黑名单中，目标可能返回与类加载或类型转换相关的异常；
+在 Fastjson 1.2.80 之后，
+AutoCloseable
+被加入黑名单，响应通常会变成
+autoType is not support
+或类似的拒绝信息。
+如果返回的是后者，说明该入口的
+autoType
+已被收紧，后续链的选择需要更加依赖目标组件本身的白名单。本次目标返回的是类加载相关的异常，并未明确拒绝，据此判断目标
+autoType
+处于可被解析的状态。
+这里需要强调探测的局限性：不同 Fastjson 小版本、不同
+ParserConfig
+配置、不同业务封装下，响应可能不一致。
+AutoCloseable
+只是一个低成本的“探针”，它不能证明
+autoType
+完全开放，只能帮助排除“明确拒绝”的情况。真实测试中还应结合其他无害类做交叉验证，并观察异常堆栈中是否出现
+checkAutoType
+、
+autoType is not support
+、
+ClassNotFoundException
+等关键字符串。只有响应特征稳定指向“允许解析但后续失败”，才值得进入下一条链的尝试。
+三、
+TemplatesImpl
+链的尝试与失败信号
+autoType
+可解析之后，首选不出网的
+TemplatesImpl
+。这条链的价值在于不需要目标出网，不依赖 LDAP/RMI，直接把恶意字节码放进
+_bytecodes
+，由 Fastjson 在本地完成
+defineClass
+。
+但它有两个硬性前提：
+必须开启
+SupportNonPublicField
+：
+_bytecodes
+是私有字段，Fastjson 默认只处理 public 字段和 setter，未开启该特性时不会被赋值。
+_name
+必须非空
+：
+TemplatesImpl
+在
+_name == null
+时会提前返回，不会进入
+defineTransletClasses
+。
+EvilTranslet
+需要实现
+AbstractTranslet
+的两个
+transform
+方法，否则编译不通过：
+import com.sun.org.apache.xalan.internal.xsltc.DOM;
+import com.sun.org.apache.xalan.internal.xsltc.TransletException;
+import com.sun.org.apache.xalan.internal.xsltc.runtime.AbstractTranslet;
+import com.sun.org.apache.xml.internal.dtm.DTMAxisIterator;
+import com.sun.org.apache.xml.internal.serializer.SerializationHandler;
+
+public class EvilTranslet extends AbstractTranslet {
+    static {
+        try {
+            // Linux 下使用 touch 验证
+            Runtime.getRuntime().exec(&#34;touch /tmp/pwn_templates&#34;);
+        } catch (Exception e) {}
+    }
+
+    @Override
+    public void transform(DOM document, SerializationHandler[] handlers) throws TransletException {}
+
+    @Override
+    public void transform(DOM document, DTMAxisIterator iterator, SerializationHandler handler) throws TransletException {}
+}
+构造 Base64 编码的
+_byt
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

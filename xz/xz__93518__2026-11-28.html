@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>利用任意文件写入与容器逃逸攻陷Home Assistant智能设备：通过.pth注入与Supervisor API劫持 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>利用任意文件写入与容器逃逸攻陷Home Assistant智能设备：通过.pth注入与Supervisor API劫持</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：利用任意文件写入与容器逃逸攻陷Home Assistant智能设备通过.pth注入与Supervisor API劫持</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-11-28
+ · 作者：wsece · <a href="https://xz.aliyun.com/news/93518" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">渗透测试</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：横向移动、权限提升、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+本文是一次客户授权红队评估的实战复盘。攻击者从目标公网IP段入手，发现一台因IT运维远程维护需求而做端口映射暴露的家用路由器，利用CVE获取其root shell后，以该路由器为跳板探索内网横向可达面，最终锁定一台Home Assistant Green智能家居中枢设备作为核心攻击目标。Home Assistant将全屋IoT设备、流媒体账号与自动化规则收敛于同一控制面，所有接入过的设备、NAS、云服务口令以明文或可解密形式存储于/config/.storage/与各add-on的options.json中，具有极高的凭据收割价值。
+
+【时间线】
+1. 公网扫描发现暴露路由器，利用CVE获取root shell（初始立足点）；
+2. 自路由器对内网进行端口扫描，横向可达面包括监控系统、打印机、智能家居及Home Assistant Green，确认8095端口为Music Assistant插件的Web管理界面；
+3. 调研Home Assistant四层架构（HAOS/Supervisor/Core/Add-ons）与官方插件，因官方插件影响面更大而选定Music Assistant为主要目标；
+4. 通过config/providers/save创建path为根目录的本地文件系统provider，经music/playlists/create_playlist创建播放列表；
+5. 利用music/playlists/update接口将播放列表存储路径改为任意路径（如/tmp/csnc），绕过.m3u后缀约定；
+6. 调用music/playlists/add_playlist_tracks添加曲目触发文件落盘，验证任意文件写入成立（文件属主为root，因Music Assistant在容器内以root运行）；
+7. 对uris参数做穷举对照测试，确认内容仅需包含固定子串://track/，通过换行注入实现多行可控内容写入；
+8. 将.pth文件写入用户site-packages目录，借助Python site.py在解释器启动时执行import行的机制，将任意文件写入升级为任意代码执行；
+9. 据标题与前言，继续通过Supervisor API劫持实现容器逃逸，最终获得设备底层Linux环境的root shell。
+
+【攻击原理】
+1. 任意文件写入：Music Assistant的music/playlists/update接口接受任意文件路径且不校验后缀，约定让位于实现；写入动作由添加曲目触发，文件内容源自uris参数，形成任意路径+单行可控+追加模式的写入原语。
+2. 内容约束绕过：URI校验仅要求包含://track/固定子串，换行符不受限制，在library://track/后注入换行即可控制多行文件内容。
+3. .pth配置钩子：Python解释器启动时site.py会解析site-packages目录下的.pth文件，以import开头的行会被执行；任意命名的恶意.pth文件使文件写入原语转化为代码执行原语，且随服务重启反复触发，兼具持久化属性。
+4. 容器逃逸与Supervisor API劫持：Supervisor以Docker容器形式统一管理Core与各add-on的生命周期并暴露HTTP API，攻陷add-on容器后劫持Supervisor API即可突破容器隔离边界，触及宿主Home Assistant OS底层环境。
+
+【攻击详情】
+- 文章以完整HTTP请求/响应报文逐步复现攻击过程：创建filesystem_local provider（path设为/）→创建播放列表test123（自动追加.m3u后缀）→update接口将provider_mappings中的item_id改为/tmp/csnc→添加library://track/1曲目触发落盘；
+- 通过对uris取值的逐次替换与日志对照（library://track/csnc、csnc://track/1、csnc://track/csnc等）精确摸清应用校验边界；
+- Music Assistant容器以root运行使写入文件直接具备root属主，为.pth注入与后续容器逃逸提供了高权限基础；
+- 目标选择上优先官方插件以扩大影响面，并瞄准Music Assistant挂载NAS的SMB/文件系统provider配置中可经config/providers/save接口直接读出的NAS账号口令。
+
+【攻击特征】
+- 多阶段完整攻击链：初始访问（路由器CVE）→横向移动（自路由器扫描并攻击内网Home Assistant）→应用层漏洞利用（任意文件写入+内容约束绕过）→权限提升（Web接口权限→容器内root→容器逃逸→宿主root）→持久化（.pth注入随Python启动执行、恶意插件部署）；
+- 非无文件攻击：核心手段依赖真实文件落盘（播放列表文件与.pth文件），与无文件攻击形成对照；
+- 滥用合法机制：播放列表管理、Python site.py的.pth解析、Supervisor编排API均为平台自身合法功能，被攻击者组合滥用，隐蔽性强；
+- 攻击目标为IoT/智能家居基础设施，最终目标为凭据收割（NAS口令、全屋设备凭据）与底层系统完全控制；
+- 性质为客户授权红队演练而非真实APT事件，但其攻击链完整度与真实高级威胁行为高度一致，对智能家居及家庭实验室环境具有直接警示意义。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T18:37:09</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>利用任意文件写入与容器逃逸攻陷Home Assistant智能设备通过.pth注入与Supervisor API劫持</p>
+    <div class="analysis" style="white-space:pre-wrap;">01 前言
+本次演练为客户授权的红队评估，我们在目标公网 IP 段中发现一台家用级路由器，这是目标 IT 运维为远程维护设备而做的端口映射，我们通过 CVE 拿到了路由器的 root shell 后，探索如何在受限环境里获得有价值凭据，涉及 任意文件写入、内容约束绕过、代码执行、触发器的利用、恶意插件的部署、容器逃逸，最终拿到设备底层linux环境的rootshell。
+02 端口扫描
+横向可达面包括：监控系统、打印机、智能家居、一台 Home Assistant Green 设备。
+PORT      STATE  SERVICE
+111/tcp   open   rpcbind
+4357/tcp  open   qsnet-cond
+8000/tcp  open   http-alt
+8095/tcp  open   unknown
+8097/tcp  open   sac
+8123/tcp  open   polipo
+18555/tcp open   unknown
+开放的端口
+8095
+是集成到 Home Assistant管理控制台的Web 。
+http://192.168.10.9:8095
+03 Home Assistant 的架构
+Home Assistant 是一台把全屋 IoT 设备、流媒体账号和自动化规则收进同一个控制面的中枢。所有接入过的设备、NAS、云服务的口令，都以明文或可解密的形式落在
+/config/.storage/
+与各 add-on 的
+options.json
+里。
+层级
+组件
+作用
+运行形式
+底层
+Home Assistant OS
+轻量、专用的 Linux 环境，提供容器管理、网络、存储与硬件支持。绝大多数用户不会直接与它交互，它的职责是为上层提供稳定基础。
+Linux 环境
+编排层
+Supervisor
+Core 与各 add-on 的生命周期管理：安装、更新、配置、健康监控、备份、容器间网络。对外暴露 HTTP API，默认仅限内部通信，不暴露到外网或本地局域网。
+Docker 容器形式运行
+应用层
+Home Assistant Core
+智能家居自动化引擎，用户日常交互的对象。管理集成、自动化、仪表盘、设备与实体，负责采集数据、执行自动化逻辑，并通过 Web 界面与 API 对外暴露。
+Docker 容器形式运行
+扩展层
+Add-ons
+可选应用，与 Core 并行运行在相互隔离的容器中，扩展 MQTT broker、数据库、媒体服务器、Zigbee 协调器或自定义自动化工具等能力。每个 add-on 都在自己的隔离容器中执行，具有明确限定的权限与访问控制。
+Docker 容器形式运行
+Home Assistant 通过容器化的 add-on 来扩展功能。这些应用作为隔离的 Docker 容器运行，由 Supervisor 管理。根据配置不同，add-on 可以暴露额外服务、通过内部 API 与 Core 通信。端口扫描的 8095 端口正是插件对外暴露的服务。
+04 攻击方向的选择
+我们对 Home Assistant 管理界面的初步研究确实发现了一些有价值信息，但无法把它们串成完整的 RCE。我们集中研究官方插件，因为官方插件如果有利用点则可以给我们来更大的影响面。在调研了多数插件后，我们把插件
+Music Assistant
+确定为主要目标，它是以以 Docker 容器形式运行。
+联想到 Music Assistant 为了挂载音乐库，必然配置了指向 NAS 的 SMB/文件系统 provider，而这份配置里就存着 NAS 的账号口令，并且可以通过
+config/providers/save
+这类接口直接读出或改写
+Music Assistant
+是一个音乐库管理器，以 Home Assistant add-on 形式提供。它同时管理离线和在线音乐源，并能把音乐串流到局域网内各类受支持的播放器。安装后，Music Assistant add-on 会提供一个集成到 Home Assistant 管理控制台的 Web 界面。
+05 立足点1：add-on 容器内的 root
+任意文件写入
+1）播放列表路径可控
+Music Assistant 的音源既包括 Apple Music、Spotify、SoundCloud 这类云服务，也包括挂载在本地文件系统上的目录。后者的播放列表以
+.m3u
+文件形式落盘，正常情况下后缀由程序自动补全；但
+music/playlists/update
+这条修改接口接受任意文件路径，并不校验后缀，约定在此让位于实现。我们通过以下操作验证了这一假设。
+2）验证写入
+1）新建提供商
+在根新建一个本地文件系统提供商，拿响应的标识符
+instance_id
+。结果
+&#34;instance_id&#34;:&#34;filesystem_local--N3mo8W6h&#34;
+POST /api HTTP/1.1
+Host: 192.168.10.9:8095
+Pragma: no-cache
+Cache-Control: no-cache
+User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36
+Origin: http://192.168.10.9:8095
+Accept-Encoding: gzip, deflate, br
+Accept-Language: en-US,en;q=0.9
+Content-Length: 241
+Content-Type: application/json
+
+{&#34;command&#34;:&#34;config/providers/save&#34;,&#34;message_id&#34;:15,&#34;args&#34;:{&#34;provider_domain&#34;:&#34;filesystem_local&#34;,&#34;values&#34;:{&#34;content_type&#34;:&#34;music&#34;,&#34;path&#34;:&#34;/&#34;,&#34;missing_album_artist_action&#34;:&#34;various_artists&#34;,&#34;ignore_album_playlists&#34;:true,&#34;log_level&#34;:&#34;GLOBAL&#34;}}}
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+Content-Length: 3072
+Date: Sun, 01 Nov 2026 18:28:25 GMT
+Server: Python/3.13 aiohttp/3.11.18
+
+{&#34;values&#34;:{&#34;content_type&#34;:{&#34;key&#34;:&#34;content_type&#34;,&#34;type&#34;:&#34;string&#34;,&#34;label&#34;:&#34;Content type in media folder(s)&#34;,&#34;default_value&#34;:&#34;music&#34;,&#34;required&#34;:false,&#34;options&#34;:[{&#34;title&#34;:&#34;Music&#34;,&#34;value&#34;:&#34;music&#34;},{&#34;title&#34;:
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

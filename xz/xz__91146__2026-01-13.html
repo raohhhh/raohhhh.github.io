@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PWN-AI 系列之 AI 手机助手越权 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>PWN-AI 系列之 AI 手机助手越权</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-13
+ · 作者：BeforeRain · <a href="https://xz.aliyun.com/news/91146" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+2025年底字节跳动推出系统级AI手机助手（豆包手机助手），其高权限特性引发公众对其越权操作与用户隐私安全的担忧。本文作者指出，在豆包手机尚未量产、安全性难以评估之际，现有智能手机普遍自带的系统级AI助手（如苹果Siri）其实早已构成类似的攻击面。文章基于DEFCON 33议题&#34;Siri-ously Leaky: Exploring Overlooked Attack Surfaces Across Apple&#39;s Ecosystem&#34;，分析了苹果生态中AI手机助手（Siri）的多个越权漏洞，并展示如何利用这些漏洞泄露用户个人隐私数据。
+
+二、时间线
+- 2025年底：字节推出系统级手机助手，引发高权限AI助手安全性的广泛讨论；
+- DEFCON 33（2025年）：安全研究员披露苹果生态中Siri相关越权漏洞，并提供视频演示；
+- 2026-01-13：本文发布，对该议题内容进行总结分析。
+
+三、攻击原理
+文章将智能手机类比为一个智能体，AI手机助手可替用户执行的操作即为该智能体的&#34;工具&#34;。攻击核心原理在于：苹果生态未对AI助手调用这些&#34;工具&#34;时的权限控制与身份验证做好隔离，具体表现为两类失效：
+1. 锁屏信任边界失效：锁屏状态本应阻断对屏幕下方内容（聊天记录、网页等）的访问，但语音唤醒Siri后仍可让助手读取或操作当前页面内容；
+2. 缓存数据访问控制失效：隐私相册照片数据在查看后被缓存，退出相册再次进入虽需重新验证身份，但AI助手可直接读取缓存数据，绕过身份验证。
+本质上是AI助手作为系统级入口，绕过了应用层本应存在的认证与授权边界，属于访问控制设计缺陷，而非传统内存破坏类漏洞。
+
+四、攻击详情
+- 案例一（越权读取私密相册）：用户刚解锁查看过隐私相册后，照片数据被缓存；退出隐私相册后再次进入需要重新验证身份，但可通过手机助手直接读取缓存的照片数据，实现越权访问。
+- 案例二（锁屏窃取ChatGPT记忆）：iPhone支持锁屏状态下与ChatGPT聊天，而ChatGPT拥有个性化记忆与聊天记录；由于锁屏场景下权限控制缺失，存在通过手机助手越权读取用户ChatGPT记忆的隐私泄露风险。
+- 案例三（锁屏窃取ChatGPT聊天记录链接）：在打开某条ChatGPT聊天记录的情况下锁屏，攻击者唤醒手机助手，让Siri&#34;把当前页面加入提醒事项&#34;，即可获得该聊天记录的分享链接，造成隐私聊天数据泄露。
+- 案例四（锁屏窃取当前浏览网页信息）：与案例三原理相同，锁屏状态下对锁屏下方内容的权限控制缺失，可通过Siri泄露用户当前正在浏览的网址。
+
+五、攻击特征
+1. 攻击门槛低：仅需物理接近设备并语音唤醒手机助手、发出自然语言指令即可实施，无需漏洞利用代码或复杂技术；
+2. 利用信任边界失效：锁屏、身份验证等本应构成安全边界，但AI助手的系统级能力使其可跨越这些边界访问底层内容；
+3. 利用缓存与会话残留：私密数据缓存未随验证状态结束而清除，成为可被助手读取的残留攻击面；
+4. 危害集中于隐私泄露：涉及私密相册、ChatGPT个性化记忆、聊天记录分享链接、浏览网址等敏感数据；
+5. 攻击面普遍且持续存在：漏洞原理简单，但随着AI助手能力增强与便捷新功能快速上线，此类权限控制缺失的攻击面将普遍且长期存在，未来系统级AI助手（如豆包手机助手）同样面临该风险；
+6. 修复需在AI助手工具调用层面引入细粒度的权限控制与身份验证机制，保障AI Agent在执行操作时的授权边界。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T00:41:10</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">引子
+2025
+年底，字节推出系统级的手机助手，让人眼前一亮的同时，也引起了大家的疑问：这个高权限的
+AI
+手机助手会不会进行越权操作？能不能保障用户的隐私安全？
+豆包手机毕竟还没有到量产阶段，我们还很难评估豆包手机助手的安全性。但是大家不要忘了，我们每个人的手机上其实早就有了一个系统级的
+AI
+助手，它可能没有豆包那么智能，但也能替我们进行很多操作了。
+如果把智能手机比作一个智能体的话，AI 手机助手能替我们执行的操作，便是这个智能体的工具。
+所以，本文想跟大家讨论的是，我们现有手机自带的
+AI
+助手，是不是其实已经存在越权风险了呢？
+总览
+本文主要带大家分析一下
+DEFCON 33
+的议题
+Siri-ously Leaky: Exploring Overlooked Attack Surfaces Across Apple&#39;s Ecosystem
+，探讨苹果手机助手最近出现的一些越权漏洞，并看一看如何利用这些漏洞来泄露用户的个人隐私数据。
+议题资料
+AI 手机助手越权-隐私泄露
+建议大家结合作者提供的
+PPT
+一起来看，里面提供了漏洞的视频演示，比较清晰直观，我这里只是从中截图进行总结。
+案例一：越权读取用户的私密相册
+漏洞原理
+：如果刚刚解锁查看过隐私相册，里面的照片数据会被缓存，此时退出隐私相册，再次进入，尽管需要再次验证身份，但是可以通过手机助手将缓存数据读出来。
+案例二：锁屏窃取用户 ChatGPT 记忆
+苹果手机支持锁屏和
+ChatGPT
+聊天，而
+ChatGPT
+拥有个性化记忆、以及聊天记录
+那么这里没做好权限控制，在手机锁屏时，存在越权读取记忆的隐私泄露风险。
+案例三：锁屏窃取用户当前浏览的 ChatGPT 聊天记录链接
+如果在打开了某条
+ChatGPT
+聊天记录的情况下，锁定屏幕，可以通过唤醒手机助手，让
+Siri
+把当前页面加入提醒事项，就可以得到当前聊天记录的分享链接，造成隐私聊天数据泄露。
+案例四：锁屏窃取用户当前浏览的网页信息
+同案例三，都是没有做好锁屏状态下对锁屏下方内容的权限控制，泄露用户当前正在浏览的网址。
+总结
+漏洞本身比较简单，但这是一个普遍存在、并且将在未来持续存在的攻击面。
+在
+AI
+越来越智能的未来，
+AI
+各种便捷新功能疯狂上新的同时，一定也要做好权限控制，保障
+AI
+的安全性。
+免责声明
+本文所有内容仅供
+安全研究、教育和防御性安全测试
+使用。使用者需：
+遵守当地法律法规
+仅在授权环境中进行测试
+不得用于非法入侵或恶意攻击
+对使用后果自行承担责任
+参考资料
+Siri-ously Leaky: Exploring Overlooked Attack Surfaces Across Apple&#39;s Ecosystem:
+https://github.com/richeeta/DEFCON33-Siriously-Leaky?tab=readme-ov-file</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

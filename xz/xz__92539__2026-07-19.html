@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>基于 MCP 协议将 grpc-c C2 框架接入大模型实现自动化攻击 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>基于 MCP 协议将 grpc-c C2 框架接入大模型实现自动化攻击</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-07-19
+ · 作者：用户pMMUKLWJ19 · <a href="https://xz.aliyun.com/news/92539" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：无文件攻击、防御规避、横向移动、权限提升、持久化        </div>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：本文并非真实攻击事件报告，而是 grpc-c C2 框架作者发布的一次红队视角攻击技术实验记录。背景在于传统 C2 框架无论 GUI 还是命令行客户端，本质均为人工逐条下发指令（列目录、传文件、执行命令、启动代理），效率受限；随着大语言模型发展及 Anthropic 提出 MCP（Model Context Protocol）标准化工具调用协议，作者将自研 grpc-c C2 框架的 51 项操作能力封装为 MCP 工具接入大模型生态，验证 AI 在实际渗透场景中的自动化攻击能力，属于 AI 赋能攻击基础设施的前沿研究（发布于 2026-07-19）。
+
+时间线：文章未涉及真实事件时间线，但给出完整演示攻击链执行序列：(1) 经 JSP WebShell 正向入口探测目标环境（Linux amd64、JDK 1.8、Tomcat 9.0）；(2) 自动编译对应平台 payload 并通过 WebShell 注入部署正向节点上线，获得内网 IP 10.0.1.5；(3) 环境侦察发现 tomcat 低权限运行、内网网段 10.0.0.0/16 及 database.yml 中的数据库连接凭据；(4) 提权尝试 CVE-2026-31431 因内核版本不匹配失败，自动切换 DirtyFrag 成功获取 root 并以 root 重部署节点；(5) 启动 SOCKS5 代理，下发 fscan 探测 10.0.2.50，确认 MySQL 3306、SSH 22 及 8080 端口旧版管理后台 RCE 漏洞；(6) 利用已获取凭据经代理直连数据库，并利用 8080 RCE 获得代码执行；(7) 生成对应架构节点使目标经级联链路上线，同时拿到数据库数据与主机控制权。人工约 30 分钟的流程 AI 可在几分钟内完成。
+
+攻击原理：系统采用四层架构：LLM 客户端 ↔ MCP Server ↔ C2 服务端（gRPC）↔ 受控节点。MCP Server 作为翻译层，将 LLM 的 Function Call 转换为 gRPC 请求，并将 C2 响应封装为 LLM 可理解的结构化返回值；LLM 仅感知 51 个带名称、参数与返回值描述的工具，无需了解底层通信细节。核心原理是将渗透测试中「分析—决策—执行」循环最耗人工的环节交给 LLM：操作员以自然语言描述意图，AI 基于工具描述与上下文推理自主完成工具选择、参数填充、错误处理、结果汇总与策略调整（如提权失败自动切换备选模块、节点无外网自动改用正向部署、命令超时自动转异步轮询），决策由 LLM 推理得出而非硬编码分支。
+
+攻击详情：51 个工具按功能分为五层——感知层（节点列表/状态/拓扑/标注/流修复/下线）；交互层（同步与异步命令执行、任务轮询与中止、覆盖增删改传的 8 个远程文件操作工具）；代理层（SOCKS5 代理、级联监听构建多级中继、基于 Joda JSP WebShell 的正向节点部署，封装探测/编译/投递/连接/重连/删除全流程，并可生成 XOR 混淆的 JSP/JSPX 代理 shell 代码，含 info/check/deploy/connect/read/write/close 七个 action）；攻击层（覆盖 Linux/Windows 共 10 个平台的 payload 生成、raw/xor/aes 编码 shellcode、13 个后渗透模块）；运维层（一次性 HTTPS 部署 URL、服务器配置与日志检索、连接生命周期管理）。后渗透模块包括 Linux 内核提权（CVE-2026-31431/DirtyFrag）、SSH 主机私钥与 /etc/shadow 读取、内存加载 Mimikatz（白加黑）、浏览器密码/Cookie 导出、Windows 本地提权（MiniPlasma/PrintNotifyPotato）、fscan 内网扫描、AddUser 创建管理员账户等，均以内存执行、无文件落地方式运行。文章还展示自动化持久化（Linux 侧 systemd 服务/crontab 并按架构生成二进制投递，Windows 侧计划任务、注册表 Run 键、WMI 事件订阅，配合 Mimikatz 与 AddUser 创建隐藏管理员账户）、自动化信息收集（跨节点并行抓取系统信息、SSH 密钥、密码哈希、域信息、浏览器数据并生成横向移动路径图）与多节点并行编排（同时管理 5 个异步任务，基于关键发现触发关联后续操作）。文末总结面向 LLM 的 MCP 工具开发经验：参数描述必须显式声明约束与依赖关系、异步操作返回值须明确结果获取路径、success 字段语义须与业务结果一致、成组工具 ID 命名空间须统一、工具粒度须适配推理模式、错误信息应包含现象/可能原因/下一步行动指引。
+
+攻击特征：(1) AI Agent 驱动的意图化攻击——多步操作压缩为一句自然语言指令，AI 自主编排执行，关键决策点由操作员确认；(2) 无文件攻击——后渗透模块内存执行不落地，Mimikatz 以 shellcode 方式内存加载；(3) 防御规避——shellcode 支持 raw/xor/aes 编码并可配合 SGN 多态编码免杀，C Loader 仅 0.3-1.5MB 且运行时从 HTTPS 分发器拉取完整 payload 以缩减静态特征，WebShell 采用 XOR 混淆；(4) 横向移动——SOCKS5 代理、级联中继、正向节点隧道、凭据复用与基于拓扑的路径选择；(5) 权限提升——内核漏洞与本地提权模块组合，失败自动切换备选方案；(6) 持久化——跨平台多技术组合（systemd/crontab/计划任务/注册表 Run/WMI 事件订阅/隐藏账户）；(7) 自适应决策与多节点并行编排显著放大攻击效率与影响半径。文末同时指出该架构的安全风险：LLM 提示词注入可能诱导 AI 执行危险操作、MCP Server 缺乏权限控制时任意访问者均可操控整个受控网络、AI 自主决策使误操作影响等比放大——这些风险点本身亦是 AI Agent 安全领域的重要议题。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:30:28</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">一次把 C2 框架接入大模型生态的实验记录
+0. 前言
+在红蓝对抗中，C2（Command &amp; Control）框架是攻击队的核心基础设施。传统 C2 无论使用 GUI 客户端还是命令行，本质都是人工逐条下指令：列目录、传文件、执行命令、启动代理，每一步都需要操作员手动输入。
+最近两年，随着大语言模型（LLM）的快速发展，Anthropic 提出了
+MCP（Model Context Protocol）
+——一个标准化的工具调用协议，允许将任意工具封装为 MCP Server，让 LLM 像调用函数一样调用这些工具。
+一个直接的问题是：
+如果把 C2 框架的全部能力通过 MCP 暴露出去，会发生什么？
+我基于自己开发的
+grpc-c
+C2 框架（
+github.com/masterqiu01/grpc-c
+）做了一个实验——将它的 51 个操作能力封装为 MCP 工具，看看在实际渗透场景中 AI 能完成到什么程度。关于 grpc-c 框架本身的设计思路，之前已在先知社区发过介绍文章（
+xz.aliyun.com/news/92431
+），本文不再赘述，重点放在 MCP 接入后的变化。
+1. 架构
+整个系统的架构分为四层：
+MCP Server 处于 LLM 与 C2 服务端之间，负责将 LLM 的 Function Call 翻译为 gRPC 请求，同时将 C2 的响应封装为 LLM 可理解的返回值。LLM 客户端只感知到 51 个结构化工具，每个工具有名称、参数和返回值描述，而不需要了解底层通信细节。
+2. 能力全景
+51 个工具按功能可以归为五类：感知、交互、代理、攻击、运维。
+2.1 感知层：节点发现与状态监控
+在操作节点之前，需要先了解有哪些节点及其状态。
+list_nodes
+返回所有在线节点的基本信息：节点 ID、操作系统、CPU 架构、是否为中继节点。
+check_node_status
+提供更详细的单节点视图：内存占用、运行时长、外部 IP、SOCKS5 服务地址、进程路径，metadata 中还包括主机名和内网 IP。
+get_topology
+进一步展示整个网络的父子中继关系——一个节点是直连 C2 服务器，还是通过其他节点中继，拓扑结构一目了然。基于拓扑数据，AI 可以判断哪些节点位于网络边缘、哪些节点可能通往新的子网。
+get_node_note
+和
+save_node_note
+提供节点的标注能力。AI 可以在信息收集阶段自动为节点打标签（如“域控”“Web 服务器”“跳板机”），后续操作时通过标签快速定位目标，减少重复扫描。
+reset_node_streams
+用于修复连接异常，
+offline_node
+用于主动清理节点。这两种工具在自动化运维和退场场景中起到兜底作用。
+2.2 交互层：命令执行与文件操作
+命令执行是 C2 最基础的能力，grpc-c 的 MCP 工具提供了同步和异步两种模式。
+execute_command
+适合快速查询（
+whoami
+、
+ip addr
+、
+ps aux
+），输出限制 8000 字符。
+execute_command_async
+用于长时间运行的任务（端口扫描、文件下载、编译），返回 taskId，AI 通过
+get_task_result
+轮询执行结果，通过
+stop_command_task
+中止任务。
+list_command_tasks
+可回溯任意节点的命令历史。
+​
+文件操作模块覆盖了完整的远程文件系统：
+list_remote_directory
+列目录（返回权限、大小、修改时间）
+read_remote_file
+读取文本文件（大文件截断 50000 字符）
+write_remote_file
+写入内容
+upload_file_to_node
+和
+download_file_from_node
+实现本地与节点间的双向文件传输
+delete_remote_file
+、
+make_remote_directory
+、
+rename_remote_file
+提供增删改能力。
+这八个工具的组合可以支撑完整的信息收集流水线——列目录发现敏感文件、读取内容、下载到本地分析、写入修改后的配置或工具。
+2.3 代理层：SOCKS5、级联与正向节点
+代理层是内网横向移动的核心，包含三种隧道建立方式。
+SOCKS5 代理
+：
+start_socks5_proxy
+在受控节点上启动 SOCKS5 服务，C2 服务端作为流量中转节点。启动后，操作员的本地工具（浏览器、扫描器、数据库客户端）通过
+C2_SERVER_IP:PORT
+即可访问目标内网。
+stop_proxy
+和
+list_proxies
+管理代理的生命周期。实测中需要注意 DNS 解析问题——应使用
+--socks5-hostname
+参数让域名在节点侧解析，避免本地优先返回 IPv6 地址导致连接失败。
+级联监听
+：
+start_child_listener
+、
+stop_child_listener
+和
+list_child_listeners
+用于构建多级中继网络。
+节点 A 开启子节点监听后，节点 B 可以通过 A 作为中继注册到 C2。在多层隔离网络环境中，AI 可以依据拓扑数据自动判断在哪些节点上开启级联监听，构建最优的中继路径。
+正向节点（Forward Node）
+：
+这是 grpc-c 的一个特色能力——通过目标网络中已有的 Joda WebShell 建立正向隧道，让 C2 服务器主动连接到部署在内网目标上的节点。传统 C2 框架通常只有反向连接模式，不具备这种通过 WebShell 自动化部署正向节点的能力。而 grpc-c 的
+deploy_forward_node
+封装了完整的正向部署流程：
+deploy_forward_node(target_url, listen_port)
+  → probe_target_environment 自动探测 OS/架构/Java 版本/中间件类型
+  → 服务端自动编译对应平台的 payload
+  → 通过 JSP 的 deploy action 将 payload 注入目标并启动
+  → 正向节点注册上线
+connect_forward_node
+用于连接已运行的正向节点进程（不重新部署）
+disconnect_forward_node
+断开隧道但保留记录
+reconnect_forward_node
+重新连接
+remove_forward_node
+删除隧道记录
+probe_target_environment
+可以独立使用，在不触发部署的情况下先探测目标运行环境。
+另外，
+get_proxy_shell_code
+可生成 XOR 混淆的 JSP/JSPX 代理 shell 代码（包含 info、check、deploy、connect、read、write、close 七个 action），部署到任何 Java Web 容器后即可作为正向节点入口。
+2.4 攻击层：Payload 生成与后渗透模块
+攻击层让 AI 不仅能执行指令，还能根据目标环境自主选择和生成武器。
+Payload 生成
+支持
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

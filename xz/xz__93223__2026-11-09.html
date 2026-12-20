@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SSN 只是开始：一次 Hell&#39;s Gate 源码与动态调试拆解 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>SSN 只是开始：一次 Hell&#39;s Gate 源码与动态调试拆解</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-11-09
+ · 作者：fakerxiao · <a href="https://xz.aliyun.com/news/93223" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：防御规避        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+本文并非攻击事件报告，而是对 Hell&#39;s Gate 这一经典防御规避技术的深度技术拆解。Hell&#39;s Gate 是安全社区广泛知晓的直接系统调用技术，其核心目标是绕过 EDR（终端检测与响应）产品在用户态 ntdll.dll 函数入口处部署的内联钩子，属于 MITRE ATT&amp;CK 防御规避战术下的典型技术，常被恶意软件与红队工具采用。文章以初学者视角完整还原了从概念、PE 结构、源码、IDA 静态分析到 x32dbg 动态验证的完整分析路径。
+
+【时间线】
+- 文章发布于 2026-11-09，文中地址与字节数据均来自同日的本机实验
+- 实验环境：Windows 11 Professional 10.0.26300，ntdll.dll 文件版本 10.0.26100.9549
+- 分析流程：系统调用概念补课 -&gt; System32/SysWOW64 对照 -&gt; PE 导出表解析 -&gt; 源码四段数据流拆解 -&gt; IDA Pro 静态分析 -&gt; x32dbg 动态断点验证 -&gt; 篡改对照实验
+
+【攻击原理】
+1. EDR 钩子机制：EDR 通常将 ntdll 中 Native API（如 NtOpenProcess）入口的前几个字节改写为跳转指令，使调用先进入自身检测逻辑；
+2. Hell&#39;s Gate 绕过路径：通过 GetSystemDirectoryA 定位并从磁盘读取一份通常未被 EDR 改写的 ntdll 副本 -&gt; 解析 PE 导出表（AddressOfNames -&gt; AddressOfNameOrdinals -&gt; AddressOfFunctions）定位目标函数 -&gt; RVA 转文件偏移 -&gt; 从桩函数字节中提取 SSN（x86 桩首字节 0xB8 后跟 4 字节系统调用号）-&gt; 将内存中已加载的 15 字节桩整段复制到 VirtualAlloc 分配的 PAGE_EXECUTE_READWRITE 内存，形成不经过被挂钩入口的动态调用桩；
+3. 架构差异：x86 桩通过 mov eax, SSN + call 共享跳板（KiFastSystemCall）进入内核，x64 桩通过 mov r10, rcx + syscall 指令直接进入内核，两者字节布局完全不同，不能共用桩。
+
+【攻击详情】
+- 文章记录了 SysWOW64 与 System32 两份 ntdll 的 NtOpenProcess 导出 RVA（0x785B0 与 0x166890）、文件偏移及运行时地址差异，并指出 WOW64 文件系统重定向问题；
+- x86 桩字节序列：B8 26 00 00 00 / BA 20 A2 79 77 / FF D2 / C2 10 00；
+- x32dbg 动态验证：断点命中后确认 g_NtOpenProcess 指向动态内存 0x01990000，栈上参数（PROCESS_ALL_ACCESS、OBJECT_ATTRIBUTES、CLIENT_ID）正确传递，调用返回后 hProcess2 获得有效句柄 0x11C，形成&#39;磁盘 SSN、运行时模块地址、动态桩、函数调用、返回句柄&#39;的完整证据链；
+- 关键对照实验：作者在调试器进程内存中将桩内 call edx（FF D2）改为两条 nop（90 90），模拟 EDR 保留 SSN 前缀只篡改后段字节的场景。结果显示程序仍成功提取 SSN 0x26 并创建新桩，但系统调用未真正执行（EAX=0x26 而非 STATUS_SUCCESS，句柄为空），证明仅校验首字节 0xB8 与 SSN 无法发现桩被篡改，完整桩字节比对或哈希校验才是更稳妥方案。
+
+【攻击特征】（检测视角）
+- 从磁盘读取 ntdll.dll 文件（CreateFileA + ReadFile）；
+- 手工解析 PE 导出表与 RVA 转换；
+- VirtualAlloc 分配 RWX 可执行内存并复制桩字节，且未采用 W^X 策略；
+- 调用栈中返回地址落在动态内存而非 ntdll 模块内，构成非常规调用栈特征；
+- 文章同时明确该技术的边界：直接系统调用仅绕过特定用户态挂钩点，内核回调、ETW、对象访问审计、可执行内存与异常行为等检测面仍然存在，不应被理解为&#39;万能隐身&#39;。
+
+【结论】
+文章核心主题为通过直接系统调用绕过 EDR 用户态钩子的防御规避技术，虽以学习实验视角撰写，但技术本质、实现细节与检测特征讨论均落在主机安全&#39;防御规避&#39;范畴内，故匹配该标签。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T18:58:43</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">我把 Hell&#39;s Gate 拆开以后，才发现真正难的不是 SSN
+从 PE 导出表、x86/x64 桩到 x32dbg 对照实验
+我第一次看 Hell&#39;s Gate 的资料时，注意力几乎全在“系统调用号”上。那时我的理解很简单：查一张表，找到
+NtOpenProcess
+的 SSN，写一段
+mov eax, ssn
+，再执行
+syscall
+，事情就结束了。
+真正打开
+PE_Hell&#39;s Gate.exe
+和源码以后，我才发现这个理解漏掉了太多东西。磁盘上的 PE 文件不是按内存布局存放的；
+System32
+和
+SysWOW64
+里的
+ntdll.dll
+不是同一个架构；x86 和 x64 的桩函数甚至不是同一种执行方式；最后，代码虽然生成了新的“动态桩”，但它复制的是内存里的字节，而不是自己重新拼装指令。
+这篇文章记录的就是这次拆解过程。我不打算把它写成“看完就懂”的教程，而更想还原一个初学者从概念、PE 结构、源码、IDA 静态分析到 x32dbg 动态验证的探索路径。文中出现的地址和字节都来自 2026 年 11 月 9 日的一次本机实验，Windows 版本为 Windows 11 Professional
+10.0.26300
+，
+ntdll.dll
+文件版本为
+10.0.26100.9549
+。
+一、先补课：系统调用和 SSN 到底是什么
+Windows 的用户态程序不能直接执行内核里的对象管理逻辑。正常调用
+OpenProcess
+时，大致会经过这样一条链：
+应用程序
+  -&gt; kernel32!OpenProcess
+  -&gt; ntdll!NtOpenProcess
+  -&gt; syscall / sysenter
+  -&gt; 内核 nt!NtOpenProcess
+NtOpenProcess
+是 Native API。它的入口位于用户态的
+ntdll.dll
+，真正完成进程对象打开动作的则是内核中的对应例程。两者名字很像，但并不是同一个地址，也不是同一层代码。
+系统调用号，也就是 SSN（System Service Number），可以理解成内核服务分发表里的索引。用户态桩函数会把 SSN 放入
+EAX
+或
+RAX
+，然后使用当前架构约定的方式进入内核。x86 和 x64 的进入方式不同，后面会具体对照。
+这里有一个很重要的认识：SSN 不是 Win32 API 的序号，也不是一成不变的常量。它会随着 Windows 版本、构建号以及架构变化。J00ru 的系统调用表适合用来学习和交叉验证，但不应把某个版本的
+0x26
+直接写死在程序里。
+参考资料：
+J00ru Windows x86 System Call Table
+J00ru Windows x64 System Call Table
+Microsoft: x64 calling convention
+Microsoft: x64 architecture
+Vergilius Project
+EDR 通常会在用户态 API 或
+ntdll
+函数入口安装钩子，例如把前几个字节改成跳转，先进入自己的检测逻辑。Hell&#39;s Gate 想解决的是这一类用户态入口监控：读取磁盘上的原始
+ntdll
+，找到正确的 SSN，再准备一份不经过被挂钩入口的系统调用桩。
+但这里不能说得过头。直接系统调用绕开的只是特定的用户态挂钩点，并不等于从系统中消失。内核回调、ETW、对象访问审计、调用栈特征、可执行内存和异常行为仍然可能存在。把这门技术理解成“理解调用边界的一种方法”，比理解成“万能隐身”更接近事实。
+二、第一次对照：System32 和 SysWOW64
+我先把
+C:\Windows\System32\ntdll.dll
+和
+C:\Windows\SysWOW64\ntdll.dll
+分别拿出来看。在 64 位 Windows 上，32 位进程访问
+System32
+时会发生文件系统重定向，通常会被带到
+SysWOW64
+。所以同一份源码在 x86 和 x64 调试环境里读到的文件，可能完全不同。
+在当前机器上，
+NtOpenProcess
+的导出 RVA 和文件偏移并不是一个数字：
+SysWOW64 ntdll:
+  RVA        = 0x000785B0
+  file offset= 0x000779B0
+  runtime    = 0x777585B0
+​
+System32 ntdll:
+  RVA        = 0x00166890
+  file offset= 0x00166890
+x86 的桩函数前 15 个字节是：
+B8 26 00 00 00    mov eax, 26h
+BA 20 A2 79 77    mov edx, 7779A220h
+FF D2             call edx
+C2 10 00          ret 10h
+x64 的桩函数则是另一种形态：
+4C 8B D1                   mov r10, rcx
+B8 26 00 00 00             mov eax, 26h
+F6 04 25 08 03 FE 7F 01    test byte ptr [7FFE0308h], 1
+75 03                      jne +3
+0F 05                      syscall
+C3                         ret
+CD 2E                      int 2Eh
+看到这里，我第一次真正意识到“x86 和 x64 不能共用一个桩”不是一句提醒，而是字节级别的现实。x86 版本通过
+KiFastSystemCall
+一类的共享跳板进入内核；x64 版本则把原本在
+RCX
+里的第一个参数搬到
+R10
+，然后执行
+syscall
+。如果只记住
+B8 SSN
+，漏掉后面的参数寄存器和跳转指令，代码在真实调用时就会出问题。
+三、PE 解析：函数名怎么变成文件偏移
+在文件里查找
+NtOpenProcess
+时，最容易犯的错误是把 RVA 当成文件偏移。PE 文件按
+FileAlignment
+存储，加载到内存后按
+SectionAlignment
+映射，两者并不相同。
+源码的解析路径可以整理为：
+IMAGE_DOS_HEADER
+  -&gt; e_lfanew
+  -&gt; IMAGE_NT_HEADERS
+  -&gt; DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT]
+  -&gt; IMAGE_EXPORT_DIRECTORY
+  -&gt; AddressOfNames
+  -&gt; AddressOfNameOrdinals
+  -&gt; AddressOfFunctions
+这里三个数组的关系很值得初学者动手画一遍：
+AddressOfNames[i]
+给出第
+i
+个导出名称字符串的 RVA。
+AddressOfNameOrdinals[i]
+给出这个名称对应的函数序号。
+AddressOfFunctions[ordinal]
+给出函数真正
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

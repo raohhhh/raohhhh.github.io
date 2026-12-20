@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>maze-sec靶机bicker打靶 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>maze-sec靶机bicker打靶</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-10
+ · 作者：sakuya · <a href="https://xz.aliyun.com/news/91099" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">渗透测试</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：权限提升        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：本文并非真实攻击事件分析，而是针对 maze-sec 团队发布的 bicker 靶机的渗透测试复现（打靶）记录。靶机模拟 Windows Active Directory 域环境（域名 bicker.com，IP 192.168.20.130），核心内容为从初始凭证获取到 SYSTEM 权限提升的完整攻击链演示，属于主机安全领域的权限提升技术分享。
+
+时间线（攻击链）：
+1. 信息搜集：nmap -T4 -A -v 扫描发现大量开放端口，含 SMB（445）与 WinRM（5985）；
+2. 情报获取：smbclient 匿名访问 SMB 共享下载可疑文件 puppy，exiftool 分析图片元数据发现 Bilibili UID，经 OSINT 在 B 站用户投稿中获得初始凭证 tindalos:Th3C@ll0fCtHu1hu!；
+3. 初始访问：因靶机运行时间过长导致域账户密码强制过期，需先在 VMware 中修改密码，再以 evil-winrm 通过 WinRM（5985 端口）登录 tindalos 用户获得 PowerShell shell，取得 user flag；
+4. 权限侦察：枚举发现域内三用户 tindalos、lihua、jianyin，其中 tindalos 属 DNSAdmins 组（可注册 DLL 至 DNS 服务）、lihua 可修改域内用户密码、jianyin 可重启 DNS 服务，三者构成提权链；
+5. 凭证窃取：抓取 tindalos 用户 Roaming 目录下的 DPAPI 加密凭证，上传木马至 C:/wirtetemp 目录并反弹 shell，将凭据文件导出至 Kali；
+6. 凭证解密：使用 impacket-dpapi 结合用户密码与 SID 解密 masterkey，再解密 Credentials 文件获得 lihua 的明文密码（因修改过密码，新 masterkey 无法解密旧凭证，改用旧 masterkey 成功）；
+7. 账户操纵：使用 bloodyAD 以 lihua 身份远程重置 jianyin 用户密码；
+8. 权限提升：dnscmd /config /serverlevelplugindll 注册恶意 DLL 至 DNS 服务，dnscmd /restart 重启服务，DNS 服务以 SYSTEM 权限加载恶意 DLL，最终获得 SYSTEM 权限。
+
+攻击原理：
+- DNSAdmins 提权：DNSAdmins 组成员可通过 dnscmd 将恶意 DLL 注册为 DNS 服务级插件（serverlevelplugindll）；DNS 服务以 SYSTEM 权限运行，重启时加载该 DLL 即以 SYSTEM 权限执行任意代码，是经典的 Windows/AD 提权路径；
+- DPAPI 离线解密：Windows DPAPI 使用 masterkey 加密用户敏感凭证，masterkey 本身由用户密码派生密钥（SID 作为盐值）保护；攻击者获得用户密码与 SID 后可用 impacket-dpapi 离线破解 masterkey，进而解密 Credentials 文件中保存的其他账户明文密码；
+- AD 账户操纵：具有重置域用户密码权限的 lihua 账户可经 bloodyAD 远程修改 jianyin 密码，实现权限链传递。
+
+攻击详情：提权链设计为三用户权限组合利用——tindalos（DNSAdmins，注册恶意 DLL）+ lihua（可修改域用户密码）+ jianyin（可重启 DNS 服务）；攻击者从 tindalos 的 DPAPI 漫游凭证中解出 lihua 密码，再以 lihua 重置 jianyin 密码，最终完成 DLL 注册与服务重启获得 SYSTEM 权限。过程中还涉及域账户密码过期处理（靶机时间过长导致密码强制过期，需先重置再登录）、新旧 masterkey 选择（修改密码后旧凭证需用旧 masterkey 解密）等实战细节。
+
+攻击特征：
+- 攻击链依赖域内用户权限配置缺陷：DNSAdmins 组成员身份、域用户密码修改权限与 DNS 服务重启权限分散于三个不同用户，形成可组合利用的提权路径；
+- 大量滥用合法管理工具（smbclient、dnscmd.exe、bloodyAD、impacket 套件）完成攻击动作，具有一定 LotL 色彩，但核心载荷为自定义恶意 DLL；
+- 凭证解密全程离线进行（凭据导出至 Kali 后破解），降低在目标主机上的留痕；
+- 攻击过程中曾触发靶机内置检测（文中提及“又被检测到了”），说明靶机包含一定的主机威胁检测机制；
+- 本文属靶机复现类技术分享，可作为 DNSAdmins 提权与 DPAPI 凭证攻击的典型参考案例，对主机侧权限提升检测（如监控 dnscmd 注册插件 DLL、DNS 服务异常重启、DPAPI 凭据文件被读取导出等行为）具有借鉴价值。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T00:53:58</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">bicker靶机复现
+该靶机来自maze-sec团队
+maze-sec官网
+端口信息
+nmap -T4 -A -v 192.168.20.130
+发现大量开放端口
+smb匿名访问
+尝试匿名访问smb
+smbclient -L //192.168.20.130  -N
+-L #表示列出对应服务器的目录
+-N #表示不用密码登录 匿名登录
+可以匿名访问
+发现有几个奇怪的东西puppy
+我们下载下来看看
+查看图片元数据
+一张奇怪的图片
+我们使用exiftool工具查看图片的元数据
+发现bilibili和uid
+猜测是一个b站用户
+确实有一个用户
+图文里面有个投稿
+（由于里面的对话都是粗鄙之语 所以不得不打码）
+得到aksk
+tindalos:Th3C@ll0fCtHu1hu!
+winrm
+靶机开放5985端口服务
+不懂为什么这个端口的服务一直扫不出来
+实际上这个端口开放的是winrm服务
+可以远程登录并且拿到的shell是powershell
+我们使用evil-winrm工具连接
+evil-winrm -i 192.168.20.130 -u tindalos -p &#39;Th3C@ll0fCtHu1hu!&#39;
+如果直接拿刚刚登录的aksk去登录的话，没法连上去
+因为靶机的时间过长，导致靶机要强制更新密码
+所有我们需要在vmware上面修改一下密码
+然后在使用新密码登录
+evil-winrm -i 192.168.20.130 -u tindalos -p &#39;abc!@#123&#39;
+成功登录tindalos用户
+找到user的flag
+信息搜集
+回到user目录看看本机用户
+存在其他2个用户lihua和jianyin
+看看本用户的具体信息
+得到sid和所属组
+其中的dnsadmins组存在提权可能
+该组内用户可以注册dll到dns服务上
+可能导致提权
+我们看看其他用户的信息
+（又被检测到了。。 但是重要的地方只有下面的权限组）
+这2个用户都可以被winrm登录
+lihua用户可以对域内用户账号进行修改
+jianyin用户可以重启dns服务
+提权思路
+那么提权思路就是拿到jianyin用户然后去修改lihua用户的密码
+然后tindalos用户注册一个恶意的dll到dns服务上
+最后lihua用户重启dns服务从而拿到system权限
+凭证解密
+我们现在去看看tindalos用户的漫游凭证
+确实存在一个dpapi加密凭证
+dpapi #data protection api 通常在roaming目录下面的credentials文件里面
+用来加密用户数据的api
+masterky #在dpapi中用来加密数据的主密钥
+sid #安全标识符 作为盐值加密masterkey 通常在roaming目录下面的protect目录里面的sid文件里面
+password #用户密码 用来加密masterkey本身
+由于我们之前修改了密码所以要使用最新的masterkey
+我们抓取到这些文件之后就开始破解
+我们先传个马子好继续之后的操作
+也可以传个工具在靶机里面破解
+发现C:/wirtetemp这个奇怪的目录
+这个应该是作者留的特殊文件夹
+我们传个马子到这个文件里面然后弹shell出来
+成功上线
+我们去抓凭据文件到kali里面
+破解密钥
+我们使用Impacket-dpapi工具破解masterkey
+抓取凭据到本地中
+开始破解
+impacket-dpapi masterkey -file 8a0810d5-0e0e-4d7a-8e23-7233dd650ea4  -password &#39;abc!@#123&#39; -sid S-1-5-21-298176814-2846777796-698167141-1103
+得到masterkey的值
+我们继续破解
+impacket-dpapi credential -file A2E4656BCBABFD9279E090E8482A7141 -key 0xd318d536c896af2b5daee5a60aae447ea54e6d356b61ea2a740fec42be9735afa48bff404b98fd514c2042ed2b84db69eaa13cc675d8b8d19421da56718cd39f
+貌似这个新的masterkey没法用到这个上面
+我们去解旧的masterkey
+impacket-dpapi masterkey -file cb5f08bd-480d-4d6e-9d2d-1d18c94fcb74 -password &#39;abc!@#123&#39; -sid S-1-5-21-298176814-2846777796-698167141-1103
+impacket-dpapi credential -file A2E4656BCBABFD9279E090E8482A7141 -key 0x0ff22e711e14912c168ec3943e2478081930413b24795f45028bf15992aebc0b5b0954128398441a4c2578c90e5c2da71bc678d8d5a4e66836e9f083e20eeb27
+成功破解
+貌似是lihua的凭据
+这里确实就是lihua的密码 但是直接使用没法连接因为会提示密码过期了
+所以这里提前修改了密码
+(因为window的密码保护机制 导致如果靶机时间过长 域内账户中的密码会过期 导致没法直接登录上去
+所以需要在打靶机之前修改一下)
+成功登录lihua账号
+这个时候直接去修改yinjian的密码
+我们使用bloodyad去登录lihua并修改
+python3 bloodyAD.py --host 192.168.20.130 -d bicker.com -u lihua -p &#39;abc!@#123&#39; set password jianyin &#39;dhaw23131@$g12&#39;
+成功登录
+现在只需注册恶意dll然后重启dns就可以提权了
+dnscmd.exe /config /serverlevelplugindll C:/wirtetemp/1.dll
+注册成功
+现在只需要重启dns服务即可提权
+dnscmd.exe /restart
+成功提权</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

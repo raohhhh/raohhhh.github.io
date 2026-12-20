@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NemesIIS 应急响应实录：从一条 whoami 告警到 23 个攻击 IP - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>NemesIIS 应急响应实录：从一条 whoami 告警到 23 个攻击 IP</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-12-10
+ · 作者：Godjian · <a href="https://xz.aliyun.com/news/93651" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">WEB安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、无文件攻击、恶意进程检测、横向移动、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+本文是一次授权应急响应的复盘，目标环境为公网可达的 Windows Server + IIS 10 + ASP.NET Framework 4.x，承载某计量业务系统。漏洞编号 CVE-2026-142748（NemesIIS），CVSS 9.8，属于 ASP.NET 旧式路径处理缺陷导致的远程代码执行（RCE）。漏洞公开次日即被自动化工具批量打穿，执行身份为低权限的 IIS APPPOOL\DefaultAppPool，共 23 个来源 IP 发起尝试，其中 5 个确认完成代码执行。文章核心是演示告警、IIS 日志、主机证据三者如何互相印证，以及在 apppool 低权前提下影响面为何仍然很大。
+
+二、时间线
+- 2026-12-08：微软发布 .NET Framework 安全更新，按框架版本对应不同修复版本下限（.NET 4.8 需 ≥4.8.4813.0 等）；
+- 2026-12-09 19:40–20:10 UTC（本地 2026-12-10 03:46–03:48）：安恒 MSS 推送&#39;通用命令执行攻击(whoami)&#39;中危告警，来源 198.x.x.x，Payload 为带 (X(A)) 的路径；
+- 告警触发后按&#39;先固证再处置&#39;顺序执行：备份 IIS W3SVC 日志、导出 Security/System/Application 事件日志、记录进程快照；
+- 随后完成四层证据链固定、影响面评估、边界防火墙批量封禁攻击 IP、补丁安装与 machineKey 轮换、72 小时监控与复盘，并固化为六阶段可复用应急模块（确认止损→四层取证→影响面→修复→清除监控→复盘，每阶段有交付物与验收标准）。
+
+三、攻击原理
+NemesIIS 利用 ASP.NET 旧式路径处理（Legacy Path Handling）缺陷：攻击者构造带 &#39;(X(A))&#39; 与多段 &#39;...&#39; 的特殊路径，绕过正常路径约束，使请求落到 WinSxS\...\aspnet_webadmin\...\default.aspx 这一非业务内部页面。IIS 返回 200 表明请求被 ASP.NET 接手并动态编译，注入的页面片段通过 X-Cmd 请求头接收命令、经 WScript.Shell 执行，形成 w3wp.exe → vbc.exe（编译）→ cmd.exe → whoami.exe 的完整进程链。执行身份为应用池低权账户，但可读整个站点目录与 web.config（数据库连接串、machineKey、SMTP 凭据）、可写 %TEMP%、可主动出网，对业务系统而言权限已足够。
+
+四、攻击详情
+- 证据链四层闭环：请求层（WinSxS 路径 + 200 状态码，非 404 兜底）、编译层（Temporary ASP.NET Files 中 #ExternalSource/Shared Sub New/WScript/X-Cmd 注入残留）、进程层（w3wp 派生 vbc/cmd/whoami 可疑子进程，父子关系与编译执行顺序吻合）、落地层（%TEMP% 下 poc_nemesiis_rce.txt、o、e 文件，内容与 whoami 回显对应）；
+- 23 个来源 IP 分两类：探测类（仅请求路径、404/400、无编译残留）与执行类（命中 WinSxS 路径且 200，伴随落地文件或派生进程），仅 5 个真正走到执行；
+- 5 个执行 IP 的行为分三类：探权（whoami、hostname 确认身份与主机）、侦察（PowerShell 列目录、读配置寻找连接串与备份路径）、试探（调用 machineKey 相关接口判断能否伪造票据）；
+- 持久化排查：未发现攻击者新增计划任务与服务，但核实了两个既有 Administrator 权限任务（backup_db.bat 与 main_2.exe）的哈希未被替换；备份任务上次执行失败（结果码 1），需对比历史记录定性是否为攻击者干扰；
+- 横向迹象核查：外联检查未见陌生公网连接，数据库在本机且 3306 未对公网开放，属&#39;未进一步扩大&#39;的运气成分；但 web.config 凭据、machineKey、站点源码均可被攻击者延后利用，&#39;没有外联&#39;不等于安全。
+
+五、攻击特征
+- 漏洞公开次日即遭自动化工具批量打击，攻击速度快于企业&#39;排期打补丁&#39;节奏，呈典型 1-day/n-day 扫打特征；
+- 多源分布式尝试（23 IP）但执行率低（5/23），符合自动化扫描器&#39;先探测后利用&#39;的行为模式，只封告警中的单个 IP 等于没封；
+- 低权限执行但可达面大：apppool 身份虽非 SYSTEM，但凭据读取 + 临时目录写入 + 主动出网能力已构成实质威胁，RCE 的价值不只在当场执行，更在拿到可延后使用的凭据与密钥；
+- 无文件/内存驻留风险：编译缓存中的注入页会随应用池回收消失，但已加载到内存的程序集不会，存在内存马常驻可能（本次未做内存镜像，无法排除）；machineKey 若泄露可伪造 ViewState 或认证票据实现无文件持久化；
+- 告警仅为抽样且偏结果侧（仅匹配 whoami 命令关键字），会漏掉纯探测不执行命令的请求，检测上应同时监控路径形态与 200 命中，并开启 4688 命令行审计或部署 Sysmon 以直接还原进程父子链；
+- 修复要点按优先级：按框架版本核对补丁（唯一根治手段）、AppContextSwitchOverrides 关闭旧式路径处理（应用级缓解）、machineKey 一律轮换（成本低）、请求过滤黑名单封堵 WinSxS/aspnet_webadmin 特征（补丁前争取时间）、收敛公网暴露面与前置代理。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T18:21:40</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">环境
+：Windows Server + IIS 10 + ASP.NET Framework 4.x，公网可达，承载某计量业务系统
+素材
+：一次真实应急的告警截图、IIS 访问日志、主机排查记录与修复清单，已对 IP、域名与业务标识脱敏
+工具链
+：安恒 MSS 告警、IIS W3SVC 日志、PowerShell、Sysmon、边界防火墙
+编号
+：CVE-2026-142748（NemesIIS），CVSS 9.8
+结论
+：漏洞公开次日即被自动化工具打穿，执行身份为
+IIS APPPOOL\DefaultAppPool
+，23 个来源 IP 发起过尝试，5 个确认执行
+声明
+：本文为授权应急的复盘，目标地址与攻击源统一替换为文档网段；命令仅用于自有环境
+目标
+：还原一次“漏洞公开第二天就被打”的应急过程，说明告警、日志、主机证据三者怎么对上，以及在 apppool 低权的前提下影响面为什么仍然很大。
+核心发现
+：告警只报了一条 whoami，但日志里同一路径的 200 响应、编译缓存里的注入残留、
+%TEMP%
+下的落地文件，三条证据指向同一次执行。23 个来源 IP 里只有 5 个真正走到执行，其余停在探测。
+路线
+：先看告警与日志怎么读，再串证据链，然后评估 apppool 的可达面与残留风险，最后给修复与复盘。
+我们的主角是
+一、告警：拦住了一条 whoami，没拦住漏洞
+判断
+：命令执行类告警是结果，不是入口。它证明代码已经跑起来了，不证明漏洞被堵住了。
+证据
+：2026-12-10 凌晨，MSS 推送一条中危告警，规则名是“通用命令执行攻击(whoami)”，时间窗口 03:46:33 到 03:48:41，来源
+198.xxxx，目标
+2xxxx
+，Payload 是一段带
+(X(A))` 的路径。
+这条告警的价值在于它给出了三个坐标：时间、来源、路径形态。剩下的判断都要靠日志与主机侧补齐。
+先把告警里出现的来源与目标记进台账，后续所有日志查询都以它为准：
+$ioc = @{
+  src = &#39;198.xxxxx&#39;
+  dst = &#39;203.xxxxx&#39;
+  t0  = &#39;2026-12-09T19:40:00Z&#39;
+  t1  = &#39;2026-12-09T20:10:00Z&#39;
+}
+边界
+：告警是抽样，不是全量。同一时间段可能有未被规则覆盖的请求，不能因为“只报了一条”就认为只有一次。
+二、先固证，再动手
+判断
+：这类事件最容易被“重启一下试试”毁掉证据。顺序必须是先快照、再分析、最后处置。
+证据
+：本次先做了三件事：备份 IIS 日志、导出关键事件日志、记录进程快照。
+mkdir C:\IR_tmp
+copy C:\inetpub\logs\LogFiles\W3SVC1\*.log C:\IR_tmp\ /y
+wevtutil epl Security    C:\IR_tmp\Security.evtx
+wevtutil epl System      C:\IR_tmp\System.evtx
+wevtutil epl Application C:\IR_tmp\Application.evtx
+Get-CimInstance Win32_Process |
+  Select ProcessId,ParentProcessId,Name,ExecutablePath,CommandLine |
+  Out-File C:\IR_tmp\proc_snapshot.txt
+虚拟机优先打快照与内存转储，物理机做磁盘镜像。业务不能停时，先封源 IP、加 WAF 规则，再谈隔离。
+边界
+：本次没有做内存镜像，只保留了进程快照与日志。这会影响“内存马是否常驻”的判断，后文会说明。
+三、IIS 日志怎么读：UTC、字段与 200 的含义
+判断
+：IIS 日志默认是 UTC，比本地时间少 8 小时；200 只说明请求被处理，不说明代码执行成功。真正的判据要落到主机侧。
+证据
+：日志在
+C:\ixxxxx\logs\LogFiles\W3SVC1
+，W3C 格式，关键字段是
+cs-method
+、
+cs-uri-stem
+、
+cs-uri-query
+、
+sc-status
+、
+time-taken
+。
+先按来源 IP 与路径特征过滤：
+cd /d C:\inetpub\logs\LogFiles\W3SVC1
+findstr /i /c:&#34;198.51.100.23&#34; *.log
+findstr /i /c:&#34;WinSxS&#34; /c:&#34;aspnet_webadmin&#34; *.log
+findstr /i /c:&#34;X-Cmd&#34; /c:&#34;X-Marker&#34; /c:&#34;HttpContext&#34; /c:&#34;#If&#34; *.log
+本次命中的核心行形态是：路径里带
+(X(A))
+、带多段
+...
+、落到
+WinSxS\...\aspnet_webadmin...\default.aspx
+，状态码 200。这条路径本身不是业务页面，出现 200 就说明请求被 ASP.NET 接手并编译了。
+时间换算不要弄错：本地 03:46 对应日志里的前一天 19:46。排时间线时统一用 UTC，再换算成本地时间给业务看。
+边界
+：日志只记录 URL，不记录请求体与响应头。载荷细节要靠编译缓存与进程链还原。
+四、证据链：四层对得上才算实锤
+判断
+：单看日志会误判，单看进程会漏历史。四层证据要能互相对上：请求、编译、进程、落地文件。
+证据
+：
+层
+证据
+说明
+请求
+WinSxS 路径 + 200
+请求被编译，不是 404 兜底
+编译
+Temporary ASP.NET Files 里的注入片段
+见
+#ExternalSource
+、
+Shared Sub New
+进程
+w3wp.exe
+派生
+vbc.exe
+、
+cmd.exe
+、
+whoami.exe
+编译与执行顺序对得上
+落地
+%TEMP%\poc_nemesiis_rce.txt
+、
+o
+、
+e
+执行回显的副产品
+# 编译缓存里的注入残留
+$tmp=&#39;C:\Windows\Microsoft.NET\Framework64\v4.0.30319\Temporary ASP.NET Files&#39;
+Get-ChildItem $tmp -Recurse -File -Include *.cs,*.aspx -ErrorAction SilentlyContinue |
+  Select-String -Pattern &#39;WScript|X-Cmd|Shared Sub New&#39; -List |
+  Select-Object Path,LineNumber
+# w3wp 派生的可疑子进程
+Get-CimInstance Win32_Process |
+  Where-Object { $_.Name -in &#39;cmd.exe&#39;,&#39;powershell.exe&#39;,&#39;whoami.exe&#39;,&#39;vbc.exe&#39; } |
+  ForEach-Object {
+    $pp=(Get-CimInstance Win32_Process -Filter &#34;ProcessId=
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

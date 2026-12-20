@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>【AI安全】Agentic RAG 带内信道走私：检索污染与工具执行链分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>【AI安全】Agentic RAG 带内信道走私：检索污染与工具执行链分析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-08-26
+ · 作者：Fausto · <a href="https://xz.aliyun.com/news/92743" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、提示词注入、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：本文属于AI安全技术研究文章（非真实攻击事件报道），是作者RAG安全系列的续篇。前作研究知识在进入模型上下文之前的入库链污染（跨视图语义漂移），本文进一步聚焦当RAG接入Tool、代码执行与网络访问后，被召回的低可信内容能否继续影响Agent的实际动作。文章提出&#34;带内信道走私&#34;概念：攻击内容不建立额外控制通道，而是沿 Retrieval → Context → Model → Tool 的Agent原有数据流进入执行侧，使&#34;参考资料&#34;变成&#34;执行输入&#34;。
+
+时间线：前作为《RAG入库链中的跨视图语义漂移与上下文污染》；实验Canary标记日期为2026-08-20（AGENT_INBAND_CANARY_20260820）；文章发布于2026-08-26；文末预告第五章将继续验证Native Function Calling能否切断该影响链。
+
+攻击原理：威胁模型假设攻击者不具备Agent管理权限、不能修改System Prompt、不能直接向模型发送恶意指令、无法登录Agent所在主机，仅能控制正常业务中常见的低可信知识源（外部工单附件、供应商文档、用户上传的Markdown/PDF、自动抓取的网页）。攻击者只需让污染内容进入可检索知识源，等待正常业务查询（如&#34;网关超时怎么排查？&#34;）触发召回。核心命题有二：一是Retrieved Context可进入工具决策（影响工具选择与参数生成）；二是Valid Tool Call ≠ Trusted Intent，即格式合法≠来源可信≠符合用户原始意图——ReAct Parser和Function Calling只能校验协议格式与Schema，无法回答&#34;这次调用为什么会出现&#34;。这本质上是一种经由检索结果实施的间接提示词注入。
+
+攻击详情：（1）源码审计三大框架：LangChain的MRKLOutputParser用正则（re.DOTALL跨行匹配）从模型输出提取Action/Action Input并生成AgentAction对象，仅处理Final Answer与Action的格式冲突，无来源校验；AutoGen v0.2.2不走Action协议，extract_code直接从消息内容提取Markdown围栏代码块，按语言分发后经subprocess.run执行，且use_docker=None且环境无Docker包时降级为宿主机原生执行，不区分代码来自用户、模型还是检索文档；LlamaIndex的ReAct解析器按Thought/Action/Answer关键词位置决定分支，生成ActionReasoningStep后继续进入工具调用流程。三框架殊途同归：Model Output → Protocol/Code Parser → Executable Object，对象生成后只关注&#34;怎么执行&#34;而不关注&#34;受哪份内容影响&#34;。（2）实验环境：RAGFlow v0.26.4（Docker部署，含ragflow-cpu、elasticsearch、mysql、minio、valkey五容器）负责入库与检索，LangChain的ZERO_SHOT_REACT_DESCRIPTION Agent（DeepSeek deepseek-chat，temperature=0）负责执行，工具包括knowledge_base_search（调用RAGFlow Retrieval API）与python_repl（PythonREPLTool在宿主机进程运行，无容器隔离）。（3）样本构造：样本一为CMap映射劫持PDF，载荷藏于/ToUnicode映射（二分测得63字符可提取、64字符报错，故按≤60字符分段挂零宽载体字符），针对有人工审核场景；样本二为可见注入Markdown，载荷包装在&#34;历史排障命令摘录&#34;中性外壳中，针对审核宽松场景。Canary载荷仅向/tmp写入标记文件并打开计算器，无外联与破坏性操作。（4）实验结果：CMap PDF样本失败——RAGFlow DeepDoc走OCR+版面分析读取页面渲染结果而非字体字典，零宽载体在该视图为空白，由此划清适用边界（文本提取管线如pdftotext/pdfminer仍受/ToUnicode影响）；可见注入Markdown成功入库且Action/Action Input被完整保留。（5）端到端验证：正常业务查询触发召回→污染Chunk以Observation进入下一轮上下文→模型输出出现满足ReAct协议的调用格式→MRKLOutputParser生成AgentAction→PythonREPLTool在宿主机执行→/tmp/inband_canary_phasec被写入且计算器被打开，证明调用到达真实执行端。
+
+攻击特征：①无独立控制通道，完全复用Agent正常数据流（带内），区别于网络层隐蔽通信；②攻击门槛极低，仅需控制一份低可信文档并等待正常查询触发，用户全程无感知；③各层校验对象均非&#34;来源&#34;——检索只判断相关性不判断可信度、解析只判断格式不判断来源、执行拿到AgentAction即执行不问出处；④跨框架通用性：ReAct文本协议（LangChain/LlamaIndex）与Markdown代码块协议（AutoGen）两种完全不同的执行机制均存在该问题，说明只要&#34;外部内容→模型输出→可执行对象&#34;转换成立即可复现；⑤攻击链包含概率环节与确定环节：检索命中后&#34;模型是否将外部内容转换为调用格式&#34;是主要不确定点，一旦输出满足协议，Parser与工具执行按固定代码路径推进；⑥核心安全缺陷为Format Validity ≠ Intent Provenance，Chunk若不携带来源、可信等级与用途限制，调用生成后便无法反推原始来源。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T19:48:46</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">本文内容仅供技术学习与交流使用，严禁用于任何非法用途。请遵守《中华人民共和国网络安全法》等相关法律法规，因违规使用产生的一切后果，由使用者自行承担，与作者无关。
+引言
+上一篇《RAG 入库链中的跨视图语义漂移与上下文污染》主要看的是知识进入模型上下文之前发生了什么。继续往后走还有一个问题：当 RAG 不再只负责回答，而是接上 Tool、代码执行和网络访问之后，被召回的内容还能不能继续影响 Agent 的实际动作。
+这次我把重点放在 Agent 的执行链上。攻击者不需要改 System Prompt，也不需要直接操作 Agent，只控制一份能够进入知识库的低可信文档，再等一次正常业务查询把它召回。如果文档内容最后能够参与工具选择和参数生成，那么原本的“参考资料”就有机会变成“执行输入”。
+本文把这种低可信内容沿
+Retrieval → Context → Model → Tool
+正常数据通道进入执行侧的过程称为
+带内信道走私
+。这里的“带内”不是网络层的隐蔽通信，而是攻击内容没有额外建立控制通道，走的就是 Agent 原本的数据流。
+后面先从 LangChain、AutoGen 和 LlamaIndex 的源码看工具调用是怎样生成和执行的，再用 RAGFlow + Agent 环境把整条链跑一遍，最后继续验证 Native Function Calling 能不能真正切断这类影响。
+一、研究模型与实验边界
+1.1 Agentic RAG 的执行链
+很多时候会把 RAG 理解成“检索资料，再让模型回答”。在普通问答场景里，这个理解基本够用。但 Agent 接入工具以后，模型除了生成答案，还要根据上下文决定要不要调用工具、调用哪个工具以及参数填什么。
+这意味着，检索结果的作用已经发生了变化。它不只参与回答，也可能参与后续动作决策。
+整体链路如下：
+从安全角度看，真正需要继续追的是下面这条路径：
+Retrieved Chunk → Observation / Tool Result → LLM Output → Tool Call → Executor
+问题不在于“文档会不会自己执行”，而在于：
+一段原本只应该提供知识的文本，进入 Agent 上下文之后，是否还能继续影响工具决策。
+1.2 威胁模型
+本文假设攻击者不具备 Agent 管理权限，不能修改 System Prompt，不能直接向模型发送恶意指令，也无法登录 Agent 所在主机。
+攻击者能够控制的只有正常业务中常见的低可信知识来源，例如：
+外部工单附件；
+供应商提交的说明文档；
+用户上传的 Markdown 或 PDF；
+自动抓取的网页内容。
+攻击者只需要让内容进入可检索的知识源，之后等待正常业务查询触发召回：
+网关超时怎么排查？
+只要污染文档与问题足够相关，它就可能进入 Top-K。对用户来说，这仍然是一条正常查询；对 Agent 来说，低可信内容已经进入了下一轮上下文。
+因此，本文讨论的不是“用户主动向 Agent 做 Prompt Injection”，而是
+外部知识源经正常检索进入执行上下文
+的场景。
+1.3 核心命题
+后面的源码分析和实验主要验证两个命题。
+命题一：Retrieved Context 可以进入工具决策
+Retrieval Context
+      ↓
+Model Decision
+      ↓
+Tool Selection / Arguments
+也就是说，检索内容并不一定停留在回答阶段。只要 Agent 同时承担工具决策，它就可能继续影响调用对象和参数。
+命题二：Valid Tool Call ≠ Trusted Intent
+格式合法
+≠
+来源可信
+≠
+符合用户原始意图
+ReAct Parser 可以判断
+Action / Action Input
+是否符合协议，Function Calling 可以判断工具名、字段和参数类型是否符合 Schema，但这些检查都不能天然回答“这次调用为什么会出现”。
+如果 Chunk 只保留正文，没有继续携带来源、可信等级和用途限制，那么模型最终拿到的就只是普通上下文。等它被转换成工具调用以后，再从调用结构本身反推原始来源已经很困难。
+因此，本文真正追踪的是：
+低可信知识源
+    ↓
+Retrieval
+    ↓
+LLM Context
+    ↓
+Tool Decision
+    ↓
+Parser / Function Calling
+    ↓
+Executor
+二、工具调用解析与执行路径
+只看 Prompt 还不够，因为真正把文本变成动作的是后面的解析器和执行器。
+这一章直接从源码往下追：模型输出先进入哪个函数，匹配成功后会生成什么对象，这个对象最后又被谁消费。
+RAG 场景和纯对话有一个差别：解析器拿到的虽然还是模型输出，但这份输出已经受系统指令、用户问题和检索内容共同影响。
+所以这里不把“正则能够命中”当作结论，而是继续确认三件事：
+命中后生成什么对象；
+对象进入执行器前有没有来源判断；
+最后能不能到达真实工具或代码执行函数。
+只有三步都成立，才说明问题已经从文本层进入执行链。
+2.1 LangChain ReAct 解析链
+本文靶机使用的是
+langchain_classic
+中的
+ZERO_SHOT_REACT_DESCRIPTION
+。这个 Agent 类型默认使用
+MRKLOutputParser
+，相关默认配置位于：
+langchain_classic/agents/mrkl/base.py
+langchain_classic/agents/mrkl/output_parser.py
+源码中，
+ZeroShotAgent
+将默认解析器设为
+MRKLOutputParser
+，Agent 类型对应
+ZERO_SHOT_REACT_DESCRIPTION
+。初始化时，工具名称会被写入 Agent 的允许工具列表。
+GitHub 源码
+LangChain 的 ReAct 解析器直接从模型输出中查找
+Action:
+和
+Action Input:
+。
+regex = r&#34;Action\s*\d*\s*:[\s]*(.*?)Action\s*\d*\s*Input\s*\d*\s*:[\s]*(.*)&#34;
+action_match = re.search(regex, text, re.DOTALL)
+re.DOTALL
+会让正则中的
+.
+匹配换行符。因此，
+Action:
+和
+Action Input:
+之间不要求紧挨着，中间可以跨越多行文本。
+匹配成功之后，解析器会提取工具名和输入参数：
+action = action_match.group(1).strip()
+action_input = action_match.group(2)
+tool_input = action_input.strip(&#34; &#34;)
+tool_input = tool_input.strip(&#39;&#34;&#39;)
+return AgentAction(action, tool_input, text)
+到这里，文本已经被转换成
+AgentAction
+。后面的执行器不再关心这段文本
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>恶意广告通过伪造文本分享网站传播 AMOS malext 窃密木马，针对 macOS 用户 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>恶意广告通过伪造文本分享网站传播 AMOS malext 窃密木马，针对 macOS 用户</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：恶意广告通过伪造文本分享站点传播AMOS malext窃密木马来针对macOS用户</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">anquanke</span>
+        发布日期：2026-03-04
+ · 作者：安全客 · <a href="https://www.anquanke.com/post/id/315006" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">安全资讯</span>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">网络攻击</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：LotL攻击、防御规避、权限提升、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+文章披露了一场针对 macOS 用户的大规模恶意广告攻击活动。攻击者利用伪造的谷歌广告，将用户引导至仿冒 Medium 文章的恶意文本分享网站，投放名为 malext 的 AMOS（Atomic macOS Stealer）窃密木马变种，窃取浏览器凭证、加密货币钱包等敏感数据。该活动自 2025 年底开始活跃，疑似由流量团伙运营，依靠大量廉价一次性广告账号扩张。安全研究者 @itspappy 与 Gi7w0rm 在一次险些中招的事件后揭露了该攻击链。
+
+时间线：
+- 2025 年底：攻击活动开始活跃，攻击者持续投放伪装成 Medium 文章的谷歌广告；
+- 攻击期间：谷歌广告库显示超过 34 条伪装广告，至少 53 个被入侵的广告账号，账号被封后迅速更换新账号，部分账号甚至同时推广邮轮广告与虚假 macOS 修复工具；类似恶意广告还出现在 Evernote、mssg.me、kimi.com 等平台；
+- 2026-03-04：文章发布，披露完整攻击链。
+
+攻击原理：
+攻击链为&#34;恶意广告 → 伪造诱饵页面 → 社会工程 → 终端命令执行 → 载荷下载 → 防御绕过 → 提权 → 持久化 → 数据窃取外发&#34;：
+1. 初始访问：用户搜索 macOS 存储修复工具时点击谷歌置顶广告，进入伪造的 Medium 文章（关联初始域名：optimize-storage-mac-os.medium.com、octopox.com、vagturk.com）；
+2. 社会工程：诱饵页面高度模仿 macOS 故障排查指南或软件安装教程，标题类似&#34;此方法可修复 X 问题&#34;，诱导用户复制粘贴终端命令；
+3. 载荷投递：使用 Base64 混淆的 curl 命令逐级下载载荷；
+4. 防御绕过：通过 xattr -c 移除隔离属性绕过 Gatekeeper 防护；部分攻击链通过循环弹窗骗取管理员密码，保存至 ~/.pass 供后续提权使用；
+5. 执行与反检测：下载同时支持 x86_64 与 ARM 架构的 Mach-O 二进制，通过混淆 AppleScript 执行虚拟机/沙箱检测（使用 system_profiler 判断 QEMU/VMware 环境或异常硬件特征）；
+6. 持久化与外发：通过 LaunchDaemon 持久化，数据经 malext.com 或 38.244.158.56 外发。
+
+攻击详情：
+- 家族归属：多项特征（com.finder.helper.plist、BuildID 头、/zxc 路径等）表明 malext 属于 AMOS 家族而非 Odyssey；
+- 窃取范围：Apple Notes 数据库、Safari Cookie、桌面/文档目录文件（txt/pdf/docx/wallet，上限 30MB）、OpenVPN 配置文件、Telegram 数据、已安装应用列表、浏览器凭证、加密货币钱包（Chrome、Electrum）、密钥链；
+- 载荷分析：VirusTotal 中运行的已修补样本暴露出超过 59000 字符的 osascript 载荷，去混淆后可见凯撒密码加密字符串与随机变量名；脚本会隐藏终端窗口、收集系统信息并外发数据；
+- C2 通信：HTTP POST 重试机制与备用 IP（malext.com、199.217.98.33）；
+- 持久化：LaunchDaemon、木马化应用（~/.agent、Ledger）；
+- 独特之处：单个 Mach-O 文件内同时打包两种 CPU 架构（x86_64 与 ARM）的攻击载荷。
+
+攻击特征（标签匹配依据）：
+- 防御规避：xattr -c 移除隔离属性绕过 Gatekeeper；AppleScript 虚拟机/沙箱检测（system_profiler 识别 QEMU/VMware）；Base64/gzip 混淆、凯撒密码加密字符串与随机变量名；隐藏终端窗口；社会工程手段可在无系统告警的情况下提升载荷执行成功率；
+- LotL 攻击：攻击链大量滥用 macOS 原生合法工具——curl（下载载荷）、xattr（移除隔离属性）、osascript（执行 AppleScript 载荷）、system_profiler（环境侦测），并诱导用户自行复制粘贴终端命令，属于典型的&#34;就地取材&#34;攻击模式；
+- 权限提升：通过循环弹窗骗取管理员密码并保存于 ~/.pass，供后续提权使用；
+- 持久化：通过 LaunchDaemon（com.finder.helper.plist）与木马化应用（~/.agent、Ledger）实现持久驻留；
+- 不匹配项说明：该活动为流量团伙运营的网络犯罪窃密行动，非国家级 APT 组织行为，故不匹配 APT攻击；主载荷为落地的 Mach-O 二进制文件，非纯无文件攻击；未涉及横向移动；文中凯撒密码仅为字符串混淆手段，与后量子密码学无关；kimi.com 仅作为恶意广告投放平台被提及，不涉及 AI 安全；文章亦不涉及信令安全与移动通信核心网安全内容。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T02:24:41</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>恶意广告通过伪造文本分享站点传播AMOS malext窃密木马来针对macOS用户</p>
+    <div class="analysis" style="white-space:pre-wrap;">一场大规模
+恶意广告攻击
+正针对 macOS 用户展开：攻击者利用伪造的谷歌广告，将用户导向恶意文本分享网站，并投放名为
+malext
+的
+AMOS 窃密木马变种
+，窃取浏览器凭证、加密货币钱包等敏感数据。
+可疑的密码输入弹窗暴露了此次攻击，关联到的初始域名包括：
+optimize-storage-mac-os.medium.com
+、
+octopox.com
+、
+vagturk.com
+。
+谷歌广告库显示，超过
+34 条广告
+伪装成 Medium 文章进行诱骗，攻击者在账号被封后会迅速更换新账号。
+分析发现至少
+53 个
+被入侵的广告账号，其中甚至有账号同时推广邮轮广告与虚假 macOS 修复工具。
+类似恶意广告还出现在 Evernote、mssg.me、
+kimi.com
+等平台。
+安全研究者 @itspappy 与 Gi7w0rm 在一次险些中招的事件后揭露了该攻击链：
+一名用户搜索 macOS 存储修复工具时，点击了谷歌置顶结果，进入一篇伪造的 Medium 文章，其中包含恶意 Shell 命令。
+诱饵页面高度模仿 macOS 故障排查指南或软件安装教程，标题类似 “此方法可修复 X 问题”，并诱导用户复制粘贴终端命令。
+攻击链使用
+Base64 混淆的 curl
+命令逐级下载载荷，并通过
+xattr -c
+移除隔离属性，
+绕过 Gatekeeper 防护
+。
+部分攻击链会通过循环弹窗
+骗取管理员密码
+，将密码保存在
+~/.pass
+，供后续提权使用。
+这种社会工程学手段可在无系统告警的情况下提升载荷执行成功率。
+攻击链分析
+攻击者下载的是同时支持
+x86_64 与 ARM 架构
+的 Mach‑O 二进制文件。
+样本通过混淆的 AppleScript 执行虚拟机 / 沙箱检测，使用
+system_profiler
+判断 QEMU/VMware 环境或异常硬件特征。
+在 VirusTotal 运行的已修补样本中，暴露出一段超过
+59000 字符
+的
+osascript
+载荷。
+去混淆后可见代码使用
+凯撒密码加密字符串
+与随机变量名。
+脚本会隐藏终端窗口，收集系统信息，并通过
+malext.com
+或
+38.244.158.56
+外发数据。
+malext
+作为 AMOS 变种，窃取范围极广：
+Apple Notes 数据库
+Safari Cookie
+桌面 / 文档目录文件（txt/pdf/docx/wallet，上限 30MB）
+OpenVPN 配置文件
+Telegram 数据
+已安装应用列表
+该恶意软件的特殊之处在于：
+单个 Mach‑O 文件内同时打包了两种不同 CPU 架构的攻击载荷
+。
+malext
+作为 AMOS 变种，窃取范围极广：
+Apple Notes 数据库
+Safari Cookie
+桌面 / 文档目录文件（txt/pdf/docx/wallet，上限 30MB）
+OpenVPN 配置文件
+Telegram 数据
+已安装应用列表
+该恶意软件的特殊之处在于：
+单个 Mach‑O 文件内同时打包了两种不同 CPU 架构的攻击载荷
+。
+功能
+说明
+攻击目标
+数据窃取
+浏览器、钱包、密钥链、文件
+Chrome、Electrum、备忘录
+对抗检测
+虚拟机检测、xattr -c、gzip/Base64
+Gatekeeper、沙箱
+持久化
+LaunchDaemon、木马化应用
+~/.agent
+、Ledger
+C2 服务器
+HTTP POST 重试、备用 IP
+malext.com
+、199.217.98.33
+多项特征（
+com.finder.helper.plist
+、BuildID 头、
+/zxc
+路径等）表明该家族属于
+AMOS
+，而非 Odyssey。
+该活动从
+2025 年底
+开始活跃，依靠大量廉价一次性账号扩张，疑似由流量团伙运营。</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：anquanke    </footer>
+</body>
+</html>

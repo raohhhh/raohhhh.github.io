@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AMSI 对抗技术（反恶意软件扫描接口绕过） - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>AMSI 对抗技术（反恶意软件扫描接口绕过）</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：AMSI对抗技术</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-05-08
+ · 作者：本*v · <a href="https://xz.aliyun.com/news/92105" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：无文件攻击、防御规避        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">- 攻击事件背景：微软于 2015 年随 Windows 10 推出 AMSI（Antimalware Scan Interface，反恶意软件扫描接口），为第三方安全产品提供统一扫描接口，专门用于检测无文件攻击和脚本类威胁（如 PowerShell 等解释器会将脚本内容提交扫描）。其核心函数 AmsiScanBuffer 负责将内存中的内容提交给安全引擎。自 AMSI 诞生起，攻击者持续演进绕过技术，本文系统梳理了从传统内存 patch 到硬件断点+VEH 的零内存修改绕过的完整攻击链。
+
+- 时间线：2015 年 AMSI 随 Windows 10 发布；早期出现直接 patch AmsiScanBuffer 内存代码的传统绕过手法；近期（文章发布于 2026-05-08）演进为基于 CPU 硬件断点（DR0-DR3）与向量化异常处理（VEH）的新型绕过技术，实现零内存修改。
+
+- 攻击原理：
+（1）传统内存 patch：将 AmsiScanBuffer 首条指令（4C 8B DC，mov r11, rsp）改为 C3（ret），使函数直接返回。缺陷明显：需调用 VirtualProtect/NtProtectVirtualMemory 修改内存页权限（该 API 调用本身被 EDR 监控）；破坏内存完整性（EDR 周期性对比磁盘 amsi.dll 与内存代码段 hash，不一致即告警）；行为对应 MITRE ATT&amp;CK T1562.001（削弱防御：禁用或修改工具）。
+（2）新技术（HWBP + VEH）：利用 Intel 64/IA-32 架构提供的 4 个调试地址寄存器 DR0-DR3 设置硬件断点，DR7 控制断点启用与类型；用户态无法直接 MOV DR0 修改特权资源，需通过 Windows CONTEXT 结构体间接完成。注册 VEH 回调（AddVectoredExceptionHandler）拦截断点触发的单步异常（EXCEPTION_SINGLE_STEP，0x80000004）；系统将异常信息与可写的线程 CONTEXT（含全部寄存器）交给 VEH handler，修改后系统恢复执行时即采用修改值。通过 NtContinue 将修改后的 Dr0/Dr1/Dr7 立即应用到 CPU（比 SetThreadContext/NtSetContextThread 更底层，无需挂起线程）。
+
+- 攻击详情：PoC 同时在 NtTraceControl（ETW 核心函数，Dr0 断点）和 AmsiScanBuffer（Dr1 断点）上设硬件断点，实现 AMSI 与 ETW 双绕过。AMSI 绕过细节：命中断点后依据 x64 调用约定（第 6 个参数 AMSI_RESULT* 位于 Rsp+48，越过返回地址与 shadow space），向结果指针写入 AMSI_RESULT_CLEAN（0）伪造&#39;干净&#39;扫描结果；同时将 RIP 改为调用者返回地址跳过整个函数、RSP+8 模拟 ret 弹栈、RAX 置 S_OK 伪造成功返回值。ETW 绕过细节：命中 NtTraceControl 后直接将 RIP 改为返回地址跳过函数执行，ETW 事件不被发送。使用 EICAR 标准测试字符串验证绕过效果；演示中 AmsiScanBuffer 位于 0x00007FFFB82F8160，Dr1 指向该地址，Dr7 置 0x4 启用。
+
+- 攻击特征：
+（1）零内存修改：不触发内存完整性告警、不修改代码页权限、不留磁盘与内存 hash 差异，规避了传统 patch 的全部检测点。
+（2）全程滥用 Windows 与 CPU 的合法机制（硬件调试寄存器、VEH、CONTEXT 结构体），这是其难以检测的根本原因。
+（3）典型防御规避行为，映射 MITRE ATT&amp;CK T1562.001。
+（4）无文件攻击属性：AMSI 正是无文件攻击与脚本类威胁的核心检测防线，该绕过是无文件攻击链的关键前置环节，且技术本身全程内存执行、不落盘。
+（5）残留痕迹与对抗演进方向：GetThreadContext + NtContinue 会被内核记入 ETW 日志，可改用 VEH²（先 DebugBreak() 触发异常，在异常回调中直接改 CONTEXT 的 Dr0/Dr7，不调用任何 API）；bypass 后 Dr1/Dr7 仍非零，EDR 扫描线程上下文即可发现，应在 handler 处理完后清零；AddVectoredExceptionHandler 已被多数 EDR hook，可手动构造节点插入 ntdll 内部 LdrpVectorHandlerList 链表以绕过 API 监控。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T21:51:32</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>AMSI对抗技术</p>
+    <div class="analysis" style="white-space:pre-wrap;">1.背景
+AMSI流程图
+微软在 2015 年随 Windows 10 推出了 AMSI（Antimalware Scan Interface，反恶意软件扫描接口），为第三方安全产品提供了一个统一的扫描接口，用于检测无文件攻击和脚本类威胁。AMSI 的核心函数 `AmsiScanBuffer` 负责将内存中的内容提交给安全引擎进行扫描,攻击者自然不会坐视不管。从 AMSI 诞生的那一刻起，绕过它的技术就开始了演进.
+2.AMSI Bypass
+内存ptach的攻击流程
+早也是最直接的做法——直接修改
+AmsiScanBuffer
+函数在内存中的代码：
+// 传统 patch：把 AmsiScanBuffer 第一条指令改成 ret
+// 原始字节：4C 8B DC (mov r11, rsp)
+// 修改为：  C3       (ret) → 函数什么都不做就返回了
+这种方法简单粗暴，但问题也很明显：
+需要修改内存页权限
+：必须调用
+VirtualProtect
+或
+NtProtectVirtualMemory
+将代码页改为可写（RWX），这个 API 调用本身就会被 EDR 监控
+破坏内存完整性
+：EDR 会周期性地对比磁盘上
+amsi.dll
+和内存中的代码段 hash，一旦发现不一致立刻报警
+对应 MITRE ATT&amp;CK T1562.001
+：这种&#34;动手关安全组件&#34;的行为属于&#34;削弱防御：禁用或修改工具&#34;，是 EDR 最敏感的告警之一
+3.新的思路
+3.1 硬件断点
+根据 Intel 64 和 IA-32 架构软件开发者手册，CPU 提供了 4 个调试地址寄存器（DR0-DR3），可以设置最多 4 个硬件断点。当 CPU 执行到断点地址时，会在该指令执行之前触发调试异常。DR7 寄存器用于控制这些断点的启用和类型。
+需要注意的是，调试寄存器是特权资源，用户态进程无法通过
+MOV DR0, RAX
+这样的指令直接修改。要操作它们，必须通过 Windows 提供的 CONTEXT 结构体间接完成。
+3.2 向量化异常处理（VEH）
+Windows 提供了一种叫 VEH（Vectored Exception Handler）的机制——你可以注册一个回调函数，当程序发生异常时，系统会先调用你的函数来处理。
+当硬件断点被触发时，CPU 抛出一个单步异常（
+EXCEPTION_SINGLE_STEP
+，异常码
+0x80000004
+）。系统会把两样东西交给 VEH handler：一个是
+异常信息
+（哪个地址触发的），另一个是
+当前线程的 CPU 状态
+（CONTEXT 结构体，包含所有寄存器的值）。
+关键在于——这个 CONTEXT 是可写的,你改了它,系统恢复执行时就会用你改过的值。比如把 RIP 指向别的地方、把 RAX 改成你想要的返回值。函数还没执行就被劫持了，而内存里的代码一个字节都没动过。
+3.3 HWBP + VEH
+要把这套技术跑起来，攻击者需要做两件事,第一,注册 VEH 处理单步异常。** 调用 AddVectoredExceptionHandler注册一个回调,专门处理 `EXCEPTION_SINGLE_STEP,断点命中后要做什么,全写在这个回调里。第二，想办法设置调试寄存器, 通过 CONTEXT 结构体间接修改:先获取线程的 CONTEXT，改掉里面的 Dr0/Dr7 字段,再写回去。写回的方式就是调用 SetThreadContext它底层走 `ntdll!NtSetContextThread` 这个 syscall，让内核帮你把 CONTEXT 应用到线程,在AmsiScanBuffer上设硬件断点，注册 VEH 拦截后直接跳过扫描，实现了不 patch 任何内存字节的 AMSI bypass。
+demo
+#include &lt;windows.h&gt;
+#include &lt;stdio.h&gt;
+#include &lt;amsi.h&gt;
+
+#pragma comment(lib, &#34;amsi.lib&#34;)
+
+// NtContinue 函数指针类型（ntdll 未公开函数，需要手动声明）
+typedef NTSTATUS(NTAPI* PFN_NtContinue)(PCONTEXT pContextRecord, BOOLEAN bTestAlert);
+
+// 全局变量：保存两个目标函数的地址
+PVOID g_pNtTraceControl = NULL;   // ETW 核心函数
+PVOID g_pAmsiScanBuffer = NULL;   // AMSI 扫描函数
+
+// ==================== VEH 异常处理回调 ====================
+// 当硬件断点命中时，系统会调用这个函数
+ULONG Handler(PEXCEPTION_POINTERS exception_ptr) {
+    // 只处理硬件断点触发的单步异常（0x80000004）
+    // 其他异常不管，交给系统默认处理
+    if (exception_ptr-&gt;ExceptionRecord-&gt;ExceptionCode != EXCEPTION_SINGLE_STEP) {
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+
+    // 获取触发异常的地址和线程的 CPU 状态
+    PVOID ExceptionAddress = exception_ptr-&gt;ExceptionRecord-&gt;ExceptionAddress;
+    PCONTEXT context = exception_ptr-&gt;ContextRecord;  // 这个结构体可读可写！
+
+    // ---------- ETW Bypass ----------
+    // 如果是 NtTraceControl 被命中，直接跳过整个函数
+    if (ExceptionAddress == g_pNtTraceControl) {
+        // Rsp 栈顶存的是调用者的返回地址
+        ULONG_PTR returnAddress = *(ULONG_PTR*)context-&gt;Rsp;
+        // 把 RIP 改成返回地址 = 跳过函数执行
+        context-&gt;Rip = returnAddress;
+        // 模拟 ret 指令：弹出返回地址（RSP + 8）
+        context-&gt;Rsp += 8;
+        // 恢复执行，ETW 事件不会被发送
+        return EXCEPTION_CONTINUE_EXECUTION;
+    }
+
+    // ---------- AMSI Bypass ----------
+    // 如果是 AmsiScanBuffer 被命中，伪造&#34;干净&#34;的扫描结果
+    else if (ExceptionAddress == g_pAmsiScanBuffer) {
+    
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

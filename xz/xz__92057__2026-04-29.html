@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>从 SMB 到 RDP：一次横向移动攻击链的深度剖析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>从 SMB 到 RDP：一次横向移动攻击链的深度剖析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-04-29
+ · 作者：Romantic · <a href="https://xz.aliyun.com/news/92057" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">CTF</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：横向移动、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：本文为一起 Windows 内网横向移动攻击流量的取证分析案例（CTF 题目背景为公司内网捕获到横向移动攻击流量，需还原攻击者行为）。攻击者（10.10.10.80）在获得初始凭据后，依次利用 SMB/NTLM 认证、WinRM 远程命令执行、Mimikatz 凭据抓取、SMB3 加密会话解密、svcctl 远程服务创建及 RDP 远程桌面登录，对内网主机 10.10.10.10 与 10.10.10.12 实施横向移动，并建立后门账户实现持久化。
+
+时间线：
+1. SMB 认证阶段：攻击者多次以 administrator 身份向目标 445 端口发起 NTLM 认证，前期认证失败，随后认证成功并通过 Tree Connect 挂载 IPC$ 隐藏共享；
+2. 凭据破解阶段：从认证流量提取 NetNTLMv2 数据（username::domain:ServerChallenge:NTProofStr:ModifiedNTLMv2Response 格式），使用 Hashcat -m 5600 配合 rockyou 字典离线破解出 administrator 明文密码；
+3. WinRM 远程执行阶段：攻击者通过 5985 端口（WinRM over HTTP）建立会话，流量外层为 HTTP、内层为 SOAP XML，利用明文密码借助 decrypt-winrm 工具解密会话，还原出 dir 列目录发现 mimikatz.exe 等远程命令执行行为；
+4. 凭据抓取阶段：攻击者执行 mimikatz.exe &#34;privilege::debug&#34; &#34;sekurlsa::logonpasswords full&#34; &#34;exit&#34; &gt; 1.log，从 LSASS 进程提取 administrator 的 NTLM Hash（3d83254b53697355ef7498b535e7ab29）；
+5. SMB3 解密阶段：后续 SMB3 流量启用会话级加密（Encrypted SMB3），利用 NTLM Hash、NTProofStr 与 Encrypted Session Key 计算 Random Session Key，连同从流量中提取的 Session ID 导入 Wireshark SMB2 解密配置完成解密；
+6. 持久化阶段：解密后的 svcctl 流量显示攻击者通过 OpenSCManagerW/CreateServiceW/StartServiceW 远程创建并启动服务，执行 net user admin kPxQ1GT9zA9E /add 在目标服务器 10.10.10.10 上建立后门账户；
+7. RDP 阶段：从 SMB 导出对象中发现 .pfx/.der 远程桌面证书文件（pfx 密码为 mimikatz），用 openssl 导出私钥后解密 10.10.10.80 与 10.10.10.12 之间的 RDP 流量，提取 rdp.fastpath.scancode.keycode 字段并按键位映射还原攻击者键盘输入。
+
+攻击原理：
+- NTLM 认证包含协商、质询、应答三阶段，客户端基于密码 Hash 与服务端随机 Challenge 计算 NetNTLMv2 响应，该响应可被离线字典破解，是横向移动凭据获取的重要突破口；
+- SMB3 会话密钥可由 NTLM Hash 结合认证过程中的 NTProofStr、Encrypted Session Key 推导计算，Session ID 从流量中提取而非计算，二者配合导入 Wireshark 即可解密 Encrypted SMB3 会话；
+- WinRM 基于 HTTP(S) 承载 SOAP XML（路径 /wsman），掌握明文密码即可解密还原远程命令与输出；
+- svcctl（服务控制管理器远程协议）的 CreateServiceW/StartServiceW 调用可被滥用为远程命令执行通道；
+- RDP 流量在获得服务器证书私钥后可解密，FastPath 通道中的 Scancode 字段记录键盘扫描码，可按扫描码映射表（含 Shift 状态处理）还原输入内容。
+
+攻击详情：
+- 攻击源：10.10.10.80；受害主机：10.10.10.10（SMB/WinRM/svcctl）、10.10.10.12（RDP）；
+- 涉及协议与端口：SMB(445)、WinRM over HTTP(5985)、RDP(3389)；
+- 关键恶意命令：mimikatz.exe &#34;privilege::debug&#34; &#34;sekurlsa::logonpasswords full&#34; &#34;exit&#34; &gt; 1.log；%COMSPEC% /Q /c echo net user admin kPxQ1GT9zA9E /add ^&gt; \\127.0.0.1\C$\__output 2^&gt;^&amp;1 &gt; %TEMP%\execute.bat &amp; %COMSPEC% /Q /c %TEMP%\execute.bat &amp; del %TEMP%\execute.bat；
+- 后门账户：admin / kPxQ1GT9zA9E；
+- 分析工具链：Wireshark（SMB2/NTLMSSP 解密配置、tshark 字段提取）、Hashcat（-m 5600）、decrypt-winrm、SMB3-Decryption（randomSessionKeyNTLM.py）、openssl（pkcs12 证书解析）、自编 Python 脚本（scancode 映射还原键盘输入）。
+
+攻击特征：
+- 多次 NTLM 认证失败后成功并连接 IPC$ 隐藏共享，是典型的横向移动指纹；
+- 5985 端口 /wsman 路径的 HTTP+SOAP 流量，stdout 流中出现 mimikatz、sekurlsa::logonpasswords 等敏感命令；
+- svcctl 流量中 CreateServiceW/StartServiceW 服务路径包含 cmd.exe /c、net user 等内容，服务创建与账户创建命令组合具有极高恶意特征识别度；
+- Encrypted SMB3 会话中隐藏远程服务调用与文件操作，需解密后才能发现后门账户创建行为；
+- RDP FastPath Scancode 序列可用于还原攻击者远程桌面输入，实现行为级取证。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T22:01:47</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">引言
+在内网攻击场景中，攻击者往往不会止步于单台主机，而是会利用已获取的账号、密码、Hash 或远程管理通道，在网络内部继续扩展访问范围，这一过程通常被称为横向移动。横向移动行为通常会伴随 SMB 认证、WinRM 远程命令执行、远程服务创建、RDP 登录等流量特征。
+由于这些行为往往发生在合法协议之上，单纯依靠端口或连接记录难以完整判断攻击者的真实操作。因此，在流量溯源中，对网络流量进行逐层分析，提取认证信息、还原远程命令、解密加密会话并关联攻击行为，具有重要意义。
+本文将通过一个实际流量案例，分析攻击者如何从 SMB 认证开始，逐步完成 NTLM 凭据利用、WinRM 远程执行、Mimikatz 抓取凭据、SMB3 加密流量解密、svcctl 创建后门账户以及 RDP 输入还原，最终还原一次较完整的 Windows 内网横向移动攻击链。该题目背景为捕获到公司内网存在横向移动攻击流量，需要分析攻击者具体做了什么。
+一、横向移动流量基础知识
+1、横向移动概述
+横向移动，英文为 Lateral Movement，是指攻击者在获取一台主机的访问权限后，继续利用该主机作为跳板，访问或控制内网中其他主机的过程。在 Windows 内网环境中，攻击者常利用 SMB、WinRM、WMI、RDP、PsExec 等协议或工具完成横向移动。
+与外部入侵不同，横向移动通常发生在内网合法通信环境中，因此其流量表面上可能表现为正常的认证、文件共享或远程管理行为。取证分析的关键在于从这些合法协议中识别异常认证、远程命令执行、凭据抓取和后门创建等攻击痕迹。
+2、SMB 与 NTLM 认证
+SMB 是 Windows 系统中常见的文件共享和远程管理协议，默认使用 445 端口。在内网横向移动中，攻击者经常通过 SMB 尝试访问远程主机、连接 IPC$ 隐藏共享或调用远程命名管道。
+在 SMB 认证过程中，Windows 环境中常见的认证机制是 NTLM。NTLM 认证大致包含协商、挑战和响应三个阶段：客户端首先发送协商消息，服务器返回随机 Challenge，客户端再根据用户密码 Hash 计算响应值并提交给服务器验证。
+由于 NTLM 认证过程中会出现 NetNTLMv2 响应数据，因此在某些情况下，分析人员可以从流量中提取相关字段，并尝试进行离线破解。
+阶段
+作用
+NTLMSSP_NEGOTIATE
+客户端发起认证协商
+NTLMSSP_CHALLENGE
+服务端返回随机挑战值
+NTLMSSP_AUTH
+客户端提交认证响应
+Tree Connect
+认证成功后连接共享资源，例如 IPC$
+3、WinRM 远程管理
+WinRM 是 Windows Remote Management 的缩写，常用于远程命令执行和系统管理。WinRM over HTTP 默认使用 TCP 5985 端口，WinRM over HTTPS 默认使用 TCP 5986 端口。
+在流量层面，WinRM 通常表现为 HTTP 请求，常见路径为
+/wsman
+，其内部数据采用 SOAP XML 结构封装。攻击者一旦获得有效凭据，就可能通过 WinRM 在远程主机上执行命令。
+4、Mimikatz 与凭据抓取
+Mimikatz 是 Windows 内网攻击中常见的凭据抓取工具。攻击者通常使用它从 LSASS 进程中提取明文密码、NTLM Hash、Kerberos 票据等信息。
+在横向移动攻击链中，Mimikatz 的作用通常是扩大攻击者的凭据来源。攻击者先控制一台主机，再从该主机内存中抓取更多账号凭据，之后继续访问其他主机。
+5、SMB2/SMB3 加密流量与解密
+SMB2/SMB3 属于同一协议族，SMB3 是在 SMB2 基础上的增强版本。相比 SMB2，SMB3 支持会话级加密。开启加密后，Wireshark 中后续 SMB 数据可能显示为 Encrypted SMB3，无法直接查看其中的文件操作、远程服务调用等具体内容。
+在流量分析中，SMB3 加密流量的解密方式取决于当前掌握的凭据材料。如果已经获得明文密码，可以通过明文密码推导 NTLM Hash 和后续会话密钥；如果没有明文密码，但已经获得用户的 NTLM Hash，则可以结合认证过程中的 NTProofStr、Encrypted Session Key 等字段计算 SMB3 Session Key。
+需要注意的是，Session ID 通常不是计算出来的，而是从 SMB 流量中提取出来的，用来标识具体的 SMB 会话；真正需要计算的是 Session Key。得到 Session Key 后，将其与对应的 Session ID 一起导入 Wireshark 的 SMB2/SMB3 解密配置中，即可对后续 Encrypted SMB3 流量进行解密。
+该过程在流量分析中非常重要，因为很多关键攻击行为可能隐藏在加密的 SMB3 会话中。只有解密后，才能继续分析其中的远程服务调用、文件访问、命令执行等行为。
+6、svcctl 与远程服务创建
+svcctl 是 Windows 服务控制管理器远程协议，常用于远程管理服务。攻击者在横向移动中经常利用该协议远程创建服务，并通过服务执行命令。
+典型调用包括 OpenSCManagerW、CreateServiceW 和 StartServiceW。如果服务路径中出现
+cmd.exe /c
+、
+powershell
+、
+net user
+等内容，则需要重点关注。
+7、RDP 流量与输入还原
+RDP 是 Windows 远程桌面协议，常用于图形化远程登录。由于 RDP 流量通常经过加密，直接分析数据包很难看到用户的具体操作。
+在某些情况下，如果能够获取远程桌面证书或私钥，就可以尝试解密 RDP 流量。解密后，分析人员可以进一步提取键盘扫描码等字段，尝试还原攻击者在远程桌面中的输入行为。
+二、案例分析
+该题目背景为捕获到公司内网存在横向移动攻击流量，需要分析攻击者具体做了什么。
+1、SMB 认证流量发现
+使用 Wireshark 打开流量包后，首先观察到大量 SMB 认证流量，目的端口主要为 445。由于 SMB 是 Windows 内网横向移动中常见的协议，因此首先对 SMB 认证过程进行分析。
+在认证流量中，可以看到客户端多次尝试以 administrator 身份进行 NTLM 认证。其中部分认证失败，后续出现认证成功的会话，并进一步发起 Tree Connect 请求，尝试连接服务器的 IPC$ 隐藏共享。IPC$ 常用于远程管理和命名管道通信，因此该行为具有明显的横向移动特征。
+2、NTLMv2 Hash 破解
+分析图中认证登录流量，第一组客户端向服务端发起 NTLM 协商，服务端回一个随机数，客户端应答并携带了计算后的 Hash 结果，尝试以
+administrator
+身份登录，服务器返回登陆失败。
+第二组以administrator身份登陆成功，并发起 Tree Connect 去挂载共享目录,请求连接服务器的
+IPC$
+（进程间通信）隐藏共享,随后退出登录。
+针对这次登录成功提取 NetNTLMv2 认证数据保存到hash.txt，使
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

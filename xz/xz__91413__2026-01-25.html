@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>推测解码与MoE架构中的侧信道隐私风险分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>推测解码与MoE架构中的侧信道隐私风险分析</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：SpeculativeDecoding与MoE架构中的侧信道隐私风险分析</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-25
+ · 作者：知意 · <a href="https://xz.aliyun.com/news/91413" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+本文是一篇针对大语言模型（LLM）推理系统侧信道隐私风险的技术分析文章，聚焦两类主流推理加速技术——Speculative Decoding（推测解码）与MoE（混合专家）架构。随着vLLM等推理框架在生产环境大规模采用这些加速技术，性能收益（少算、并行、复用与跳过）的代价是将原本固定的推理路径变为输入相关的动态路径，使内部控制流与资源足迹外显为可观测信号，攻击者可在不接触明文的情况下推断提示词特征甚至恢复部分内容。
+
+攻击原理：
+1. Speculative Decoding侧信道：草稿模型起草候选token，目标模型并行验证至首次不一致处截断。每轮接受token数（如[3,3,1,0,2,…]）构成对输入提示具有独特且可复现的指纹特征。泄漏链条为：输入影响草稿模型命中率→命中率决定首次不一致位置与每轮接受长度→接受长度决定轮次数、token突发形态、包大小→攻击者对元数据做序列建模得到输入指纹。这属于典型的侧信道设计悖论——为性能引入的数据依赖控制流与数据依赖通信形态被暴露为可观测外部节律。
+2. MoE路由侧信道：本质是输入相关的条件计算路径泄漏。路由器对每个Token计算门控分数并选择Top-k专家，专家ID序列、负载分布隐含输入信息；不同专家的Token数差异产生时间差、Cache占用差、性能计数器差等资源足迹；容量超限触发的Token dropping引入跨请求耦合，形成跨批次侧信道甚至可控信息通道。相比稠密模型，稀疏激活将语义差异离散化为专家选择差异，显著增强了执行足迹可分性。
+
+攻击详情：
+文章给出多种攻击手法及配套代码实现：
+1. 查询指纹与模板匹配：将每轮接受token数轨迹视为时间序列信号，构建模板库（对候选提示重复采样求均值），对未知提示计算对齐L1距离排序实现命中式识别。当候选集合有限（如企业工单模板、固定检索查询、医疗问诊常见问题集）时，可将数据泄漏升级为对具体提示的恢复能力。
+2. 超参数反推：trace的最大值边界与分布形态携带推测窗口参数的影子，可推断num_speculative_tokens配置范围、是否启用SpeculativeDecoding，为后续黑盒推断或交互式探测策略提供依据。
+3. 流量分析：即使TLS加密内容，包大小与到达时间仍可被被动观察者获取。正确推测时一轮产生更多token对应更大网络包，借鉴网站指纹思路做序列分类，用包大小序列与分组节奏构造指纹（SHA256哈希压缩）对未知会话匹配。
+4. 语义属性推断与用户画像侧写：当无法精确命中时，攻击目标下沉为类别判别——利用平均接受长度、burst比例、步时延等统计特征构建类别原型，以L1距离最近邻分类推断会话主题，更强假设下甚至可恢复提示中的PII。
+5. 时序侧信道：通过监测受害者与远程模型间加密网络流量的响应快慢差异学习内容相关信息，该侧信道在工程上更难彻底消除，因其不仅来自输出分组策略，也来自推理路径本身的计算量差异。
+
+攻击特征：
+- 无需接触明文，仅依赖外显元数据（包大小、到达时间、token突发节奏、时延统计）即可实施，TLS加密无法防御；
+- 接受与回退机制天然产生离散且强约束的形状特征（上界形态与大量1值段落），trace是输入依赖的可复现可学习信号而非纯噪声；
+- MoE的Token dropping机制引入跨请求、跨批次耦合，可演变为可控信息通道；
+- 攻击面覆盖远程被动观察者与主动查询者两类威胁模型；
+- 防御思路包括：将响应包填充到固定或近固定大小以降低包大小泄漏强度、对高敏感业务关闭Speculative Decoding或改用更稳定解码路径、将性能收益留给低敏感高并发场景。
+
+时间线：
+文章为技术风险分析类内容（发布于2026-01-25），未涉及具体攻击事件的时间线，但指出该风险伴随MoE与Speculative Decoding在业界的广泛落地而现实化。
+
+标签匹配说明：文章核心内容为针对AI推理系统（LLM服务）的侧信道攻击与提示词隐私恢复，属于对AI系统的攻击研究，匹配&#39;AI攻击&#39;标签；虽大量涉及&#39;提示词&#39;，但攻击方式是侧信道推断而非注入恶意指令，故不匹配&#39;提示词注入&#39;；文章未涉及AI Agent相关内容，故不匹配&#39;AI Agent安全&#39;。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T23:54:41</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>SpeculativeDecoding与MoE架构中的侧信道隐私风险分析</p>
+    <div class="analysis" style="white-space:pre-wrap;">引言
+推理加速的核心，是把原本固定且重复的推理路径变成输入相关的动态路径。性能收益来自少算、并行、复用与跳过，但风险是把内部控制流与资源足迹外显成可观测信号。一旦攻击者能观测到这些信号，就可能在不接触明文的情况下推断提示词特征，甚至恢复部分内容。当今，MoE在业界被频繁采用，原因是它把规模与算力之间的矛盾拆开：模型参数可以继续膨胀，但每个Token只激活少量专家，从而把单步计算压到可控区间。同时，在引入了这些相关架构之后，也无形的引入了新的风险。
+SpeculativeDecoding侧信道
+SpeculativeDecoding的主流实现是草稿模型先一次性起草一段候选token，再由目标模型并行验证，验证到首次不一致处即停止接受，随后继续下一轮。这个过程把原本每次只生成一个token的固定节奏，改造成每轮接受多个token且接受长度与输入相关的动态节奏。SpeculativeDecoding最初以不改变目标模型输出分布为前提，通过并行化验证来加速自回归解码，
+介绍
+在传统自回归解码中，模型每生成1个token就必须完成1次完整前向计算，生成K个token需要串行执行K次前向，延迟与吞吐很容易被这条串行链路锁死。SpeculativeDecoding的工程价值在于把多步token生成折叠进一次或少数几次目标模型前向里：先用更快的草稿模型提出一段候选token前缀，再让目标模型在一次前向中并行验证这段候选，能接受多少就一次性提交多少，从而显著降低平均每token的等待成本。
+从落地形态看，推理框架往往把它实现为两条执行路径：DraftRunner负责起草，TargetRunner负责验证，并把它与连续批处理调度、KV-cache内存管理绑定在一起，形成可配置的生产级加速模块。
+原理
+SpeculativeDecoding之所以能在原则上保持与目标模型一致的输出分布，关键在于验证阶段的拒绝采样思想：草稿模型只是提出候选，是否接受由目标模型的概率分布决定。一旦出现不一致，就在目标模型分布下进行修正采样并进入下一轮。也因此，正确的实现需要把接受逻辑设计成严格的逐token验证与拒绝采样过程，而不是简单的相等比较。
+被接受的草稿token占草稿生成token的比例越高，平均每轮能提交的token越多，端到端加速越明显。极端情况下如果全部被拒绝，退化成几乎只由目标模型生成单token
+工作机制
+通过解码的视角，把主流draft与target双模型SpeculativeDecoding机制拆开看，主要有四个阶段
+草稿阶段：给定当前前缀x₍&lt;t₎，草稿模型以较低成本连续起草k个候选token，得到y₁…y_k。
+并行验证阶段：把前缀与候选token拼接后送入目标模型，用一次或少数几次前向并行计算这k个位置的条件分布，并对候选token逐个做验证与接受判定。
+首次不一致即截断：一旦在位置j出现不一致，接受段落只保留到j-1，并对位置j在目标模型分布下进行修正采样，然后结束本轮，进入下一轮起草。该接受到首次不一致即停止的行为，在工程实现中非常常见，也是节奏从固定单token变成输入相关动态多token的直接原因。
+进入下一轮
+新一轮从更新后的前缀继续，重复上述流程。vLLM等框架进一步把这一轮级别的行为塞进批处理调度器，使多请求并发时仍能维持吞吐。
+把输出token看成按轮提交的块状流的话：
+传统自回归：每轮提交1个token，轮次数≈输出token数
+SpeculativeDecoding：每轮提交0到k个token，轮次数≈输出token数除以每轮平均接受长度
+这条轮次数与每轮接受长度的波动，就是后面侧信道的主要载体。
+观测特征
+如果攻击者无法看到明文内容，但能看到推理服务的外显元数据，SpeculativeDecoding会额外暴露一组传统自回归没有或较弱的可学习信号。
+最常用的特征包括：
+每轮提交token数序列
+也可等价为每轮接受长度序列，比如一段输出对应的序列可能是[3,3,1,0,2,…]。该序列对输入提示具有独特且可复现的指纹特征，可用于区分不同提示与模板。
+轮间停顿与token突发
+当一轮接受多个token时，客户端往往表现为短时间连续收到多个token，随后出现轮间等待。轮间等待长度与草稿起草、目标并行验证、首次不一致位置高度相关。
+网络包大小与包间隔
+即使TLS加密了内容，包大小与到达时间仍可被被动观察者获取正确推测越多token，每轮需要传输的token越多，包大小越大，导致仅通过包大小变化就能推断每轮提交token数。
+输出总轮次数与整体生成时间
+在同样输出长度下，轮次数越多通常意味着接受率越低，提示越难或越偏离草稿模型擅长分布，而这类宏观统计量也能成为分类器特征。
+SpeculativeDecoding为何为造成侧信道泄漏
+输入到speculation pattern的映射是强相关的。正确与错误推测的模式依赖输入，并且这种输入相关模式能从外部可观测的包大小与生成节奏变化中被推断出来。
+SpeculativeDecoding把这种模式从内部状态外显化了。传统自回归解码的外显节奏更接近等步长单token流，攻击者更难仅凭节奏恢复输入信息。而SpeculativeDecoding把每轮接受长度变成输入相关的随机变量，泄漏一下路径：
+输入影响草稿模型命中率
+命中率决定首次不一致位置与每轮接受长度
+接受长度决定轮次数、token突发形态、包大小
+攻击者对这些元数据做序列建模即可得到输入指纹
+因此它不是单纯的计时抖动问题，而是系统为了性能引入的数据依赖控制流与数据依赖通信形态，属于典型侧信道设计悖论，把加速的内部决策暴露成可观测的外部节律。
+攻击手法
+查询指纹与模板匹配
+攻击者通过把每轮接受token数的轨迹trace看作时间序列信号，构建模板库或训练分类器。利用了SpeculativeDecoding两个特点：
+SpeculativeDecoding的接受与回退机制天然产生离散而强约束的形状特征：正确推测时一轮最多可验证并接受到某个上限n个token，错误推测时退化为单token推进，这使得trace同时具有上界形态与大量1值段落，形成强指纹。
+trace并非纯噪声，而是输入依赖的可学习信号。
+模板匹配的风险在于它更贴近提示隐私泄漏：一旦候选集合有限，例如企业内常见的工单模板、固定的检索查询、医疗问诊的常见问题集，命中式识别会把数据泄漏升级为对具体提示的恢复能力。
+代码示例
+def build_template_library(
+    client: SpeculativeModelClient,  # 生成客户端
+    prompts: List[str],  
+    runs: int = 3,  
+    max_new_tokens: int = 64,  
+    speculative_k: int = 4,  
+) -&gt; Dict[str, List[float]]:
+    library: Dict[str, List[float]] = {}  # 模板库
+    for prompt in prompts:  # 遍历提示
+        seqs: List[
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

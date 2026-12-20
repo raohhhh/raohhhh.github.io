@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>银狐系Winos4远控平台深度剖析：载荷生成、插件驻留与通信模型 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>银狐系Winos4远控平台深度剖析：载荷生成、插件驻留与通信模型</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-30
+ · 作者：T0daySeeker · <a href="https://xz.aliyun.com/news/91521" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：无文件攻击、防御规避、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+银狐（Silver Fox）是国内活跃度极高的黑产攻击组织，长期通过社工钓鱼、伪装正规软件等方式向国内用户投递远控木马，用于诈骗牟利等活动。Winos4是该组织长期使用的远控平台。作者基于威胁情报发现GitHub上有用户公开了编译版Winos4远控程序，经模拟验证其生成的木马可正常上线；同时作者近期多次捕获银狐系Winos4木马传播活动，但此前仅捕获到攻击链中的部分模块，缺乏对整体架构的完整认知，因此对Winos4远控平台开展系统性逆向分析，聚焦已有研究覆盖较少的技术细节。
+
+【时间线】
+- 前段时间：作者基于威胁情报发现GitHub公开的编译版Winos4控制平台，并模拟验证生成木马可正常上线；
+- 近期：作者多次挖掘发现银狐系Winos4木马的传播活动，捕获攻击链部分模块；
+- 本次分析（文章发布于2026-01-30）：完成对Winos4控制平台、木马上线环节、木马控制环节、通信模型的完整逆向剖析。
+
+【攻击原理】
+1. 载荷生成机制：Winos4控制平台将32/64位全套功能插件（19种）、上线模块（exe/dll/bin）、shellcode、纯真IP数据库、UPX加壳工具等内嵌于程序资源段。生成载荷时，通过定位内置载荷中的特征字符串（如“xiugaishiyong”）或codemark分隔符，在末尾追加配置信息（外联地址等），可生成EXE、DLL、SHELLCODE、DLL2SHELLCODE等多种载荷形态，实际核心均为上线模块.dll。
+2. 上线机制：shellcode载荷解析配置外联C2，根据操作系统位数（32/64位）请求对应加密载荷，使用内置解密算法解密后在内存中加载，进而自加载上线模块.dll。上线模块优先读取HKEY_CURRENT_USER\Console\IpDate注册表中的配置（不存在则使用硬编码配置），随后加载登录模块.dll——优先从HKCU\Console\0\d33f351a4aeea5e608853d1a56661059注册表项提取，不存在则外联下载加密载荷并解密加载。
+3. 控制与驻留机制：登录模块.dll承担后门功能与插件管理。控制端下发插件后，被控端将插件以三段式结构（插件名+原始文件MD5+插件文件内容）写入HKCU\Console\0（32位插件）或HKCU\Console\1（64位插件）注册表项，注册表项名由插件文件名的MD5值生成，实现注册表驻留与免落地复用。
+4. 通信模型：全模块共用同一通信加解密函数，数据结构为“4字节长度+10字节密钥+1字节控制指令+XOR加密数据”，XOR密钥由10字节密钥逐字节加0x36派生；每个新加载插件均独立与控制端建立加密通信。
+
+【攻击详情】
+- 控制端资源段内嵌19种功能插件的32/64位双版本，包括键盘记录、屏幕监控（差异/高速/后台/娱乐屏幕）、文件管理、远程终端、语音监听、视频查看、代理映射、压力测试、驱动插件等；
+- 远控指令表涵盖0x00-0xca共20余条指令：插件加载与注册表写入（0x00/0x01）、屏幕截图（0x03/0x04/0x0a）、文件上传执行（0x05）、URL下载执行（0x06）、进程查找（0x08）、日志清除（0x0b）、进程重启/终止（0x0c/0x0d）、系统注销/重启/关机（0x0e/0x0f/0x10）、配置更新（0x12）、防休眠（0xca）等；
+- 0x0b指令可清除Application、Security、System三类Windows日志，实现攻击痕迹清理；
+- 0x07/0x12/0x64/0x65指令通过HKCU\Network、HKCU\AppEvents、HKCU\Console\IpDate及IpDatespecial注册表项管理REMARK/GROUP值与配置信息；
+- 作者构造Go语言解密脚本可还原通信流量明文，验证上线模块上线时与控制端交互4段载荷（含下发载荷MD5校验、被控端基本信息、登录模块载荷）；
+- 完整梳理了插件名与注册表项名的MD5映射关系（如文件管理.dll对应f81702de02285733e8700972e9ea6b04），并发现登录模块.dll的实际注册表项名与插件名MD5不一致，可作为差异化检测特征。
+
+【攻击特征】
+- 持久化特征：以HKCU\Console\{0,1}\&lt;插件名MD5&gt;注册表项存储插件二进制载荷，以IpDate/IpDatespecial注册表项存储配置，实现驻留与复用，规避重启后重新下载；
+- 无文件攻击特征：插件载荷不落地磁盘，直接以二进制形式存储于注册表并在内存中加载执行；shellcode上线全程内存解密执行；DLL2SHELLCODE通过前置自加载shellcode代码实现内存加载；
+- 防御规避特征：全流量XOR加密规避网络侧检测；注册表存储规避基于文件的查杀；0x0b指令清除三类安全日志消除痕迹；控制端内置UPX加壳工具用于载荷加壳对抗静态分析；0xca指令设置ES_SYSTEM_REQUIRED防止系统休眠以保障控制会话；
+- 多架构支持：完整维护32/64位双套插件与载荷体系，按被控端系统位数动态适配；
+- 检测要点（IOC）：各插件MD5哈希（如32位键盘记录.dll为062D3294506887A635D66F68E757F2C3）、插件驻留注册表项名、codemark与“xiugaishiyong”配置注入标记、通信数据格式特征（4字节长度+10字节密钥+1字节指令+XOR加密数据）。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T23:25:32</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">概述
+前段时间，笔者基于威胁情报资讯，发现在Github上有用户公开了一份编译版的银狐系winos4远控程序，经模拟使用，发现其生成的winos4木马可正常上线。
+恰逢笔者近期多次挖掘发现银狐系winos4木马的传播活动，但此前仅捕获到攻击链中的部分模块，缺乏对整体架构的完整认知。因此，笔者决定对Winos4远控平台开展系统性逆向分析研究。
+由于网络上已存在若干关于银狐系Winos4木马的分析文章，所以笔者在这里将聚焦于已有研究较少覆盖或未深入探讨的技术细节，重点呈现笔者在分析过程中发现的差异点内容。
+整体分析框架如下：
+Winos4控制平台：基于控制端程序，剖析其木马生成功能、界面逻辑及内嵌资源结构；
+木马上线环节：对比原始资源载荷与生成后的木马样本，还原配置注入与载荷组装机制；
+木马控制环节：深入解析多插件动态加载、注册表驻留及模块调度原理；
+通信模型：构建解密脚本，分析winos4木马的通信模型；
+Winos4控制平台
+控制端
+笔者获取的Winos4控制平台就只有一个程序，双击运行后即可查看控制端界面。
+相关截图如下：
+生成木马
+基于Winos4控制平台可生成EXE、DLL、SHELLCODE等多种载荷文件。
+进一步分析，发现其实际均为我们熟知的
+上线模块.dll
+相关截图如下：
+资源段剖析
+由于直接基于控制端即可生成载荷文件，因此，笔者推测相关载荷文件应该存放于控制端资源段中。
+使用工具查看控制端资源段数据，发现存在大量资源数据，主要分为以下几类：
+32位插件程序
+64位插件程序
+纯真IP数据库
+UPX加壳工具
+等
+相关截图如下：
+进一步分析，提取资源段中相关插件文件信息如下：
+资源ID
+文件类型
+MD5
+备注
+512
+播放监听.dll
+224CAF49C4474B41B57333D912E50690
+32位插件
+513
+查注册表.dll
+2F2F8F86319C328A6ED0556F171B8933
+32位插件
+514
+差异屏幕.dll
+C3B950E4A3906DEE3AB6A0462CF5FF4E
+32位插件
+515
+代理映射.dll
+7C06C303328EF876266FA2152C97D58C
+32位插件
+516
+高速屏幕.dll
+A7A3582ACAF1C6D3441ADD4C689EE8AA
+32位插件
+517
+后台屏幕.dll
+2EBA998601F71A2A49510A7D1DA5B87C
+32位插件
+518
+键盘记录.dll
+062D3294506887A635D66F68E757F2C3
+32位插件
+519
+上线模块.bin
+CA0C1F306BED4C7F9E811AFA7EBFA196
+32位exe程序
+520
+上线模块.dll
+B6B2AC95FD2DBF34D5F05D83FB89C8F1
+32位插件
+521
+视频查看.dll
+AAB362452EE077BC136058EC78A0B095
+32位插件
+522
+文件管理.dll
+84234295B59126236DA37CB796104D1B
+32位插件
+523
+系统管理.dll
+D8A13696C9A56005F4223B123480AA71
+32位插件
+524
+语音监听.dll
+ECC181A922B99AD769AA77F9AB090AA5
+32位插件
+525
+远程交谈.dll
+62446C702BD776F1864E6BA5E6C9A206
+32位插件
+526
+远程终端.dll
+E7C908D632225F6701EB44789024C4C6
+32位插件
+527
+娱乐屏幕.dll
+E31B897E008FABDC8296A2D747661201
+32位插件
+528
+压力测试.dll
+64B999F0B77849D592B324852DC9014E
+32位插件
+529
+登录模块.dll
+31B0C0A3F72E3D231013D0E1C1ECAA5E
+32位插件
+530
+驱动插件.dll
+F212F481C6579D1B9CFC4EB3A9CEE5F0
+32位插件
+531
+shellcode
+8AD833BA2003C99E6D0606A94417DE64
+32位shellcode
+533
+播放监听.dll
+106AC89E14AB5B6AF1EA439459179FE5
+64位插件
+534
+查注册表.dll
+532940CE0F0344E351897DC2391EEA05
+64位插件
+535
+差异屏幕.dll
+A859513BC5E1BCB8702BDC9E3EA56793
+64位插件
+536
+代理映射.dll
+60C0D75E07934C82E64C8DEE563E394E
+64位插件
+537
+高速屏幕.dll
+0AC0A0A4839145C441AC0F143BAD0B3A
+64位插件
+538
+后台屏幕.dll
+565CD4C6A515D387F29E7BBB4FFCDC88
+64位插件
+539
+键盘记录.dll
+E4BA0B12F40063F45F2EE12CF056CB5B
+64位插件
+540
+上线模块.bin
+4F1C4979E421CFFFA4AF1805129B4051
+64位exe程序
+541
+上线模块.dll
+7D4E6913C98B3E19DB47AA3FB8D3019E
+64位插件
+542
+视频查看.dll
+13399CCF17D3E744F8D37A30B813294B
+64位插件
+543
+文件管理.dll
+E8017CA9EF422E5BFCAF96A63EE20796
+64位插件
+544
+系统管理.dll
+29CCC6EF0A6B123C0649327B004F6C7F
+64位插件
+545
+语音监听.dll
+F95C8E2CEBCDA27261C69385B95FB75A
+64位插件
+546
+远程交谈.dll
+646E02FF05CEE993A39400B5B9FED553
+64位插件
+547
+远程终端.dll
+8BAAAB8FDD33E9B891CA04EE6D53A4CF
+64位插件
+548
+娱乐屏幕.dll
+B895BDEFA25044C3F093101B36938208
+64位插件
+549
+压力测试.dll
+A0BCCB2EDC0E858362D15148A5A65DEE
+64位插件
+550
+登录模块.dll
+E6AD6FD01427EF32AF4F420103BB0A22
+64位插件
+551
+驱动插件.dll
+C04D731CD26A4A7F31404D9CCB16320E
+64位插件
+552
+shellcode
+6B47660D2A3395C84503B0C0140B070F
+64位shellcode
+木马上线环节
+基于控制端中生成木马功能，梳理运行木马的方式主要分为：
+shellcode
+上线模块.dll
+上线模块.exe
+DLL2SHELLCODE
+生成shellcode
+使用控制端生成shellcode时，Winos4控制平台将直接在内置的shellcode模块末尾添加配置信息，分割配置信息的字符串为codemark
+内置shellcode载
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

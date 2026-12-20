@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>从 Claude Code 源码泄露看 Agent 工程化防线 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>从 Claude Code 源码泄露看 Agent 工程化防线</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-04-01
+ · 作者：lack · <a href="https://xz.aliyun.com/news/91894" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：提示词注入、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+本文围绕 Anthropic 发布 Claude Code npm 包时的一起供应链分发安全事故展开。由于未在 .npmignore 或 package.json 中过滤调试文件，包含完整 sourcesContent 的 cli.js.map Source map 文件被一并打包分发，任何下载该包的人都可以直接还原出近 50 万行的完整 TypeScript 源码。该泄露逻辑与经典的 Spring Boot .map 文件泄露如出一辙，属于典型的源码映射文件暴露事故，而非模型本身被攻破。
+
+时间线：
+- 愚人节前夕（2026年3月底）：Anthropic 发布包含 Source map 调试文件的 Claude Code npm 包，源码泄露事件发生；
+- 泄露后数日内：网络上出现大量拆解分析文章，众多安全研究员消耗大量 Token 用 Claude Code 逆向分析其自身源码；
+- 2026-04-01：本文发布，作者在完成防御机制总结后，从泄露的 cli.js.map 中提取了最具研究价值的安全与工程治理部件并分类整理，结合此前对 OpenClaw 代理系统的多层防御分析进行对照研究。
+
+攻击原理：
+文章从安全视角剖析了 AI Agent 系统面临的典型攻击面：
+1. 提示词注入：攻击者试图通过自然语言（如“忽略之前所有规则”、角色扮演、越狱话术）说服大模型执行恶意意图，其本质是“说服”而非技术利用；
+2. 上下文洪水攻击：通过超长文本或诱导模型读取巨型文件撑爆 Token 窗口，试图将位于上下文最前端的核心安全规则挤出，使模型“遗忘”安全约束；
+3. 幻觉虚报攻击：主模型可能虚报已执行动作或取得权限，试图通过社会工程学手段完成攻击闭环。
+
+攻击详情（防御机制对照分析）：
+文章核心论点是“Agent 的安全边界不在 Prompt 语言层，而在工具门禁等执行层”，并通过泄露源码验证了 Claude Code 的三层防线：
+第一层——动态 Prompt 装配与输入隔离：源码中 prompts.ts 与 systemPromptSections.ts 揭示系统提示词是按会话、工具、功能开关动态拼装的结构化容器，将系统提示、用户上下文、工具结果、历史记录严格分层，普通 Prompt Injection 在被高优先级规则包裹的认知环境中难以实现越权覆盖；
+第二层——工具门禁与状态机循环：每次工具调用需经过 PreToolUse hooks -&gt; Hook 决策归并 -&gt; canUseTool 权限裁决 -&gt; 规则/安全检查 -&gt; auto mode classifier 的多阶段决策管线。恶意 Prompt 的宏大意图会被状态机“降维”为普通结构化参数（如 Tool: exec, Parameters: {&#34;command&#34;: &#34;rm -rf /&#34;}），自然语言的欺骗性随之失效，由 TypeScript 写死的校验管线不产生幻觉，只认物理执行权限，非法操作会被物理阻断并将报错回填给模型；此外还引入了独立的 Verification Agent（校验代理），以“AI 监督 AI”的双因子验证机制防止主模型虚报执行结果；
+第三层——上下文压缩与安全规则防篡改：通过 microcompact、autocompact、context collapse、session memory compaction 多层压缩机制实现优雅降级，确保系统级 System Prompt 和权限边界等核心安全规则被永久“钉住”，封死通过 Token 溢出“洗掉”安全规则的攻击路径。
+
+攻击特征：
+1. 本次事件本身是供应链分发安全事故（Source map 泄露），而非针对模型的直接攻击成功案例；
+2. 文章揭示的攻击对抗特征：攻击者面对的不再是易被“PUA”的语言模型，而是由数十万行 TypeScript 构成的传统分布式权限校验系统，单纯在语言平面寻找 Bypass 注定走向死胡同；
+3. 防御核心思想已从“防止模型被说服”转向“剥夺模型的能力”——模型只是状态流转中的“参数生成节点”，没有最终决定权；
+4. 与 OpenClaw 相比，Claude Code 将条件拦截升级为重型多阶段决策管线，并将工具边界在 Tool 接口层面硬编码（isReadOnly、isDestructive、结果上限等）；
+5. 文章最终结论：成熟 Agent 系统中真正托底的不是模型的自觉，而是模型后面不讲情面的工程系统——状态机、权限模型和工具执行链，AI 系统再复杂最终仍是软件系统，经典事故往往源于工程疏漏而非模型智能。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T22:27:00</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">从 Claude Code 源码泄露看 Agent 工程化防线
+幽默的供应链泄露
+就在愚人节前夕，Anthropic 给所有 AI 从业者和安全研究员上演了一波真正的“幽默操作”：在发布 Claude Code 的 npm 包时，竟然没有在
+.npmignore
+或
+package.json
+中过滤掉调试文件，直接将包含完整
+sourcesContent
+的
+cli.js.map
+Source map 文件一起打包分发了。
+作为安全从业者，看到这个场景一定会觉得十分眼熟——这本质上与经典的 Spring Boot
+.map
+泄露逻辑如出一辙，只不过一个是部署端的配置暴露，而这次是典型的供应链分发安全事故，任何人下载该包都能直接还原出完整的大量 TypeScript 源码。
+目前网上已经满天飞地在拆解这泄露的数十万行源码，但抛开吃瓜属性，这个事件为我们提供了一个绝佳的探索的机会。Claude Code 之所以强大，固然离不开其底层模型本身优秀的代码理解与推理能力，但这份源码真正向我们展示的，是当今公认最顶尖的“Vibe Coding”公司是如何在内部用代码约束模型，让其稳定、安全、高效地执行任务。
+我在上一篇先知提交的文章里
+从 Prompt Injection 到工具门禁：OpenClaw 代理系统的多层防御分析-先知社区
+就有写到最后的结论是
+Agent 的安全边界不在 Prompt 语言层，而在工具门禁等执行层
+tips:强烈建议读了我写的上一篇文章后再看这一篇，两者其实有十分多类似的地方
+那这里面对这次 Claude Code 的源码泄露，完美印证并扩展了我的这一观点：
+“Vibe Coding”的尽头其实是工程化
+这里从泄露到我准备开始写文章网上已经有无数的分析文章出来了，大家都在迫不及待消耗着大量的 Token额度 用 Claude Code 去逆向分析 Claude Code 自己。Anthropic 这一波是“业务上赚麻了”，
+为了方便安全研究人员和开发者更直观地跟进学习，避免大家疯狂消耗海量的 Token 去盲目拆解那近 50 万行的庞大代码，我已经在总结完防御机制后，从此次泄露的
+cli.js.map
+源文件中，将最具研究价值的安全与工程治理部件提取了出来，并进行了系统性的分类整理。
+我将源码细分为了以下几个核心研究模块，方便大家直接查看和阅读：
+otakuliu/claude_code_test: Claude Code 核心的安全文件导读
+因此，本文不再重复造轮子去逐行分析源码结构，而是
+将 Claude Code 重新放回安全研究的语境里，去探讨一个成熟代理系统到底是如何治理模型、限制模型，以及它可能从哪里被打穿
+。接下来，我们将结合最新泄露的 Claude Code 治理部件（如 Verification Agent、动态提示词装配、多阶段权限验证与决策链路等），与 OpenClaw 的多层防御机制进行深度的对照分析，揭示 AI 代理系统从 Prompt 到执行链的真实安全防线
+第一层
+动态 Prompt 装配与输入平面的“隔离区
+在探讨代理系统的安全防御时，我们首先要打破一个传统大模型聊天的固有认知：Prompt 不再是一个让用户随意涂抹的“空白画布”，而是一个具有严格权限层级的结构化容器。无论是 OpenClaw 还是 Claude Code，它们的第一层防线都建立在
+动态输入装配与层级隔离
+之上
+openclaw的可以查看上一篇文章
+从 Prompt Injection 到工具门禁：OpenClaw 代理系统的多层防御分析-先知社区
+里面的OpenClaw 的输入这一部分
+Claude Code 的对照验证
+这次泄露的 Claude Code 源码完美印证了openclaw这种工程化防御思路。源码中的
+prompts.ts
+揭示了其主系统提示词同样不是一段静态文本，而是一套
+按会话、工具、功能开关动态拼装的 System Prompt Assembly
+。
+源码锚点：
+src/constants/prompts.ts
++
+src/constants/systemPromptSections.ts
+// src/constants/prompts.ts
+const dynamicSections = [
+  systemPromptSection(&#39;session_guidance&#39;, () =&gt;
+    getSessionSpecificGuidanceSection(enabledTools, skillToolCommands),
+  ),
+  systemPromptSection(&#39;memory&#39;, () =&gt; loadMemoryPrompt()),
+  systemPromptSection(&#39;language&#39;, () =&gt;
+    getLanguageSection(settings.language),
+  ),
+  systemPromptSection(&#39;output_style&#39;, () =&gt;
+    getOutputStyleSection(outputStyleConfig),
+  ),
+  DANGEROUS_uncachedSystemPromptSection(
+    &#39;mcp_instructions&#39;,
+    () =&gt; isMcpInstructionsDeltaEnabled() ? null : getMcpInstructionsSection(mcpClients),
+    &#39;MCP servers connect/disconnect between turns&#39;,
+  ),
+]
+// src/constants/systemPromptSections.ts
+export function systemPromptSection(...) {
+  return { name, compute, cacheBreak: false }
+}
+
+export function DANGEROUS_uncachedSystemPromptSection(...) {
+  return { name, compute, cacheBreak: true }
+}
+
+// Computed once, cached until /clear or /compact.
+// Called on /clear and /compact.
+在 Claude Code 的内部逻辑中，每次对话都被无情地拆分成了严格的层级：
+系统提示
+（你是谁，高风险动作确认规范等）
+用户上下文
+（当前项目状态）
+工具结果
+（你做了什么，客观反馈）
+历史记录
+（刚才发生了什么）
+Claude Code 的设计告诉我们：
+Prompt 是带“结构”的参数，而不是随意闲聊
+。它甚至将“不要虚报验证结果”、“专用工具优先”等规则直接制度化地编织进了动态提示词的骨架中。
+对比两者可以发现，成熟的 Agent 系统在处理输入时，已经将 Prompt 变成了带权限隔离的“沙箱”。
+普通 Prompt Injection 之所以在这些成熟代理中屡屡
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

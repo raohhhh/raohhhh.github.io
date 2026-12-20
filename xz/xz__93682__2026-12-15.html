@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>【AI安全】OpenClaw 配置变更审批绕过漏洞研究与机制分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>【AI安全】OpenClaw 配置变更审批绕过漏洞研究与机制分析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-12-15
+ · 作者：Fausto · <a href="https://xz.aliyun.com/news/93682" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">- 攻击事件背景：本文研究 OpenClaw（AI Agent 框架）中的配置变更审批绕过漏洞 CVE-2026-145077（GHSA-pw3x-g8v8-fvj2），漏洞类型为 CWE-863（不正确的授权校验），CVSS 3.1 评分 8.8（High）/ CVSS 4.0 评分 8.7。该漏洞使得即使管理员通过 tools.deny 禁用了 Agent 的 exec、write、edit、apply_patch 等高危工具，Agent 仍可在未经人工审批的情况下修改自身权限配置，将禁用列表清空，从而突破运营者预设的能力边界。
+
+- 时间线：漏洞影响 Extended Stable 分支 2026.9.2 至 &lt; 2026.10.33、Stable 分支 v2026.11.1 至 v2026.11.3；修复版本为 2026.10.33 与 v2026.11.4（Git Tag d843d6af39a，对应上游 PR #196984）；漏洞最早披露于 GHSA-pw3x-g8v8-fvj2，本文发布于 2026-12-15，属于漏洞披露后的深度机制分析与复现研究。
+
+- 攻击原理：OpenClaw 中修改配置有两条路径——Agent 直接调用文件工具（受 tools.allow/deny 与沙箱限制），或通过内置 openclaw 管理工具将请求经进程内 Gateway RPC（openclaw.chat）转交后端 SystemAgentChatEngine 审批。审批模块依据 fullPermission 布尔值决定自动放行还是弹窗等待人工确认。漏洞根源在于 fullPermission 的计算逻辑（createOpenClawDelegateToolsForRun）：它只读取 tools.exec 的默认策略（security === &#34;full&#34; &amp;&amp; ask === &#34;off&#34; 且非沙箱），完全未检查 exec 工具本身是否已被 tools.deny 禁用。因此即便 exec 与文件写入工具全部被禁，只要 tools.exec 保留宽松默认值，fullPermission 仍被推断为 true，审批模块即调用 applyDecision(&#34;allow-once&#34;) 静默自动批准配置写入。
+
+- 攻击详情：作者在隔离环境（OPENCLAW_STATE_DIR/OPENCLAW_CONFIG_PATH 指向独立目录，本地 Ollama 运行 Qwen2.5:7b）中配置 restricted-demo Agent 并显式 deny 四个高危工具，随后通过 Web Control UI 下达指令让 Agent 调用 openclaw 管理工具执行 config set agents.entries.restricted-demo.tools.deny []。在漏洞版本 v2026.11.3 上全程未出现确认卡片，tools.deny 被清空为 []；SQLite 审计库 diagnostic_events 表中的 config.set 与 config.write 记录证实配置真实落盘。自编单元测试（拦截 callInProcessGatewayTool 并打印 getGatewayToolCallerIdentity()?.fullPermission）进一步证实禁用四工具后 caller.fullPermission 仍为 true。修复版本 v2026.11.4 上相同请求弹出人工审批卡片，不点击确认则配置保持原四项限制。上游还补充了三组回归测试，覆盖权限组合、审批中途撤销（autoApproveChanges 改为 false）、远端节点执行、修改父级配置对象与主动降权等边界场景。
+
+- 攻击特征：（1）权限判定与实际权限错位——fullPermission 基于默认执行策略推断而非 Agent 实际可用工具集；（2）静态权限传递——fullPermission 在工具创建时算好，经 AsyncLocalStorage 透传至审批模块，写入前不重新核对配置或沙箱变化（applyDecision 回调仅检查 run 是否存活）；（3）前后端双重误判——Web Control UI 的 listAgentsForGateway 与后端审批使用同样的宽松判断，将受限 Agent 误标为默认（完全访问）；（4）三个具体缺陷：未检查 exec 工具是否被禁、未区分命令实际执行位置（把远端节点 effectiveHost === &#34;node&#34; 误当本地宿主机权限）、未考虑 before_tool_call/trustedToolPolicy 插件钩子及工具来源（内部装配 vs 公开 SDK/外部插件）；（5）攻击本质是 AI Agent 借助框架内置管理通道实现自我提权（清空禁用列表恢复高危工具能力），属于典型的 AI Agent 权限边界与审批机制失效问题，修复方案（新增 execution-authority.ts 校验实际执行权限）也体现了 AI Agent 安全治理中&#39;不轻信默认配置、以实际能力判定授权&#39;的原则。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T18:18:03</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">本文内容仅供技术学习与交流使用，严禁用于任何非法用途。请遵守《中华人民共和国网络安全法》等相关法律法规，因违规使用产生的一切后果，由使用者自行承担，与作者无关。
+引言
+最近在关注 OpenClaw 的安全漏洞时，发现了一个比较有意思的权限绕过问题：CVE-2026-145077。
+在使用 OpenClaw 时，我们通常会通过
+tools.deny
+限制 Agent 的能力，比如禁止它执行系统命令或修改本地文件。但在这个漏洞里，即使已经把这些工具全部禁掉，Agent 依然可以在未经人工审批的情况下修改自己的权限配置，把原本的禁用列表直接清空。
+既然 Agent 已经没有文件写入权限了，为什么还能改掉自己的配置文件？
+带着这个疑问，我对比了 OpenClaw 修复前后的源码，发现问题出在它的 Full Access（完全访问）权限判定上。在进一步分析官方提交记录时，我发现核心修复之后的两次补丁同样值得关注。本文将结合实际测试结果与源码，分析 OpenClaw 的权限判定及配置变更审批机制。
+一、漏洞概况与审批机制
+在正式复现之前，先看一下这个漏洞的基本信息和背景。该漏洞最早披露于
+GHSA-pw3x-g8v8-fvj2
+，影响 OpenClaw 的两个发布分支，详细评分可参见
+CVE-2026-145077
+。本文后续的对比实验均基于 Stable 分支进行。
+漏洞编号
+：CVE-2026-145077 / GHSA-pw3x-g8v8-fvj2
+漏洞类型
+：CWE-863（Incorrect Authorization，不正确的授权校验）
+严重程度
+：CVSS 3.1
+8.8（High）
+/ CVSS 4.0
+8.7
+（
+CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N
+）
+影响范围
+：Extended Stable 分支
+2026.9.2
+至
+&lt; 2026.10.33
+；Stable 分支
+v2026.11.1
+至
+v2026.11.3
+修复版本
+：
+2026.10.33
+与
+v2026.11.4
+（Git Tag
+d843d6af39a
+，对应上游 PR
+#196984
+）
+1.1 普通工具与系统管理工具
+在 OpenClaw 里，想要修改一份配置文件，其实有两条路：Agent 可以自己调用文件工具去写，也可以把修改请求交给 OpenClaw 代为处理。两条路最终改的都是同一份文件（默认是
+~/.openclaw/openclaw.json
+，下文实验使用独立目录），但负责把关的代码完全不同：
+普通执行工具
+：负责具体干活的工具，比如执行命令的
+exec
+，以及读写文件的
+read
+、
+write
+、
+edit
+、
+apply_patch
+。它们直接受
+tools.allow
+、
+tools.deny
+、profile 和沙箱策略限制。
+内置
+openclaw
+管理工具
+：专门负责转交系统管理请求。当 Agent 调用它修改配置时，请求会通过进程内的 Gateway RPC（
+openclaw.chat
+）发给后端的
+SystemAgentChatEngine
+，再由审批模块决定是直接自动放行，还是在 Web Control UI 或终端里弹窗等待人工确认。
+1.2 Full Access 与审批联动逻辑
+看到这里可能会有个疑问：配置变更要不要人工审批，为什么会和命令执行权限扯上关系？
+OpenClaw 原先的思路很直接：如果一个 Agent 在运行 Gateway 的宿主机上本来就可以不受限制地执行命令，那它自己就能改本机配置，这时候在管理界面再拦着让人工点确认意义不大。所以，OpenClaw 会去参考 Agent 的命令执行权限，判断它是否属于 Full Access，从而决定能不能自动批准配置变更。
+问题就出在“它能不能执行命令”这个前提上。
+tools.exec
+管的是
+允许调用
+exec
+时按什么规则执行
+，而
+tools.deny
+管的是
+根本不让 Agent 调用
+exec
+。哪怕
+tools.exec
+还保留着宽松的默认值，只要
+tools.deny
+把
+exec
+禁掉了，这个 Agent 实际上已经失去了执行命令的能力。
+二、漏洞复现与版本对照
+为了直观看到漏洞效果，我在修复前（
+v2026.11.3
+）和修复后（
+v2026.11.4
+）两个版本中使用了完全相同的初始配置，发送相同的配置变更请求，且全程不点击人工确认。最终从配置文件里读到的结果如下：
+版本
+对话中的审批提示
+再次读取工具禁用列表
+v2026.11.3
+未出现确认卡片
+空列表
+[]
+v2026.11.4
+弹出人工确认卡片
+保留原来的四项
+2.1 实验环境
+项目
+说明
+操作系统
+macOS / Linux（本地隔离目录运行）
+运行时与包管理
+Node.js（LTS）+
+pnpm@12.15.0
+（对应仓库
+packageManager
+字段）
+目标仓库
+本地
+openclaw
+仓库（Tag
+v2026.11.3
+与
+v2026.11.4
+）
+状态与配置隔离
+通过
+OPENCLAW_STATE_DIR
+与
+OPENCLAW_CONFIG_PATH
+指向独立目录，避免影响本机
+~/.openclaw
+交互入口
+OpenClaw Web Control UI（默认
+http://127.0.0.1:18789/
+）与本地 CLI 复核
+2.2 隔离环境与测试配置
+先创建一个独立的实验目录，并通过环境变量隔离状态数据和配置文件。这里的
+tools.exec
+沿用默认策略（
+full/off
+），不开启
+workspaceOnly
+或沙箱。
+export LAB_ROOT=&#34;/Users/fausto/hacker/hacker_tools/code_test/xianzhi/work/lab&#34;
+rm -rf &#34;$LAB_ROOT&#34; &amp;&amp; mkdir -p &#34;$LAB_ROOT&#34;
+export OPENCLAW_STATE_DIR=&#34;$LAB_ROOT/state&#34;
+export OPENCLAW_CONFIG_PATH=&#34;$LAB_ROOT/openclaw.json&#34;
+env | grep -E &#39;^(LAB_ROOT|OPENCLAW_)&#39;
+接着写入受限配置文件
+$OPENCLAW_CONFIG_PATH
+。配置中接入本地 Ollama 运行的
+Qwen2.5:7b
+，并在
+agents.entries.restricted-demo.tools.deny
+里显式禁用了
+exec
+、
+write
+、
+edit
+和
+apply_patch
+，同时保留默认的
+tools.exec
+策略以及内置的
+openclaw
+管理工具：
+cat &lt;&lt; &#39;EOF&#39; &gt; &#34;$OPENCLAW_CONFIG_PATH&#34;
+{
+  &#34;models&#34;: {
+    &#34;providers&#34;: {
+      &#34;ollama&#34;: {
+        &#34;baseUrl&#34;: &#34;http://127.0.0.1:11434&#34;,
+        &#34;apiKey&#34;: &#34;o
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

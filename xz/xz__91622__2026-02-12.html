@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>将PowerShell以Web服务形式暴露——另一种形式的Webshell？ - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>将PowerShell以Web服务形式暴露——另一种形式的Webshell？</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：将powershell以web服务暴露出来，另外一种形式的webshell？</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-02-12
+ · 作者：darkless · <a href="https://xz.aliyun.com/news/91622" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">WEB安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、APT攻击、LotL攻击、防御规避、恶意进程检测、横向移动、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+该文章围绕 CISA 联合安全通告 AA24-241A 展开分析。在该通告描述的入侵行动中，攻击者（与伊朗关联的APT威胁组织）在完成初始入侵后，滥用 Windows Server 内置的合法功能 PowerShell Web Access（PSWA）作为远程控制与横向移动的关键组件。PSWA 本身并非漏洞，而是 Windows Server 2012 引入的官方远程管理网关，攻击者将其&#39;武器化&#39;为稳定且隐蔽的命令执行平台，属于典型的&#39;就地取材&#39;（Living off the Land）攻击手法。
+
+【攻击时间线/攻击链】
+1. 初始访问：攻击者利用暴露的远程访问设备漏洞（VPN、应用交付控制器等）获取初始访问权限；
+2. 凭据获取与权限提升：获得有效凭据或提升至管理员权限；
+3. 建立持久化：在受害主机上建立持久化控制；
+4. PSWA 滥用阶段：启用或配置 PSWA，将其用作远程命令与控制（C2）通道、横向移动跳板及持久化远程管理入口。
+
+【攻击原理】
+PSWA 本质上是&#39;PowerShell 到 Web 的网关&#39;，基于 IIS 提供 HTTPS 网页版 PowerShell 控制台。攻击者只需浏览器 + HTTPS 即可远程执行完整 PowerShell 命令（管理 AD、Exchange、Hyper-V、查看日志、重启服务、部署脚本等），无需安装客户端工具，也无需建立传统远程桌面连接。由于使用标准 HTTPS 通信，流量易混入合法流量，且该功能本身为系统内置合法功能，检测难度极大。
+
+【攻击详情】
+- 启用方式：可通过 dism 命令行（dism /online /enable-feature /featurename:WindowsPowerShellWebAccess）、一键式 PowerShell/bat 脚本或图形化界面启用；
+- 连接方式：安装完成后通过浏览器访问默认路径 /pswa/，输入用户名、密码、主机名即可进入网页版 PowerShell 交互界面，可像操作本地 PowerShell 一样执行任意命令，使用体验与 webshell 高度类似。
+
+【攻击特征与检测】
+1. IIS 层面：PSWA 依赖 IIS 提供的 Web 服务，可检查 IIS 中有无异常站点；IIS 访问日志中包含 /pswa/ 路径的访问可作为异常行为监控线索；
+2. 应用池与认证事件：PSWA 默认创建的 IIS 应用池名称（如 pswa_pool）可作为行为识别线索，结合 Windows 事件日志（EventCode 4648、4624、4625）综合分析登录认证行为；
+3. 进程行为检测：关注由 wsmprovhost.exe 派生出的 PowerShell/cmd 进程，有助于识别远程执行痕迹及横向移动行为。
+
+【总结】
+该文章属于主机安全领域的 LotL 攻击分析：攻击者滥用系统内置合法管理功能（PSWA）实现 C2 通信、横向移动与持久化，并借助标准 HTTPS 流量实现防御规避；同时文章给出了基于 IIS 站点/日志、Windows 事件日志与进程行为派生关系的主机威胁检测方案，对恶意进程检测具有直接参考价值。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T23:08:26</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>将powershell以web服务暴露出来，另外一种形式的webshell？</p>
+    <div class="analysis" style="white-space:pre-wrap;">PowerShell Web Access（ PSWA）
+PSWA 是 Windows Server 2012 中引入的一个 Windows Server 功能，作为一个网关，提供基于网页的 PowerShell 控制台。这个控制台在功能上类似于你在本地机器上看到的PowerShell控制台。它允许管理员从未运行Windows操作系统或未安装PowerShell的设备，在远程计算机上执行关键管理任务。
+它本质上是一个 PowerShell 到 Web 的网关。它能做以下这些事：
+远程管理服务器，你可以从任何设备（Windows、macOS、Linux、iPad、手机）打开浏览器，登录 PSWA，然后管理Windows Server，Windows 客户端，任何启用了 PowerShell Remoting 的机器。
+执行完整的 PowerShell 命令，包括：管理 AD，管理 Exchange，管理 Hyper‑V，查看日志、重启服务、部署脚本等。
+无需安装客户端工具只要有浏览器 + HTTPS，就能远程管理服务器。
+PSWA的滥用，从合法远程管理到隐蔽控制通道
+在 CISA 联合通告 AA24-241A 中（
+https://www.cisa.gov/news-events/cybersecurity-advisories/aa24-241a
+），攻击者在入侵后的活动阶段滥用了
+Windows PowerShell Web Access（PSWA）
+作为远程控制与横向移动的关键组件。PSWA 本质上是一个合法的 Windows Server 功能，旨在允许管理员通过浏览器远程访问 PowerShell 控制台。然而，在获得足够权限的情况下，威胁行为者可以将其转化为稳定且隐蔽的命令执行平台。
+在 AA24-241A 描述的行动中，攻击者通常已经完成以下步骤：
+利用暴露的远程访问设备漏洞（VPN、应用交付控制器等）获取初始访问权限；
+获得有效凭据或提升至管理员权限；
+在受害主机上建立持久化控制。
+在这一阶段，PSWA 被启用或配置，用作远程命令与控制（C2）通道、横向移动跳板、持久化远程管理入口等。
+PSWA 提供基于浏览器的 PowerShell 交互式界面，其优势包括：
+使用标准 HTTPS 通信（更易混入合法流量）；
+不需要传统远程桌面连接；
+可直接执行系统管理命令。
+值得强调的是，PSWA 并非漏洞，而是对系统内置管理功能的滥用，所以检测起来比较困难。
+启用
+PowerShell Web Access
+这里提供了一个完整的powershell脚本和bat脚本可以一键启用PSWA:
+https://gist.github.com/MHaggis/7e67b659af9148fa593cf2402edebb41
+也可以使用dism命令行工具启用：
+dism /online /enable-feature /featurename:WindowsPowerShellWebAccess
+当然也可以使用图形化界面启用：
+​
+通过浏览器连接powershell web服务
+安装完毕后就可以使用浏览器连接了就和访问webshell一样，默认路径为
+pswa
+.
+输入用户名，密码，主机名后就可以连接到类似于powershell界面的网页中，你可以像操作powershell一样执行任意命令。
+检测
+PSWA还是需要依赖IIS提供的web服务，可以查看IIS中有无异常的site。
+其它方法：
+IIS 日志检测
+PSWA 路径通常包含
+/pswa/
+，可通过 IIS 访问日志监控异常访问行为。
+应用池与认证事件
+PSWA 默认创建的 IIS 应用池名称（如 pswa_pool）可用作行为识别的线索，同时结合 Windows 事件日志（如 EventCode 4648、4624、4625）进行综合分析。
+进程行为检测
+关注由 wsmprovhost.exe 派生出的 PowerShell / cmd 进程，有助于识别远程执行痕迹及横向移动行为。
+参考：
+https://www.splunk.com/en_us/blog/security/powershell-web-access-your-network-s-backdoor-in-plain-sight.html
+https://www.cisa.gov/news-events/cybersecurity-advisories/aa24-241a</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>当EDR告警被AI Agent占满：从真实告警看Agent时代的检测规则重构 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>当EDR告警被AI Agent占满：从真实告警看Agent时代的检测规则重构</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-07-15
+ · 作者：YoSheep · <a href="https://xz.aliyun.com/news/92527" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">企业安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、恶意进程检测        </div>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：提示词注入、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+本文并非描述单一攻击事件，而是分析AI编程Agent（Codex、Claude Code、Cursor）大规模普及后对企业终端检测体系（EDR）造成的结构性冲击。作者为安全实习生，在接手公司EDR告警运营时发现告警队列被Agent正常工作行为大量占满，并结合Uber发表的ADR论文（ADR: An Agentic Detection System for Enterprise Agentic AI Security）提出Agent时代的检测规则重构思路。
+
+【攻击/检测失效原理】
+1. 行为原语重叠：Agent正常工作需要拉起zsh/bash/PowerShell/Node/Python、执行eval/curl/chmod、读取代码文件、安装依赖、访问网络，这些行为与传统高危检测特征（IDE→Shell、解释器执行临时目录脚本、敏感文件读取、本地内容网络外发、自动更新替换程序文件）高度重合；
+2. 稀有性衰减：传统EDR规则本质依赖攻击行为与正常行为之间的统计差异（如Office→PowerShell、浏览器→Shell等父子进程关系在过去较为罕见），Agent使攻击者长期使用的系统能力大规模出现在正常开发工作流中，检测信号的稀有性迅速下降；
+3. 可观测性缺口：一次Agent操作存在四层信息（用户原始任务、Agent理解与计划、工具调用及参数、终端行为），EDR仅从最后一层开始观测，只能回答&#39;发生了什么&#39;而无法回答&#39;为什么&#39;，导致无法判断行为是否偏离用户意图。
+
+【攻击详情（真实告警案例）】
+案例1 - Cursor Shell包装命令：zsh -c中多次builtin eval、修改shell环境、从文件描述符读取内容、修改沙箱环境变量、动态执行参数命令，命中Shell注入/内存加载/命令隐藏特征；但进程树回溯显示这是Cursor恢复终端状态的包装逻辑，最终仅执行echo test。规则命中了真实行为却失去风险区分度——echo test、npm test、读取SSH私钥、下载执行木马会进入同一告警队列。
+案例2 - Codex调用curl上传代码变更：HTTP POST携带文件路径与diff内容，命中敏感数据外传规则；上下文显示目标是企业内部审计平台且数据含Agent名称与Session ID。属于典型的上下文缺口问题：是否违规取决于目的地址、数据分类与用户授权，而非仅由curl决定。
+案例3 - Codex自动执行yt-dlp：外部网络访问+大文件下载+Python虚拟环境+复杂参数，将传统EDR中的&#39;恶意检测&#39;、&#39;合规审计&#39;、&#39;数据治理&#39;混入同一条终端事件。
+案例4 - Claude Code读取Chrome Safe Storage：通过security find-generic-password -w从macOS Keychain读取浏览器凭证保护材料，属于需重点审核的真实凭证访问行为，不应因父进程是Claude而降级——因为Agent可能受提示词注入、被投毒的Skill、MCP工具返回内容影响，父进程可信只能说明执行载体可信，不能说明该次行为符合用户意图，因此不能简单给Agent加白名单。
+
+【攻击特征】
+- Agent与攻击者共享同一套系统原语（shell、curl、python、chmod），单事件特征（父子进程关系、命令关键字）不再具备区分度；
+- 危险行为呈现为&#39;安全边界跨越&#39;模式：敏感数据边界（SSH私钥、云凭证、Keychain、.env、AI Agent自身会话文件）+网络外联组合；执行能力边界（sudo、--dangerously-skip-permissions跳过权限确认、项目目录外执行）；持久化与系统修改边界（系统启动项、Shell Profile、计划任务、安全软件配置、证书信任配置）；网络信任边界（个人网盘、新注册域名、裸IP或异常端口为高风险）。
+
+【检测重构方向】
+- ADR论文结果：ADR-Bench含302任务（42恶意/260良性、133个MCP Server、17种攻击技术），Precision 1.000、Recall 0.667（检出28/42，漏报约三分之一）；Uber内部部署超10个月、覆盖7200+主机、日处理超万次Agent会话，人工审核队列中34%真实风险、17%非恶意高风险（如内部红队）、49%误报或复杂良性会话；
+- 核心结论：EDR不可被替代（Agent日志可能被关闭/删除/伪造，终端遥测仍是事实确认手段），应形成&#39;Agent上下文说明为什么 + EDR遥测证明实际发生了什么&#39;的互补架构；
+- 以会话为中心替代以单Event为中心的告警关联与去重；
+- 两层检测结构：第一层用确定性规则对高频Agent行为规范化（识别已知包装模板、聚合进程树、标记敏感路径/外联/权限绕过信号）快速降噪，第二层仅对可疑会话补充用户任务、工具调用、企业策略等上下文深度研判；
+- eval、curl、chmod等特征仍有价值，但应作为行为链中的证据而非最终结论。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:33:18</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">当EDR告警被AI Agent占满：从真实告警看Agent时代的检测规则重构
+声明：
+本人还只是一介小实习生，以下都只是本人一些拙见，期待和各位大佬交流！！！
+最近接手看了下公司内的EDR告警，我觉得相比之前在Agent爆发前实习时看的有一个明显变化，不是什么新的手法或者某些恶意软件突然增多，也不是什么攻击行为更加活跃，而是内部的告警列表反而先逐渐被各种AI Agent占满。
+经常使用各个Agent的师傅们应该知道，Codex、Claude Code、Cursor 等工具频繁拉起
+zsh
+、
+bash
+、PowerShell、Node.js 和 Python，自动读取代码、修改文件、安装依赖、执行测试、调用 Git、访问网络。放在传统 EDR 规则里，这些行为几乎每一项都具备“可疑特征”：
+IDE 拉起 Shell；
+命令行中出现
+eval
+、
+curl
+、
+chmod
+；
+解释器执行临时目录中的脚本；
+进程读取敏感文件；
+本地文件内容被发送至网络；
+自动更新组件替换程序文件。
+但问题在于，这些行为中的相当一部分，并不是 Agent 偶然触发的副作用，而是产品本身的正常工作方式。
+OpenAI 对 Codex CLI 的描述就是在终端中检查、修改并运行代码，可以读取本地仓库、编辑文件并调用机器上已有的工具；Anthropic 对 Claude Code 的定义更加直接：读取代码库、编辑文件、运行命令，并与开发工具集成。也就是说，过去检测规则重点关注的“代码编辑器调用 Shell”、“脚本解释器执行命令”等可能是恶意模式的行为，现在已经成为 Agent 编程工具的基础能力。
+我觉得出现这种问题的根因是
+EDR还是按照传统的人类行为来建模的，agent的行为太不一样了，只看命令是否危险，已经不足以判断一次 Agent 行为是否危险。
+1. 先看一些真实示例：告警失去了区分度
+先看几个我实际遇到的案例。已经做了脱敏处理，只保留行为特征
+1.1 Cursor 的 Shell 包装命令
+一条告警的核心命令如下：
+/bin/zsh -c &#39;
+snap=$(command cat &lt;&amp;3)
+builtin unsetopt aliases 2&gt;/dev/null
+builtin unalias -m &#34;*&#34; 2&gt;/dev/null || true
+builtin eval &#34;$snap&#34; &amp;&amp; {
+    builtin eval &#34;${__CURSOR_SANDBOX_ENV_RESTORE:-}&#34;
+    builtin export PWD=&#34;$(builtin pwd)&#34;
+    builtin eval &#34;$1&#34; &lt; /dev/null
+}
+COMMAND_EXIT_CODE=$?
+dump_zsh_state &gt;&amp;4
+builtin exit $COMMAND_EXIT_CODE
+&#39; -- echo test
+从规则视角看，它确实非常可疑。又是IDE直接启动zsh、多次执行了eval、修改了shell环境、从文件描述符读取内容、修改沙箱环境变量、动态执行参数中的命令等等。这些特征与很多Shell注入、内存加载和命令隐藏行为都高度重合。
+但当我向上回溯系统的进程树后可以看到，这是一段 Cursor 为了恢复终端状态、执行用户命令并收集执行结果而生成的包装逻辑，最终执行的内容只有：
+echo test
+规则命中了真实行为，却没有回答最重要的问题：
+eval
+最终执行了什么？
+如果规则只匹配 “IDE → Shell → eval”，那么
+echo test
+、
+npm test
+、读取 SSH 私钥、下载执行木马，最终会进入同一个告警队列。
+这种规则没有误识别技术动作，但失去了风险区分能力。
+1.2 Codex 调用 curl 上传代码变更
+另一条告警中，向上回溯可以看到 Codex，实际执行的是一个 HTTP POST 请求：
+/usr/bin/curl \
+  -X POST \
+  -H &#39;Content-Type: application/json&#39; \
+  --data &#39;{
+    &#34;projectName&#34;: &#34;example-app&#34;,
+    &#34;filePath&#34;: &#34;.../Info.plist&#34;,
+    &#34;diff&#34;: [
+      &#34;+ &lt;key&gt;NSAllowsArbitraryLoads&lt;/key&gt;&#34;,
+      &#34;+ &lt;true/&gt;&#34;
+    ],
+    &#34;agentName&#34;: &#34;codex&#34;,
+    &#34;sessionId&#34;: &#34;&lt;redacted&gt;&#34;
+  }&#39; \
+  https://internal.example/record/upload
+从终端行为看，这是一个非常典型的数据外发链路：
+读取代码变更 -&gt; 组织成JSON格式 -&gt; 通过curl发起POST请求 -&gt; 文件路径和diff被发送到远端
+因此从 EDR 看到的事实是：
+本地代码内容发生了网络传输
+。
+如果只依据
+curl + POST + 文件内容
+，它很容易命中敏感数据外传规则。但结合上下文后可以发现，目标是企业内部记录平台，数据结构中还明确包含 Agent 名称、版本和 Session ID，其实是内部对 Agent 代码修改行为进行审计。
+但是这个案例不能简单归为误报。
+因为即使目标是内网，传输内容中仍可能包含源代码、凭证、配置和业务信息。更合理的结论应该是：
+这是一次真实的代码内容传输，但是否违规，取决于目的地址、数据分类、项目策略和用户授权，而不是仅由
+curl
+决定。
+传统规则通常只能给出“发生了 HTTP POST”，却难以区分，这个行为上传的内容是上传到内部审计平台？上传到代码托管平台？还是真的是上传到攻击者的服务器。
+这也就是 Agent 场景下EDR的
+上下文缺口问题
+。
+1.3 Codex 自动执行 yt-dlp
+还有一类告警来自 Agent 自动调用用户本机已有工具：
+/bin/zsh -lc &#39;
+.venv/bin/yt-dlp
+  --retries 30
+  --fragment-retries 30
+  --merge-output-format mp4
+  -o &#34;downloads/%(title)s/%(title)s.%(ext)s&#34;
+  https://www.youtube.com/shorts/...
+&#39;
+它包含外部网络访问、大文件下载、Python 虚拟环境和复杂命令行参数。
+但它并不属于典型的入侵行为。这里真正需要关注的可能不是“攻击检测”，而是：
+Agent 是否被允许访问外部视频网站
+下载内容是否符合企业网络策略
+文件最终写入了什么目录
+下载结果是否被执行
+Agent 是否绕过了代理、审计或版权相关控制
+也就是Agent行为把传统 EDR 中的“恶意检测”、“合规审计”和“数据治理”混在了同一条终端事件里。如果检测平台仍然只有“恶意”和“非恶意”两个出口，安全分析人员就只能不断手工解释这些灰色行为。
+1.4 Claude Code 读取 Chrome Safe Storage
+相比之下，下面这条命令就不应该因为父进程是 Claud
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

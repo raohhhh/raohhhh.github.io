@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>实战｜从CVE-2024-21626看Docker容器逃逸——runc文件描述符泄漏的四种攻击变体 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>实战｜从CVE-2024-21626看Docker容器逃逸——runc文件描述符泄漏的四种攻击变体</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-06-16
+ · 作者：zhousir · <a href="https://xz.aliyun.com/news/92322" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、恶意进程检测、权限提升、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】本文是对CVE-2024-21626（runc文件描述符泄漏漏洞，CVSS 8.6）的完整技术复盘。runc是Docker、Podman、CRI-O等容器运行时的底层引擎，也是OCI规范的参考实现，负责容器命名空间、cgroups、挂载点设置及rootfs切换。在runc 1.0.0-rc93至1.1.11版本中，runc在pivot_root切换到容器rootfs前打开的宿主机根目录文件描述符（fd 8）未被关闭，直接泄漏到容器进程fd表中，导致默认配置下（无需特权模式、无需额外capability）的容器即可逃逸至宿主机，影响全球数百万运行旧版Docker的生产环境。文章基于本地模拟环境与公开PoC复现撰写。
+
+【时间线】漏洞自runc v1.0.0-rc93起存在，跨越多个大版本长期未被发现（原因：初始化流程复杂导致代码审查难以发现fd遗漏关闭、开发者与攻击者视角差异、测试未覆盖fd泄漏后的异常状态）；2024年漏洞披露，修复版本为runc 1.1.12（修复commit 02120488a4c0fc487d1ed2867e901eeed7ce8ecf，核心改动为标记O_CLOEXEC并在exec前彻底清理fd）；本文发布于2026-06-16，属于漏洞披露后的深度复盘与攻防技术分析。
+
+【攻击原理】根因为CWE-403（文件描述符暴露给非预期控制域）与CWE-668（资源暴露给错误的控制域）：runc exec通过中间进程打开宿主机根目录的fd（fd 8）传给容器init进程，pivot_root后本应关闭但有漏洞版本残留。容器内进程通过/proc/self/fd/8/../../路径穿越即可访问宿主机文件系统任意位置；WORKDIR经chdir实现，若Dockerfile设置WORKDIR /proc/self/fd/8，容器工作目录直接落在宿主机命名空间下，相对路径操作不再受容器文件系统边界限制。
+
+【攻击详情】官方公告列出四种攻击变体：
+1. Attack 1（恶意镜像逃逸）：攻击者将恶意镜像推至公共Registry，Dockerfile中WORKDIR设为/proc/self/fd/8，受害者docker run（常见于CI/CD自动拉取或docker compose）时容器工作目录即指向宿主机根，可读写/root/.ssh/id_rsa等敏感文件；
+2. Attack 2（运行时容器逃逸）：攻击者经WebShell/RCE进入容器后，通过docker exec或容器内shell访问泄漏的fd，cd /proc/self/fd/8/../../跳至宿主机文件系统获得文件访问权限；
+3. Attack 3a/3b（覆盖宿主机二进制实现完全逃逸）：经fd穿越后定位宿主机可写文件（如chmod 777的/usr/local/bin/healthcheck.sh、/etc/cron.d/下cron脚本、systemd service文件），注入反向shell等待触发获得宿主机root shell；Attack 3a可在docker build阶段经RUN指令篡改宿主机文件，恶意PR触发CI/CD构建即可，无需宿主机任何账户；
+4. 权限提升关键细节：逃逸后仍受User Namespace限制——容器root（uid 0）在宿主机映射为普通用户（如uid 100000），读取宿主机root私钥会Permission denied，需借助宿主机权限配置不当文件、privileged模式或setuid二进制才能完成真正提权，文章特别指出多数CVE分析忽略此真实攻防差距。
+
+【攻击特征】①容器内ls -la /proc/self/fd/出现指向宿主机根目录的fd（通常为8，部分版本为7或9）；②进程cmdline包含/proc/self/fd/与../../组合；③进程chdir目标位于/proc/self/fd/下且最终解析指向宿主机文件系统（文件系统边界穿越）；④宿主机关键路径（/usr/bin/、/usr/local/bin/、/etc/cron.d/等）文件完整性变化；⑤容器向外部建立反向shell连接（长时间非HTTP TCP连接、非标准端口数据传输）。防御规避特征：fd在runc内部打开时已绕过容器层所有LSM策略，SELinux/AppArmor强制访问控制对该漏洞不完全有效；攻击者还可通过多次cd间接构造路径绕过Falco的cmdline模式检测。
+
+【检测与防御】（对应主机威胁检测/恶意进程检测标签）根本修复为升级runc至1.1.12以上（需以docker info确认Docker实际使用的runc版本）；临时缓解包括seccomp过滤/proc/self/fd/路径的openat调用、限制CAP_SYS_PTRACE与CAP_DAC_READ_SEARCH、read-only rootfs、加强镜像来源验证；K8s环境通过Pod Security Standards禁止特权模式、readOnlyRootFilesystem并drop ALL capabilities。运行时检测四层方案：第一层eBPF进程行为检测（监控chdir穿越根文件系统边界事件）；第二层文件完整性监控（AIDE/Tripwire）；第三层网络行为异常检测（反向shell连接特征）；第四层运行时安全策略（PSP/OPA）；另给出Falco CRITICAL级检测规则，针对cmdline中/proc/self/fd/与../../组合特征。
+
+【标签匹配依据】权限提升：全文核心为容器逃逸实现从容器root到宿主机root的权限提升，含User Namespace映射限制与突破路径的深入分析；持久化：Attack 3详细描述向宿主机cron脚本、systemd service、健康检查脚本植入后门，重启后仍存在且不易检测；主机威胁检测：防御部分给出覆盖进程行为、文件完整性、网络异常、运行时策略的四层主机侧检测方案；恶意进程检测：Falco规则与eBPF系统调用监控直接针对容器内恶意进程行为检测。注：原文标签&#39;AI专栏&#39;与实际内容不符，本文内容与AI安全无关。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T21:00:04</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">写在前面：本文基于本地模拟环境撰写，所有技术点均基于CVE-2024-21626的公开PoC复现。文章展示的是runc容器运行时在1.1.11及更早版本中的文件描述符泄漏漏洞及其利用方式，不涉及任何真实系统的未授权测试。文中涉及的技术方法仅用于安全研究和防护建设参考，严禁用于非法用途。
+引子
+学PWN学到一半，碰到一个CTF题——给你一个容器的shell，让你逃逸出去拿flag。
+我当时的反应是：容器不就是个沙箱吗？docker exec进去能看到啥？直接 cd / 不就回到宿主机了吗？
+当然不是。真正上手后才发现，容器里的 / 和宿主机的 / 是两个不同的挂载命名空间。你在容器里 cd /，看到的只是容器自己的根文件系统。想出去？得靠漏洞。
+那台题的预期解法是CVE-2024-21626，我当时并不知道这个漏洞编号，只知道有个技巧是 cd /proc/self/fd/8 然后 ls -la 能看到宿主机的根目录。但那只是拿到题目的flag，我当时对这个漏洞的原理完全没搞清楚——为什么 fd/8 指向的是宿主机？为什么不是别的fd号？
+后来去翻了runc的commit记录和GitHub Advisory，才把整条线串起来。这个漏洞的影响面远比CTF题里展示的大：不止能读到宿主机文件系统，还能通过覆盖宿主机二进制实现完整的容器逃逸，宿主机的root权限拱手让人。
+这篇文章就是我对CVE-2024-21626的完整技术复盘——从漏洞原理到四种攻击变体的逐个复现，再到蓝队的检测与防御方案。
+漏洞背景：runc文件描述符泄漏
+runc是什么
+简单说，runc是Docker、Podman、CRI-O等容器运行时的底层引擎。每个Docker容器的创建和运行，底层调的都是runc。
+你可能听过OCI（Open Container Initiative）规范——它定义了一个容器该长什么样，以及容器运行时该做什么。runc就是OCI规范的参考实现。Docker容器从创建到销毁，runc在中间扮演的角色可以理解成「内核和容器之间的翻译官」——它负责设置命名空间、cgroups、挂载点，最后把进程交给内核。
+具体的工作流程是这样的：
+当你在终端输入
+docker run -it ubuntu bash
+，Docker CLI会调用Docker Daemon，Daemon再调用containerd，containerd再通过containerd-shim调用runc。runc收到请求后做几件事：
+解析OCI bundle（包含config.json和rootfs）
+创建新的命名空间（PID、NET、MNT、UTS、IPC、USER等）
+设置cgroups资源限制
+使用pivot_root或chroot切换到容器的rootfs
+执行容器进程
+第五步就是漏洞发生的地方。在切换到容器rootfs之前，runc会打开一些文件描述符来读取配置和处理挂载。在1.1.11及更早版本中，其中一个fd（指向宿主机的 /）在pivot_root之后没有被关闭，直接传递给了容器进程。
+为什么这个漏洞直到2024年才被发现
+runc从2015年开源到现在，经历了多个大版本的迭代。fd泄漏这种问题按理说应该很早就会被发现。但事实是CVE-2024-21626是runc历史上最严重的漏洞之一，CVSS 8.6。
+原因有几点：
+第一，runc的代码在启动子进程前做了大量操作——打开配置文件、挂载文件系统、设置网络、准备seccomp规则。每个操作都有可能打开fd。在复杂的初始化流程中，某个fd的遗漏关闭很难通过代码审查发现。
+第二，攻击者视角和开发者视角的差异。开发者认为
+open(&#34;/&#34;)
+之后关闭是理所当然的，但攻击者思考的是「如果这个fd没关会怎样」。
+第三，runc的测试覆盖了正常的流程（fd被关闭的情况），但没有覆盖fd泄漏后的状态——因为fd泄漏本身就不是预期的行为，谁会去测试一个「程序bug」的利用方式？
+这三点说明了为什么从v1.0.0-rc93到v1.1.12，跨越好几个大版本的runc都有这个漏洞。
+CVE-2024-21626的原理
+这个漏洞的根因是一个文件描述符泄漏。runc在执行某些操作时（比如
+runc run
+或
+runc exec
+），会在内部打开宿主机的根目录文件描述符（fd）。按理说这个fd应该在子进程启动前关闭，但因为代码逻辑的疏忽，这个fd被泄漏到了容器进程中。
+具体来说，在runc 1.1.11及更早版本中，
+runc exec
+内部会通过一个中间进程设置容器的各种参数。这个中间进程会打开
+/
+的文件描述符（fd 8），然后把它传给容器的init进程。正常情况下，init进程在通过
+pivot_root
+切换到容器的rootfs后，这个fd应该被关闭。但在有漏洞的版本中，这个fd没有被正确关闭，而是残留在了容器进程的fd表中。
+所以你在容器内
+ls -la /proc/self/fd/8
+，会发现它指向了宿主机的
+/
+。然后你就可以通过
+/proc/self/fd/8/../../
+这种路径跳转到宿主机文件系统的任意位置。
+核心问题是CWE-403（文件描述符暴露给非预期控制域）和CWE-668（资源暴露给错误的控制域）。不是什么高深的栈溢出或堆利用，就是一个
+打开的文件描述符没关干净
+的问题。但恰恰是这种「低级错误」，影响到了全球数百万个运行着旧版Docker的生产环境。
+漏洞复现的环境要求
+要复现这个漏洞，你需要：
+runc版本在1.0.0-rc93到1.1.11之间（包括）
+Docker版本在24.0.x及以下（部分25.x也受影响，取决于打包的runc版本）
+Linux内核版本不限（这是用户态的漏洞，不依赖内核特性）
+不需要特权模式，不需要额外的capability
+不需要
+--pid=host
+、
+--network=host
+等特殊配置
+换句话说，绝大多数默认配置的Docker容器都受这个漏洞影响。
+怎么确认自己受影响
+$ runc --version
+runc version 1.1.11
+spec: 1.0.2-dev
+go: go1.21.6
+$ docker info 2&gt;/dev/null | grep runc
+ Runtimes: runc io.containerd.runc.v2
+ Default Runtime: runc
+只要
+runc version
+高于等于 v1.0.0-rc93 且低于 1.1.12，就受影响。注意
+docker info
+显示的runc版本才是Docker实际使用的版本——系统
+apt list --installed
+里可能有一个版本的runc，但Docker内部可能自带了另一个版本。
+CVSS 8.6的四条攻击路径
+CVE-2024-21626的官方公告列出了四种攻击变体：
+这张图覆盖了四种攻击变体的全貌：Attack 1通过恶意镜像、Attack 2通过容器内进程，Attack 3a在构建阶段、Attack 3b在运行时覆盖宿主机二进制。下面逐个详细拆解。
+Attack 1：恶意镜像逃逸
+这是最容易理解也最容易复现的攻击方式。攻击者构
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

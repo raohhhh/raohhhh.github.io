@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dify 1.6.1版本：未授权SSRF及代码沙箱漏洞 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>Dify 1.6.1版本：未授权SSRF及代码沙箱漏洞</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：Dify1.6.1版本：未授权SSRF及代码沙箱</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-09-11
+ · 作者：Gscsed · <a href="https://xz.aliyun.com/news/92812" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+Dify是一款开源的大语言模型(LLM)应用开发平台，提供完整的工作流编排、知识库管理和AI Agent构建能力。本文披露了Dify 1.16.1版本中存在的两个高危安全漏洞：未授权SSRF（服务器端请求伪造）漏洞和代码沙箱任意代码执行漏洞。这两个漏洞与历史漏洞CVE-2025-29720、CVE-2025-56520属于同地址漏洞，作者推断此前的修复可能不彻底（&#34;修了没修好&#34;），导致问题在最新版本中依然存在。作为AI Agent开发平台的基础设施层漏洞，此类问题直接影响基于Dify构建的AI应用与Agent系统的整体安全性。
+
+时间线：
+- CVE-2025-29720、CVE-2025-56520：同地址历史漏洞（此前已披露）
+- 影响版本：Dify &lt;= 1.16.1
+- 文章发布日期：2026-09-11，漏洞细节与POC公开
+
+攻击原理：
+1. 未授权SSRF漏洞：
+- 根本成因是错误的授权顺序及装饰器执行顺序问题。在api/controllers/console/remote_files.py中，Flask-RESTX在路由处理函数被调用前就已解析console_ns.payload，而RemoteFileUploadPayload.model_validate()不会等待认证检查。装饰器实际执行顺序为：获取当前用户-&gt;登录检查-&gt;响应模型-&gt;输入模型-&gt;注册路由，导致upload_remote_file_from_request在认证检查生效前即开始处理请求，用户可控的URL被用于发起HEAD请求（失败后降级为follow_redirects=True的GET请求）。
+- SSRF防护存在缺陷：api/core/helper/ssrf_proxy.py中仅通过Server/Via响应头识别并拦截Squid代理的SSRF拒绝响应，在不使用Squid代理或无代理环境下完全没有保护，防护形同虚设。
+
+2. 代码沙箱漏洞：
+- 沙箱执行代码时enable_network设置为True，允许网络访问。攻击者只需创建工作流-&gt;添加代码节点-&gt;选择Python语言-&gt;插入恶意脚本，即可通过subprocess执行系统命令，并利用DNS解析（socket.gethostbyname）将结果编码进子域名实现DNS外带数据窃取。
+
+攻击详情：
+- POC1：向/console/api/remote-files/upload接口POST {&#34;url&#34;:&#34;http://httpbin.org/ip&#34;}验证基础SSRF
+- POC2：访问云元数据服务http://169.254.169.254/latest/meta-data/iam/security-credentials/，可窃取AWS/Azure临时凭证
+- POC3：探测内部服务http://localhost:6379/（Redis等内网组件）
+- POC4：通过DNSLog域名检测SSRF是否成功触发
+- 代码沙箱利用：完整Python脚本执行whoami、hostname命令，清洗数据后构造&#34;数据.dnslog域名&#34;形式的子域名进行DNS外带，窃取主机用户名、主机名及组合信息
+- 服务器最终返回401未授权错误，但错误消息中包含URL及请求结果内容，形成&#34;认证失败但数据已泄露&#34;的典型利用特征
+
+攻击特征：
+- 利用装饰器执行顺序缺陷实现认证绕过，SSRF请求在认证检查完成前已触发并返回数据
+- 针对云环境元数据服务（169.254.169.254、metadata.google.internal、100.100.100.200）的典型云原生SSRF攻击路径
+- DNS外带（DNS Exfiltration）数据窃取技术，利用DNSLog平台接收编码数据
+- 沙箱内命令执行结合网络访问能力实现信息窃取，属于AI Agent平台代码执行环境的逃逸利用
+- 错误信息泄露：报错内容回显URL相关信息，辅助攻击者确认请求已送达
+
+修复方案：
+1. 认证修复：调整装饰器顺序，强制先执行setup_required、login_required、account_initialization_required等认证检查，并在函数内验证current_user对象合法性
+2. URL安全验证：协议白名单（仅允许http/https）、主机名黑名单（localhost、127.0.0.1、0.0.0.0、::1、169.254.169.254等）、IP地址属性检查（禁止私有/回环/链路本地地址）、端口限制（仅允许80/443）</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T19:38:21</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>Dify1.6.1版本：未授权SSRF及代码沙箱</p>
+    <div class="analysis" style="white-space:pre-wrap;">漏洞说明
+Dify 是一款开源的大语言模型 (LLM) 应用开发平台，提供完整的工作流编排、知识库管理和 AI Agent 构建能力。
+Dify 1.16.1 版本中，发现未授权SSRF漏洞，这与之前的CVE-2025-29720、CVE-2025-56520属于同地址的漏洞，但是我并未在公网上找到详细的分析报告，而且版本很靠前，为什么最新版本的还是会存在这个问题，那就一种可能修了没修好，不管怎么修该有问题下一个版本还是这里出问题。
+影响版本
+Dify
+&lt;= 1.16.1
+代码结构
+我这里不做详细分解了，
+https://blog.csdn.net/ssw_1990/article/details/140274031
+看这里就可以。
+分析
+我们一个漏洞一个漏洞的来分析，首先是未授权的SSRF
+1.未授权SSRF
+漏洞成因
+1.1：错误的授权顺序问题及装饰器执行顺序问题
+文件地址dify-main/api/controllers/console/remote_files.py
+@console_ns.route(&#34;/remote-files/upload&#34;)  5.最后注册路由
+class RemoteFileUpload(Resource):
+    @console_ns.expect(console_ns.models[RemoteFileUploadPayload.__name__])  4.输入模型
+    @console_ns.response(201, &#34;File uploaded successfully&#34;, console_ns.models[FileWithSignedUrl.__name__]) 3.响应模型   
+    @login_required   ###  这里是装饰器，但检查在请求处理之后，应该是之前；2.登录检查，应该在这里最先阻止
+    @with_current_user  1.获取当前用户，最先执行
+    def post(self, current_user: Account):
+    ###  upload_remote_file_from_request在认证检查前就开始处理了，应该是先认证检查在处理，直接就是相反了
+        remote_file = upload_remote_file_from_request(current_user=current_user)
+        return (
+            remote_file.model_dump(mode=&#34;json&#34;),
+            201,
+        )
+console_ns.payload
+在路由处理函数被调用前就已经被 Flask-RESTX 解析，而
+RemoteFileUploadPayload.model_validate()
+不会等待认证检查。
+文件地址dify-main/api/controllers/console/remote_files.py
+ef upload_remote_file_from_request(
+    *,
+    current_user: Account,
+    resource_tenant_id: str | None = None,
+) -&gt; FileWithSignedUrl:
+请求中验证并获取远程文件
+    payload = RemoteFileUploadPayload.model_validate(console_ns.payload)
+    &#34;&#34;&#34;Validate the JSON request, fetch its remote file, and persist it under the requested tenant.&#34;&#34;&#34;
+    url = payload.url    用户可控的url
+
+    # Try to fetch remote file metadata/content first
+    try:
+        resp = remote_fetcher.make_request(&#34;HEAD&#34;, url=url)
+        if resp.status_code != httpx.codes.OK:
+        如果HEAD失败，会再次发get请求
+            resp = remote_fetcher.make_request(&#34;GET&#34;, url=url, timeout=3, follow_redirects=True)
+        if resp.status_code != httpx.codes.OK:
+            # Normalize into a user-friendly error message expected by tests
+            raise RemoteFileUploadError(f&#34;Failed to fetch file from {url}: {resp.text}&#34;)
+    except httpx.RequestError as e:
+    错误消息中包含了url，帮助请求者确认请求已经发送，这里预示着后面会发生的事
+        raise RemoteFileUploadError(f&#34;Failed to fetch file from {url}: {str(e)}&#34;)
+这里发生的会预示着poc执行的结果
+1.2：SSRF防护
+文件地址dify-main/api/core/helper/ssrf_proxy.py
+检查Squid代理的SSRF防护
+if response.status_code in (401, 403):
+    # Check if this is a Squid SSRF rejection
+    server_header = response.headers.get(&#34;server&#34;, &#34;&#34;).lower()
+    via_header = response.headers.get(&#34;via&#34;, &#34;&#34;).lower()
+这里只检查了Squid，其他代理或者没有代理环境则没有保护，所以也是一个问题
+    # Squid typically identifies itself in Server or Via headers
+    if &#34;squid&#34; in server_header or &#34;squid&#34; in via_header:
+        response.close()
+        raise ToolSSRFError(
+            f&#34;Access to &#39;{url}&#39; was blocked by SSRF protection &#34;
+            f&#34;(e.g. SSRF_PROXY_ALLOW_PRIVATE_IPS=172.21.0.0/16 to &#34;
+            f&#34;allow 172.21.0.0/16). The URL
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CVE-2026-42345 深度剖析：FastGPT 默认配置下的 SSRF 绕过与防御范式反思 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>CVE-2026-42345 深度剖析：FastGPT 默认配置下的 SSRF 绕过与防御范式反思</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-10-31
+ · 作者：平安喜乐 · <a href="https://xz.aliyun.com/news/93078" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">漏洞分析</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：提示词注入、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】FastGPT 是允许用户自定义工作流（Workflow）的 AI 大模型应用平台，其 HTTP 请求节点引入大量出站网络请求，开发者采用黑名单机制防御 SSRF（服务端请求伪造）。然而 FastGPT v4.14.11 及更早版本存在 CVSS 评分高达 7.7 的 SSRF 漏洞（CVE-2026-42345）：代码中虽有 isInternalAddress 防御函数并硬编码了 AWS、阿里云、腾讯云等云厂商元数据地址，防线仍被轻易击穿，本质是字符串信任危机与默认配置失效共同导致的防御崩塌。
+【时间线】漏洞影响 FastGPT v4.14.11 及更早版本；文章于 2026-10-31 发布，完整呈现代码审计、环境搭建、动态复现、SOC 检测反思与修复建议的全过程。
+【攻击原理】(1) 字符串前缀匹配缺陷：isInternalAddress 使用 startsWith 对 URL 做黑名单匹配，开发者做出致命安全假设——攻击者会以标准规范字符串形态（http://169.254.169.254/）提交请求；(2) IP 等价变体绕过：同一 IP 存在十进制（http://2852039166/）、十六进制（http://0xa9.0xfe.0xa9.0xfe/）、八进制（http://0251.0376.0251.0376/）等无数等价表达方式，这些变体在字符串层面不以 http://169.254 开头，startsWith 校验完全失效；(3) 默认配置失效：全局环境变量 CHECK_INTERNAL_IP 默认值为 false，底层 IP 兜底校验根本不会执行；(4) isDevEnv 短路逻辑：开发环境下函数直接返回 false，跳过所有后续校验。
+【攻击详情】复现基于 FastGPT v4.14.11，使用 Docker 部署 MongoDB、Redis、Sandbox 等微服务依赖，并在宿主机 8080 端口用 Node.js 搭建服务模拟云元数据接口。对照组测试中 http://127.0.0.1:8080 被应用层防护拦截（返回 Request to private network not allowed）；而针对云元数据地址 169.254.169.254 的十六进制变体 payload http://0xa9.0xfe.0xa9.0xfe:8080 成功穿透 isInternalAddress 防线，报错 connect ENETUNREACH 169.254.169.254:8080 证明请求未被安全拦截，反而下沉至网络层直指真实云元数据 IP——在真实云环境中将直接返回泄露的 IAM 临时凭证。
+【攻击特征】(1) 纵深防御全面失效：应用层 startsWith 字符串匹配被十六进制绕过，网络层 CHECK_INTERNAL_IP 兜底校验因默认关闭而失效，默认配置下 SSRF 防护几乎裸奔；(2) 检测同构性危机：SOC/WAF 若仅基于 URL 字符串字面量（如 CONTAINS 169.254.169.254）编写告警规则，会与开发者犯同样的同构性错误，被进制转换、URL 编码、DNS 重绑定等技术轻易绕过，有效检测必须依赖设备侧/流量侧的连接真实 IP 而非 URL 解析出的字符串；(3) AI Agent 场景威胁放大：在 AI Agent（如 MCP 模型上下文协议）中，大模型可根据用户 Prompt 自主调用工具，攻击者可通过精心构造的提示词注入诱导 AI 自动触发十六进制 SSRF Payload，实现全自动化的内网渗透，无需受害者手动点击。
+【修复范式】核心在于改变校验时机而非无限加长黑名单：生产环境强制设置 CHECK_INTERNAL_IP=true；使用 new URL(url) 解析 hostname 而非字符串匹配；对 hostname 进行 DNS 解析（dns.lookup）获取真实 IP 并判断是否属于私有网段（RFC 1918）或链路本地地址（169.254.0.0/16）；通过底层网络库钩子（如 Axios 的 lookup 方法）防范 DNS 重绑定，确保实际建立连接的 IP 就是校验时通过的 IP。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T19:06:33</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">前言
+在 AI 大模型与 Agent 蓬勃发展的今天，像 FastGPT 这样允许用户自定义工作流（Workflow）的平台，不可避免地引入了大量出站网络请求。为了防御 SSRF（服务端请求伪造），开发者通常会采用黑名单机制。
+然而，在 FastGPT v4.14.11 及更早版本中，存在一个 CVSS 评分高达 7.7 的 SSRF 漏洞（CVE-2026-42345）。令人深思的是：代码中明明存在 isInternalAddress 这样的防御函数，甚至硬编码了各大云厂商的元数据地址，为何防线依然被轻易击穿？
+本文将从代码审计切入，结合动态复现，揭示这场由“字符串信任危机”与“默认配置失效”共同导致的防御崩塌。
+一、 代码审计：寻找防线
+系统在处理用户输入的 HTTP 请求时，会调用 packages/service/common/system/utils.ts 中的 isInternalAddress 函数进行安全检查。
+1. 疑似存在的兜底防线
+图注：代码第 12 行存在 isDevEnv 短路逻辑。若系统处于开发环境，该函数直接返回 false，跳过所有后续校验。
+2. 脆弱的黑名单与“认知错位”
+进入后续逻辑，开发者维护了一个庞大的 metadataEndpoints 数组，试图阻止对 AWS、阿里云、腾讯云等元数据地址（如  169.254.169.254 ）的访问。
+图注：第 145 行的 startsWith 判断是整个漏洞的根源。开发者使用了错误的字符串前缀匹配，将字符串字面量与真实的网络地址划等号。
+审计切入点：
+开发者做了一个致命的安全假设——攻击者会以标准、规范的字符串形态（
+http://169.254.169.254/
+）提交请求。
+然而，URL 标准与底层的网络解析库（如 Node.js 的 new URL()、axios 甚至操作系统的 Socket API）远比字符串匹配要宽容得多。同一个 IP 地址，存在无数种等价的表达方式：
+十进制：
+http://2852039166/
+十六进制：
+http://0xa9.0xfe.0xa9.0xfe/
+八进制：
+http://0251.0376.0251.0376/
+由于这些变体在字符串层面并不以
+http://169.254
+...  开头，startsWith 的校验完美失效，请求将被直接放行。此外，由于系统全局环境变量 CHECK_INTERNAL_IP 默认值为 false，底层的 IP 兜底校验根本不会执行。
+二、 环境搭建与漏洞复现
+环境说明：本次复现基于 FastGPT v4.14.11 版本，使用 Docker 部署基础依赖（MongoDB、Redis、Sandbox 等）。
+图注：FastGPT 完整微服务依赖环境已成功就绪。（注：沙盒服务因本地网络受限于健康检查，但不影响核心 HTTP 节点的测试）。
+图注：FastGPT 服务正常启动并成功登录。
+为了直观展示 SSRF 的危害，我们在本地（宿主机的 8080 端口）编写了一个极简的 Node.js 服务，用于模拟云服务器元数据接口。
+图注：本地伪造的云元数据接口
+http://127.0.0.1:8080
+成功启动，用于验证 PoC 的读取结果。
+第一步：验证防御机制（对照组）
+我们在 FastGPT 工作流中创建一个 HTTP 请求节点，填入标准的内网回环地址。
+Payload:
+http://127.0.0.1:8080
+结果：请求被成功拦截，系统返回 &#34;message&#34;: &#34;Request to private network not allowed&#34;。
+图注：第一层防御生效。常规的明文内网探测确实被应用层防护阻断了。
+第二步：十六进制绕过（致命一击）
+我们构造了针对云元数据地址  169.254.169.254  的十六进制变体，尝试发起请求。
+Payload:
+http://0xa9.0xfe.0xa9.0xfe:8080
+结果：请求成功穿透了 isInternalAddress 的防线。底层的 Node.js 网络库成功接收并解析了该地址，试图发起 TCP 连接。
+图注：关键证据！报错 connect ENETUNREACH  169.254.169.254:8080  表明请求不仅没被安全拦截，反而下沉到了网络层，直指真实的云元数据 IP。如果在真实云环境中，此处将直接返回泄露的 IAM 临时凭证。
+三、 从漏洞复现到 SOC 检测的深度反思
+作为安全从业者，我们不能仅仅停留在“黑名单被绕过”的表象上。这个 CVE 折射出的“检测同构性错误”，对 SOC（安全运营中心）和 AI 基础设施的安全防护极具警示意义。
+1. 纵深防御的全面失效
+在这个案例中，FastGPT 的防线是割裂的：
+第一层：应用层的 startsWith 字符串匹配（被十六进制绕过）。
+第二层：网络层的 CHECK_INTERNAL_IP 兜底校验（因默认值为 false 而关闭）。
+这意味着，默认配置下的 FastGPT，在 SSRF 防护上几乎是“裸奔”的。
+2. WAF 与 SOC 检测的“同构性危机”
+如果你是一名蓝军/SOC 分析师，你会如何写这条告警规则？很多安全人员会写：HTTP_URL CONTAINS &#34; 169.254.169.254 &#34;。
+这与 FastGPT 开发者的错误如出一辙！只看字符串字面量，必定会被进制转换、URL 编码、DNS 重绑定（DNS Rebinding）等技术轻易绕过。 有效的安全检测，必须依赖于设备侧或者流量侧的“连接真实 IP”，而不是“URL 解析出的字符串”。
+3. Agent 场景下的 SSRF 威胁放大
+在 AI Agent（如 MCP 模型上下文协议）中，大模型可以根据用户的 Prompt 自主调用工具。这意味着，攻击者可以通过精心构造的提示词注入（Prompt Injection），诱导 AI 自动去触发这个十六进制 SSRF Payload，实现全自动化的内网渗透，无需受害者手动点击。
+四、 修复建议
+修复的核心不在于“无限加长黑名单”，而在于改变校验的时机：
+1. 关闭危险配置：
+在生产环境中强制设置环境变量 CHECK_INTERNAL_IP=true。
+2. 解析而非匹配：
+使用标准库 new URL(url) 提取出 hostname。
+3. 底层 IP 判定：
+对 hostname 进行 DNS 解析（dns.lookup），获取其真实 IP 地址，并判断该 IP 是否属于私有网段（RFC 1918）或链路本地地址（ 169.254.0.0/16 ）。
+4. 防范 DNS 重绑定：
+在发起请求时，使用底层网络库的钩子（如 Axios 的 lookup 方法），确保实际建立连接的 IP 就是校验时通过的 IP。
+免责声明：本文涉及的技术仅供安全研究和交流，请勿用于非法用途。复现环境为作者本地搭建，模拟数据不涉及真实云环境凭证。</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

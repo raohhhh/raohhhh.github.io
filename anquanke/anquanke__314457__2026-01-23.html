@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>遭野外利用：思科关键RCE漏洞（CVE-2026-20045）已被攻击 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>遭野外利用：思科关键RCE漏洞（CVE-2026-20045）已被攻击</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">anquanke</span>
+        发布日期：2026-01-23
+ · 作者：安全客 · <a href="https://www.anquanke.com/post/id/314457" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">安全资讯</span>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">漏洞情报</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：权限提升        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+思科针对其企业统一通信（UC）产品线发布紧急安全警告，披露远程代码执行（RCE）漏洞 CVE-2026-20045 正被黑客在野外积极利用。受影响平台涵盖 Cisco Unified Communications Manager（Unified CM/CallManager）、Unified CM Session Management Edition（SME）、Unified CM IM &amp; Presence Service、Unity Connection 及 Webex Calling Dedicated Instance，均为企业语音/统一通信的呼叫控制与消息处理核心组件。未授权攻击者可接管受影响设备并将权限提升至 root，进而可能实施通信窃听、呼叫劫持、篡改呼叫路由，或以被接管的通信服务器为跳板向企业内网渗透。
+
+时间线：
+- 2026-01-23：文章发布，披露该漏洞已遭野外利用，思科向全球网络管理员发出紧急警告
+- 思科确认野外利用事实，发布安全公告，将安全影响等级（SIR）定为&#34;严重&#34;，高于 CVSS 基础评分 8.2 所对应的&#34;高&#34;级
+- 思科已为 14 版和 15 版发布软件更新；12.5 版无补丁可用，用户必须迁移至已修复版本
+- 思科强烈建议客户立即升级至已修复软件版本
+
+攻击原理：
+漏洞存在于受影响设备的 Web 管理界面，根因是对 HTTP 请求中用户提供的输入验证不充分（输入验证不当）。攻击者无需任何登录凭据，向 Web 管理界面发送一系列特制 HTTP 请求，即可绕过安全控制触发漏洞。成功利用后，攻击者首先获得底层操作系统的用户级访问权限，随后将权限提升至 root，实现设备完全接管。
+
+攻击详情：
+- 漏洞编号：CVE-2026-20045
+- 漏洞类型：未授权远程代码执行（RCE），源于输入验证不当
+- CVSS 基础评分：8.2（&#34;高&#34;），但思科将 SIR 上调为&#34;严重&#34;，理由是利用后可将权限提升至 root
+- 攻击前置条件：无需认证，攻击门槛低
+- 攻击向量：HTTP/Web 管理界面
+- 攻击链：特制 HTTP 请求 → 绕过安全控制 → 获得用户级 OS 访问权限 → 权限提升至 root → 设备完全接管
+- 受影响产品（无论配置如何均受影响）：Unified CM（CallManager）、Unified CM SME、Unified CM IM &amp; Presence Service、Unity Connection、Webex Calling Dedicated Instance
+- 缓解措施：14/15 版安装官方软件更新；12.5 版用户必须迁移至已修复版本
+
+攻击特征：
+1. 未授权远程利用：攻击者无需任何凭据即可通过 HTTP 远程触发，网络可达（尤其互联网暴露）的 Web 管理界面面临直接风险
+2. 权限提升为核心破坏点：从 Web 应用层漏洞直达操作系统用户级权限，再提权至 root，形成&#34;初始访问 → 权限提升 → 完全控制&#34;的完整攻击链；这也是思科将威胁等级由&#34;高&#34;上调为&#34;严重&#34;的直接依据，体现了 root 级权限提升的破坏性权重
+3. 野外利用已确认：漏洞处于被积极利用状态，实际风险高于 CVSS 评分所反映的水平，修补具有紧迫性而非可选项
+4. 目标价值高：受影响产品为企业通信核心组件，root 权限意味着攻击者可完全控制呼叫处理、用户注册与消息数据等敏感通信资源
+
+标签匹配说明：该漏洞的攻击面为 Web 管理界面（HTTP 协议）而非信令协议层面，且 Cisco Unified CM 属于企业统一通信平台而非移动核心网设备，故不匹配&#34;信令攻击&#34;及&#34;5G/4G/3G/2G安全、核心网安全&#34;等通信安全类标签；但漏洞利用链中&#34;获得用户级访问权限后提升至 root&#34;的权限提升环节是本文反复强调的核心内容，也是严重度定级为&#34;严重&#34;的关键依据，属于主机层面的权限提升攻击后果，因此匹配主机安全类别下的&#34;权限提升&#34;子标签。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T02:50:10</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">思科已向全球网络管理员发出紧急警告：其核心通信软件中存在一个
+严重远程代码执行（RCE）漏洞
+，目前正被黑客积极利用。该漏洞编号为
+CVE-2026-20045
+，允许
+未授权攻击者
+接管受影响设备，并可能将权限提升至
+root
+。
+该漏洞直击企业通信的核心，影响包括
+Cisco Unified Communications Manager（Unified CM）
+和
+Cisco Unity Connection
+在内的重要平台。
+虽然该漏洞的 CVSS 基础评分为
+8.2
+（通常归类为 “高”），但思科已将威胁等级提升为
+严重（Critical）
+。厂商解释称，这一调整反映了该漏洞的破坏性潜力。
+根据公告：“思科已将此安全公告的安全影响等级（SIR）定为严重，而非评分所示的高。” 原因是：“利用此漏洞可能导致攻击者将权限提升至 root。”
+漏洞存在于受影响设备的
+Web 管理界面
+中，源于对传入流量的
+输入验证不当
+。“此漏洞是由于在 HTTP 请求中对用户提供的输入验证不充分造成的。”
+攻击者无需登录即可触发漏洞。通过 “向受影响设备的 Web 管理界面发送一系列特制的 HTTP 请求”，对手可以绕过安全控制。
+一旦成功进入系统，后果可能是彻底的。“成功利用此漏洞可能允许攻击者获得底层操作系统的用户级访问权限，然后将权限提升至 root。”
+该漏洞影响范围广泛，以下产品无论配置如何均受影响：
+Unified CM（CallManager）
+Unified CM Session Management Edition（SME）
+Unified CM IM &amp; Presence Service
+Unity Connection
+Webex Calling Dedicated Instance
+由于已确认存在
+野外利用
+，修补并非可选。思科已为 14 版和 15 版发布软件更新，同时指出 12.5 版用户必须 “迁移到已修复的版本”。
+鉴于当前活跃的威胁环境，“思科强烈建议客户立即升级到已修复的软件版本以缓解此漏洞。”</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：anquanke    </footer>
+</body>
+</html>

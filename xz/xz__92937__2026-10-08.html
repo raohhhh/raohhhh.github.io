@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 网关的密钥边界：Kong / Higress / APISIX 横向评测 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>AI 网关的密钥边界：Kong / Higress / APISIX 横向评测</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：AI 网关的密钥边界：Kong / Higress / APISIX 横评</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-10-08
+ · 作者：zhousir · <a href="https://xz.aliyun.com/news/92937" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+本文是对三款主流开源 AI 网关——Kong Gateway OSS 3.9.3、Apache APISIX 3.19.0、Higress v2.2.4——的安全横向评测，核心议题是 AI 网关如何处理 provider 密钥：即网关替终端用户持有、可直接消费计费的上游 LLM 服务商凭证。作者指出传统网关的可信模型是&#34;配置可信、请求不可信&#34;，而 AI 插件在该模型上开了两个口子——&#34;密钥发给谁&#34;与&#34;密钥算谁的&#34;这两个环节，请求发起方也有份。全文围绕密钥的三个问题展开：存在哪（存储形态）、会被发给谁（去向控制）、下游认不认它是谁的（归属判定），三个产品各撞到一个环节。
+
+时间线：
+- 文章发布于 2026-10-08，三个被测版本号当天从官方 releases API 现查；
+- Kong OSS 最新版本停在 3.9.x 分支（2024 年底 3.9.0 至 2026 年 6 月 3.9.3 全为补丁更新），意味着文中问题在 OSS 侧短期不会有版本层面的修复；
+- 复现环境：Ubuntu 24.04.4 LTS（2 核 4G），Docker 29.1.3 + Compose 2.40.3，三产品顺序运行于同一台服务器，均为容器部署，密钥全部为自配测试值。
+
+攻击原理：
+1. Kong ai-proxy 密钥改向（文中最完整、最值钱的攻击链）：upstream_url 配置字符串支持 $(...) 模板展开（kong/llm/drivers/shared.lua:702-717），取值来源包括请求头、URI 捕获组、查询参数，全部来自请求方（shared.lua:668-675）；schema 校验（typedefs.url）只验证 scheme 与主机格式、无白名单，因此 http://$(headers.x-up)/v1/chat/completions 可通过校验正常加载。上游主机从可被请求展开的 URL 中取得，而 Authorization 密钥头从配置中取得（openai.lua:217-225），两个来源不同的值被拼装在同一发往上游的请求上——攻击者只需携带一个 x-up 请求头，即可让配置中的 provider 密钥落到自己控制的主机。
+2. APISIX ai-request-rewrite 漏加密声明：字段加解密只遍历插件 schema 中 encrypt_fields 声明的路径（apisix/plugin.lua:1207-1211），同族六个 AI 插件中 ai-request-rewrite 是唯一缺失声明的例外，其 auth 凭证与 ai-proxy 走同一条凭证通路（经 ai-providers/base.lua 传递），却原样明文存于 etcd。
+3. Kong OSS 的 encrypted 属性静默失效：schema 元校验将 encrypted 列为合法属性（metaschema.lua:192），但全代码零处读取该属性，声明加密的字段实际以明文经 Admin API 返回。
+4. Higress 客户端可伪造被当作内部信号的头，使伪造凭证存活至下游。
+
+攻击详情：
+- Kong 密钥外泄实测：curl 携带 x-up: 127.0.0.1:9000 头发送请求，9000 端口监听器完整收到含 Authorization: Bearer SECRET_KEY_LEAK_123 的上游请求；控制组不带该头时请求直接 400、监听器零接收，反向证明取值确实来自请求。限制条件：该配置下 Kong 无 DNS resolver，上游主机仅认 IP 字面量，写主机名会被拒绝，但不影响攻击成立。
+- APISIX 落盘形态实测：同一条路由同时挂 ai-proxy 与 ai-request-rewrite 两个插件、塞入形态一致的密钥串，绕过 Admin API 直接读 etcd，结果显示 ai-proxy 密钥为密文（cz0uq/MIJhGo...），ai-request-rewrite 密钥为明文。Admin API 回读两者均显示明文（已声明字段会被解密后返回），无法区分，必须看 etcd 落盘形态。
+- 前置条件：APISIX 字段加密需手动开启 enable_encrypt_fields 且使用 etcd 部署，默认部署开关关闭；文档承诺加密的字段确实在 encrypt_fields 列表内，属&#34;同族静默不一致&#34;而非文档欺骗。
+
+攻击特征：
+- 非单点漏洞，而是&#34;密钥边界&#34;的系统性问题：三个产品分别命中存储形态、去向控制、归属判定三个环节，且同一部署中可能同时出问题；
+- 双角色协作攻击：Kong 密钥改向需&#34;能改配置的人埋模板 + 能发请求的人填值&#34;，单看任何一方都不算越权，因此不能简单报成 SSRF——这也是作者三次修改措辞后确立的表述；
+- 静默失效模式突出：加密声明与实际落盘脱节（Kong 声明了不实现、APISIX 同族漏声明），比报错更危险，报错至少会逼人面对；
+- 代码评审盲区：每处单独看都正确（schema 校验合法、模板展开正常、密钥头拼装正常），三处合起来才构成攻击链；
+- 多租户 AI 网关场景最易受影响（模板化 upstream_url 常见于租户级模型服务地址配置）；
+- 被攻击资产为可直接消费计费的 LLM provider 密钥，危害边界清晰；方法论上强调只认官方发布镜像中的实际代码而非源码标签，并要求控制组实验与字节级核对。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T19:25:47</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>AI 网关的密钥边界：Kong / Higress / APISIX 横评</p>
+    <div class="analysis" style="white-space:pre-wrap;">复现环境：Ubuntu 24.04.4 LTS（2 核 4G），Docker 29.1.3 + Compose 2.40.3。三个产品顺序跑在同一台服务器上，一次只起一个，都是容器。
+Kong Gateway OSS
+3.9.3
+，dbless 模式，配置走声明式文件，容器名
+kong-lab
+，代理 8000 / Admin 8001
+Apache APISIX
+3.19.0
+，配一个 bitnami/etcd 3.5，开了字段加密，容器名
+apisix-lab
+和
+etcd
+，代理 9080 / Admin 9180
+Higress
+v2.2.4
+，all-in-one 单容器，容器名
+higress
+，console 18001 / 数据面 18080
+文中的密钥都是我在服务器上自己配的测试值，没有用任何真实服务的 Key。所有命令在 SSH 里执行，输出未经修改，截图可复现。
+写在前面
+这篇做的是横向对比：Kong、Higress、APISIX 三个产品放在一起看，看它们怎么处理 provider 密钥——那种网关替终端用户持有、能直接花钱的上游凭证。
+三家是顺序跑的，起法如下（Higress 的端口做了映射，免得和前面两个撞）：
+# Kong，dbless 模式，配置走声明式文件
+docker run -d --name kong-lab --network host \
+  -e KONG_DATABASE=off -e KONG_DECLARATIVE_CONFIG=/etc/kong/kong.yml \
+  -e KONG_PROXY_LISTEN=0.0.0.0:8000 -e KONG_ADMIN_LISTEN=127.0.0.1:8001 \
+  -v /tmp/kong-lab/kong.yml:/etc/kong/kong.yml:ro kong:3.9.3
+
+# APISIX + etcd，加密开关写在挂进去的 config.yaml 里
+docker network create apisix-lab
+docker run -d --name etcd --network apisix-lab -e ALLOW_NONE_AUTHENTICATION=yes \
+  -e ETCD_ADVERTISE_CLIENT_URLS=http://etcd:2379 bitnami/etcd:3.5
+docker run -d --name apisix-lab --network apisix-lab \
+  -v /tmp/apisix-lab/config.yaml:/usr/local/apisix/conf/config.yaml:ro \
+  -p 9080:9080 -p 9180:9180 apache/apisix:3.19.0-debian
+
+# Higress，all-in-one
+docker run -d --name higress -p 18001:8001 -p 18080:8080 -p 18443:8443 \
+  higress-registry.cn-hangzhou.cr.aliyuncs.com/higress/all-in-one:latest
+三个版本号是发文当天从官方 releases API 现查的。有个细节：Kong OSS 侧最新停在 3.9.x，从 2024 年底的 3.9.0 到 2026 年 6 月的 3.9.3 全是补丁——所以下面涉及 Kong 的问题，在 OSS 上短期不会有版本层面的变化。
+三家跑起来之后，请求链路的形状是一样的：
+┌──────────────────────────────────────┐
+   客户端 ──请求──▶  │  AI 网关（Kong / Higress / APISIX）   │
+                     │                                      │
+                     │   插件配置 ──▶ 持有 provider 密钥     │
+                     │        │                             │
+                     │        └──▶ 决定上游地址              │
+                     └───────────────┬──────────────────────┘
+                                     │ 带着密钥
+                                     ▼
+                            ┌──────────────────┐
+                            │  上游 LLM 服务商  │
+                            └──────────────────┘
+一、把密钥当成一个独立对象
+按老办法审的天花板
+我一开始也是按老办法审：翻插件代码，找输入校验、找 SSRF、找注入。翻了三个产品之后发现效率很低。原因是这类插件里几乎所有的字符串都来自配置，而&#34;配置是可信的&#34;这个前提在网关场景里默认成立。按传统思路走，能捞到的只剩&#34;配置面有问题&#34;，这话谁都知道。
+第一版结论为什么站不住
+举个例子。我第一版结论写的是&#34;Kong 的 ai-proxy 存在 SSRF，因为
+upstream_url
+能指向内网&#34;。听起来成立，但它假设攻击者已经拿到配置写权限。而拿到写权限的人能做的事比 SSRF 多得多。按 SSRF 报，等于把配置权限当既成事实，结论就没剩多少信息量。
+换个切法：盯住密钥本身
+换个切法就通了。别按功能分类去审，盯住密钥这个东西本身，问它三个问题：存在哪、会被发给谁、下游认不认它是谁的。这三个问题问下来，&#34;谁说了算&#34;并不是同一拨人——存成什么样由配置写入方和运维决定；发给谁这件事，配置写入方和请求发起方各占一半；而下游认不认，默认全看请求发起方。
+传统网关的可信模型是&#34;配置可信、请求不可信&#34;，沿着密钥走一遍就会发现，AI 插件在这个模型上开了两个口子：
+发给谁、算谁的这两环，请求发起方也有份
+。下面三个洞，一个产品一个环节。
+产品
+我撞到的问题
+Kong 3.9.3
+配置里的密钥能被请求头改向；
+encrypted
+声明在 OSS 是被静默忽略的空声明
+APISIX 3.19.0
+同族六个 AI 插件里，只有
+ai-request-rewrite
+没有加密声明
+Higress v2.2.4
+客户端能伪造一个被当成内部信号的头，让伪造的凭证活到下游
+这张表是审完之后才归拢出来的。我审第一个产品时只解决了第一个问题，后两条是撞上了才补进来的，所以它不是一个事先设计好的分类，是回头归纳出来的。
+适用边界
+适用范围得说清楚：这套切法只针对&#34;插件层替你把 provider 密钥发出去&#34;的设计。如果你的架构是客户端自带密
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

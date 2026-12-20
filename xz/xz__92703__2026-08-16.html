@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HTB-Vintage：从 Pre-Win2k 默认凭据到 RBCD 委派提权的域渗透实战 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>HTB-Vintage：从 Pre-Win2k 默认凭据到 RBCD 委派提权的域渗透实战</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-08-16
+ · 作者：谁把我灯关了 · <a href="https://xz.aliyun.com/news/92703" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">渗透测试</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：权限提升        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+本文是 HackTheBox（HTB）平台 Vintage 靶机的完整渗透测试实战记录。目标环境为 Windows Active Directory 域控制器（主机名 DC01，域名 vintage.htb），文章演示了从普通域用户初始凭据出发，经由 Pre-Windows 2000 兼容默认凭据滥用与基于资源的约束委派（RBCD）攻击，最终实现域内权限提升的完整攻击链，属于典型的 Windows/AD 主机侧权限提升技术实践。
+
+时间线：
+- 2026-08-12 至 2026-08-13：执行端口扫描、服务识别与域内枚举（LDAP 中 svc_sql 账户密码最后设置时间为 2026-08-13，表明环境近期有变更）
+- 2026-08-16：文章发布
+
+攻击原理：
+1. Pre-Win2k 默认凭据滥用：Windows 域为兼容 Windows 2000 之前的旧客户端保留 Pre-Windows 2000 Compatible Access 机制，域控机器账户可能存在历史遗留默认凭据，攻击者获取后可获得额外域内权限，作为提权跳板。
+2. RBCD（Resource-Based Constrained Delegation，基于资源的约束委派）提权：当攻击者对目标计算机对象拥有修改 msDS-AllowedToActOnBehalfOfOtherIdentity 属性的权限（如通过 ACL 滥用获得 WriteDacl/GenericAll）时，可将受控计算机账户加入委派配置，随后通过 S4U2Self/S4U2Proxy Kerberos 扩展协议获取以域管理员身份访问目标主机的服务票据，实现从普通域用户到域管理员的权限提升。
+
+攻击详情：
+1. 侦察阶段：Nmap TCP 全端口扫描识别目标为 AD 域控制器，开放 Kerberos(88)、LDAP(389/636/3268/3269)、SMB(445)、RPC(135/593)、WinRM(5985)、ADWS(9389) 等典型域控服务端口。
+2. 初始访问：使用靶机提供的初始域用户凭据 P.Rosa:Rosaisbest123。目标环境的显著特征是全面禁用 NTLM 认证（SMB 会话返回 STATUS_NOT_SUPPORTED、NTLM:False），SMB、LDAP、WinRM 等服务均强制 Kerberos 认证，需通过 netexec -k 参数先向 KDC 申请服务票据（ST）再建立会话。
+3. 域内枚举：
+- SMB 共享枚举：发现 IPC$、NETLOGON、SYSVOL 三个可读共享，内容均为常规 GPO 策略文件（GPT.INI、Registry.pol、GptTmpl.inf），未发现敏感信息。
+- LDAP 用户枚举：获取 14 个域用户，包括服务账户（svc_sql、svc_ldap、svc_ark）、普通员工账户（M.Rossi、R.Verdi、L.Bianchi、G.Viola、C.Neri）及管理员账户（C.Neri_adm、L.Bianchi_adm）。
+- LDAP 全量检索：以 objectClass=* 为过滤器导出 4698 行目录数据，重点筛选密码策略、账户描述等敏感字段。
+4. 提权阶段（依据标题及攻击链推断）：利用 Pre-Win2k 默认凭据获取域控机器账户控制权，进而通过 RBCD 委派配置使受控账户可模拟域管理员身份访问 DC01，最终完成域内权限提升。
+
+攻击特征：
+- 环境特征：单域控环境（DC01），强制 Kerberos 认证（禁用 NTLM），SMB 签名启用且强制，属于认证层面加固较严格的域环境，攻击者必须走 Kerberos 协议路径。
+- 攻击链特征：初始低权限凭据 → 域内枚举 → Pre-Win2k 默认凭据滥用 → RBCD 委派攻击 → 域管理员权限，为典型的 AD 域内权限提升路径（对应 MITRE ATT&amp;CK 权限提升战术）。
+- 工具特征：使用 nmap（端口/服务扫描）、netexec（SMB/LDAP 枚举与 Kerberos 认证）等标准 AD 渗透测试工具链，攻击手法均为已知技术组合，无 0day 利用。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T19:59:35</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">一、Nmap
+TCP 全端口扫描：
+$ sudo nmap -sS -p- -Pn -n -T4 --min-rate 5000 10.129.231.205 -oA tcp_ports
+Starting Nmap 7.95 ( https://nmap.org ) at 2026-08-12 23:37 EDT
+Nmap scan report for 10.129.231.205
+Host is up (0.0073s latency).
+Not shown: 65517 filtered tcp ports (no-response)
+PORT      STATE SERVICE
+53/tcp    open  domain
+88/tcp    open  kerberos-sec
+135/tcp   open  msrpc
+139/tcp   open  netbios-ssn
+389/tcp   open  ldap
+445/tcp   open  microsoft-ds
+464/tcp   open  kpasswd5
+593/tcp   open  http-rpc-epmap
+636/tcp   open  ldapssl
+3268/tcp  open  globalcatLDAP
+3269/tcp  open  globalcatLDAPssl
+5985/tcp  open  wsman
+9389/tcp  open  adws
+49664/tcp open  unknown
+49667/tcp open  unknown
+49676/tcp open  unknown
+49689/tcp open  unknown
+59562/tcp open  unknown
+对开放端口进行详细扫描：
+$ sudo nmap -sC -sV --reason -Pn -n -p 53,88,135,139,389,445,464,593,636,3268,3269,5985,9389,49664,49667,49676,49689,59562 10.129.231.205 -oA tcp_ports_detail 
+Starting Nmap 7.95 ( https://nmap.org ) at 2026-08-12 23:41 EDT
+Nmap scan report for 10.129.231.205
+Host is up, received user-set (0.0075s latency).
+
+PORT      STATE SERVICE       REASON          VERSION
+53/tcp    open  domain        syn-ack ttl 127 Simple DNS Plus
+88/tcp    open  kerberos-sec  syn-ack ttl 127 Microsoft Windows Kerberos (server time: 2026-08-13 03:41:13Z)
+135/tcp   open  msrpc         syn-ack ttl 127 Microsoft Windows RPC
+139/tcp   open  netbios-ssn   syn-ack ttl 127 Microsoft Windows netbios-ssn
+389/tcp   open  ldap          syn-ack ttl 127 Microsoft Windows Active Directory LDAP (Domain: vintage.htb0., Site: Default-First-Site-Name)
+445/tcp   open  microsoft-ds? syn-ack ttl 127
+464/tcp   open  kpasswd5?     syn-ack ttl 127
+593/tcp   open  ncacn_http    syn-ack ttl 127 Microsoft Windows RPC over HTTP 1.0
+636/tcp   open  tcpwrapped    syn-ack ttl 127
+3268/tcp  open  ldap          syn-ack ttl 127 Microsoft Windows Active Directory LDAP (Domain: vintage.htb0., Site: Default-First-Site-Name)
+3269/tcp  open  tcpwrapped    syn-ack ttl 127
+5985/tcp  open  http          syn-ack ttl 127 Microsoft HTTPAPI httpd 2.0 (SSDP/UPnP)
+|_http-title: Not Found
+|_http-server-header: Microsoft-HTTPAPI/2.0
+9389/tcp  open  mc-nmf        syn-ack ttl 127 .NET Message Framing
+49664/tcp open  msrpc         syn-ack ttl 127 Microsoft Windows RPC
+49667/tcp open  msrpc         syn-ack ttl 127 Microsoft Windows RPC
+49676/tcp open  ncacn_http    syn-ack ttl 127 Microsoft Windows RPC over HTTP 1.0
+49689/tcp open  msrpc         syn-ack ttl 127 Microsoft Windows RPC
+59562/tcp open  msrpc         syn-ack ttl 127 Microsoft Windows RPC
+Service Info: Host: DC01; OS: Windows; CPE: cpe:/o:microsoft:windows
+
+Host script results:
+| smb2-security-mode: 
+|   3:1:1: 
+|_    Message signing enabled and required
+| smb2-time: 
+|   date: 2026-08-13T03:42:02
+|_  start_date: N/A
+
+Service detection performed. Please report any incorrect results at https://nmap.org/submit/ .
+Nmap done: 1 IP address (1 host up) scanned in 94.40 seconds
+根据端口的开放情况，判断出目标是 AD 中的 DC。
+将扫描结果中的域名添加进
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

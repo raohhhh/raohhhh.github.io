@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI-LlamaIndex SQL注入转远程代码执行（SQL2RCE）漏洞分析（CVE-2024-11958） - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>AI-LlamaIndex SQL注入转远程代码执行（SQL2RCE）漏洞分析（CVE-2024-11958）</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：Ai-LlamaIndex SQL2RCE漏洞分析(CVE-2024-11958)</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-09
+ · 作者：SecurityPaper · <a href="https://xz.aliyun.com/news/91091" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+CVE-2024-11958 是知名 LLM 应用开发框架 LlamaIndex（run-llama/llama_index）中 duckdb_retriever（DuckDB 检索器）组件的 SQL 注入漏洞。LlamaIndex 是当前领先的用于构建 LLM 驱动代理与工作流的框架，其 DuckDB 检索器常用于 RAG（检索增强生成）场景下的本地全文检索。该漏洞源于组件构建 SQL 查询时未使用预处理语句（参数化查询），攻击者可通过控制检索查询输入注入任意 SQL 代码，并借助 DuckDB 的扩展机制（安装 shellfs 扩展）执行恶意系统命令，最终实现从 SQL 注入到远程代码执行（SQL2RCE）的完整攻击链。该漏洞本质上是针对 AI 应用基础设施（LLM 框架组件）的攻击利用，属于 AI 系统安全范畴。
+
+时间线：
+- 漏洞影响版本：llama-index-retrievers-duckdb-retriever &lt; 0.4.0（依赖 duckdb&gt;=0.9.0、llama-index-core&gt;=0.10.0）
+- 官方修复：GitHub commit 35bd221e948e40458052d30c6ef2779bc965b6d0，修改核心文件 llama-index-integrations/retrievers/llama-index-retrievers-duckdb-retriever/llama_index/retrievers/duckdb_retriever/base.py
+- 修复方式：将 f-string 直接拼接的 SQL 改为使用 ? 占位符，并通过 conn.execute(sql, [query]) 以参数形式传递用户输入
+- 本文发布于 2026-01-09，属于漏洞复现与技术分析类文章
+
+攻击原理：
+1. 漏洞根因：_retrieve 方法中，用户查询 query 通过 f-string 直接拼接到 SQL 语句的 match_bm25() 函数参数中（&#39;{query}&#39;），随后 conn.execute(sql) 直接执行拼接后的完整 SQL，无任何过滤或参数化处理
+2. 注入点：SQL 语句中 match_bm25({node_id_column}, &#39;{query}&#39;) 的 query 参数虽被单引号包裹，但可被闭合逃逸，注入任意 SQL 片段
+3. RCE 路径：DuckDB 支持通过 SQL 语句安装并加载扩展（如 shellfs），攻击者注入的 SQL 可执行 INSTALL/LOAD 操作加载 shellfs 扩展，进而执行系统命令，实现任意命令执行
+
+攻击详情：
+- 复现环境：Flask Web 服务器（端口 7000）+ DuckDB 数据库（documents 表存储 node_id、text、author、doc_version 等字段）+ DuckDBRetriever 构建的智能问答系统
+- 攻击入口：前端页面将 question 参数以 POST JSON 提交至 /ask 接口，后端直接将 question 传入 retriever.retrieve(question)，用户输入未经净化即进入 SQL 拼接
+- 攻击载荷：攻击者可在 question 中构造恶意 SQL（闭合引号后追加 DuckDB 扩展安装与命令执行语句），通过 shellfs 扩展执行任意系统命令，控制服务器
+- 修复前后对比：修复前 conn.execute(sql) 直接执行拼接 SQL；修复后 conn.execute(sql, [query]) 使用 ? 占位符参数化传递，从根本上阻断 SQL 注入
+
+攻击特征：
+1. 攻击面位于 AI 应用层：目标是以 LlamaIndex 为基础构建的 RAG 问答/检索系统，用户查询接口即注入点，属于典型的 AI 框架供应链漏洞利用
+2. 攻击链完整：用户输入 → SQL 注入 → DuckDB 扩展加载（shellfs）→ 系统命令执行 → 远程代码执行（SQL2RCE）
+3. 根因特征：未使用预处理语句/参数化查询，属于经典 SQL 注入缺陷在 AI 检索组件中的体现
+4. 危害等级高：一旦 AI 应用将检索接口暴露给外部用户（如 Web 问答服务），攻击者可直接获得服务器代码执行权限
+5. 防御要点：升级至 llama-index-retrievers-duckdb-retriever &gt;= 0.4.0，采用参数化查询，对用户输入做校验，并限制 DuckDB 扩展安装权限</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T00:57:45</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>Ai-LlamaIndex SQL2RCE漏洞分析(CVE-2024-11958)</p>
+    <div class="analysis" style="white-space:pre-wrap;">前言
+LlamaIndex 是领先的框架，可用于使用LLM
+和
+工作流
+在您的数据上构建 LLM 驱动的代理。
+漏洞概述
+run-llama/llama_index 仓库中的 `duckdb_retriever` 组件存在 SQL 注入漏洞。该漏洞源于未使用预处理语句构建 SQL 查询，攻击者可利用此漏洞注入任意 SQL 代码。通过安装 shellfs 扩展并执行恶意命令，攻击者可以实现远程代码执行 (RCE)。
+漏洞分析/复现
+补丁分析
+https://github.com/run-llama/llama_index/commit/35bd221e948e40458052d30c6ef2779bc965b6d0
+查看补丁，核心文件
+llama-index-integrations/retrievers/llama-index-retrievers-duckdb-retriever/llama_index/retrievers/duckdb_retriever/base.py
+漏洞代码query_result = conn.execute(sql).fetchall() 直接执行拼接的SQL
+def _retrieve(self, query_bundle: QueryBundle) -&gt; List[NodeWithScore]:
+    query = query_bundle.query_str
+    sql = f&#34;&#34;&#34;
+        SELECT
+            fts_main_{self._table_name}.match_bm25({self._node_id_column}, &#39;{query}&#39;) AS score,
+            {self._node_id_column}, {self._text_column}
+        FROM {self._table_name}
+        WHERE score IS NOT NULL
+        ORDER BY score DESC
+        LIMIT {self._similarity_top_k};
+    &#34;&#34;&#34;
+    with DuckDBLocalContext(self._database_path) as conn:
+        query_result = conn.execute(sql).fetchall()
+修复后的代码,使用？占位符，query_result = conn.execute(sql, [query]).fetchall() 作为参数进行传递
+def _retrieve(self, query_bundle: QueryBundle) -&gt; List[NodeWithScore]:
+    query = query_bundle.query_str
+    sql = f&#34;&#34;&#34;
+        SELECT
+            fts_main_{self._table_name}.match_bm25({self._node_id_column}, ?) AS score, 
+            {self._node_id_column}, {self._text_column}
+        FROM {self._table_name}
+        WHERE score IS NOT NULL
+        ORDER BY score DESC
+        LIMIT {self._similarity_top_k};
+    &#34;&#34;&#34;
+    with DuckDBLocalContext(self._database_path) as conn:
+        query_result = conn.execute(sql, [query]).fetchall()
+环境搭建
+安装相关依赖 pip install -r requirements.txt
+duckdb&gt;=0.9.0
+llama-index-core&gt;=0.10.0
+llama-index-retrievers-duckdb-retriever&lt;0.4.0
+flask&gt;=2.0.0
+构建测试环境
+web服务器
+import os
+from flask import Flask, request, jsonify, render_template
+import duckdb
+from llama_index.retrievers.duckdb_retriever import DuckDBRetriever
+
+app = Flask(__name__)
+
+
+os.makedirs(&#34;./storage&#34;, exist_ok=True)
+
+persist_dir = os.path.abspath(&#34;./storage&#34;)
+database_name = &#34;testduck&#34;
+db_file = os.path.join(persist_dir, database_name)
+
+if os.path.exists(db_file):
+    os.remove(db_file)
+
+
+conn = duckdb.connect(db_file)
+try:
+
+    conn.execute(
+        &#34;CREATE TABLE documents (node_id VARCHAR, text VARCHAR, author VARCHAR, doc_version INTEGER);&#34;
+    )
+
+    conn.execute(
+        &#34;INSERT INTO documents VALUES (&#39;doc1&#39;, &#39;The cat is pretty.&#39;, &#39;Alice&#39;, 3);&#34;
+    )
+    conn.execute(&#34;INSERT INTO documents VALUES (&#39;doc2&#39;, &#39;The dog is cute.&#39;, &#39;Bob&#39;, 2);&#34;)
+finally:
+
+    conn.close()
+
+    import time
+    time.sleep(0.1)
+
+
+verify_conn = duckdb.connect(db_file)
+try:
+    result = verify_conn.execute(&#34;SELECT COUNT(*) FROM documents&#34;).fetchone()
+    tables = verify_conn.execute(&#34;SHOW TABLES&#34;).fetchall()
+
+finally:
+    verify_conn.close()
+
+
+
+global retriever
+retriever = DuckDBRetriever(
+    database_name=database_name,
+    persist_dir=persist_dir,
+    table_name=&#34;documents&#34;
+)
+
+
+@app.route(
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

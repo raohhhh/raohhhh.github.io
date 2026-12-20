@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kilo-Org kilocode 任意文件读取漏洞（CVE-2026-8766） - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>Kilo-Org kilocode 任意文件读取漏洞（CVE-2026-8766）</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：Kilo-Org kilocode （CVE-2026-8766）</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-05-23
+ · 作者：1801654435031117 · <a href="https://xz.aliyun.com/news/92166" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">WEB安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">- 攻击事件背景：本文是对已披露漏洞报告的复现分析，针对 CVE-2026-8766。受影响产品为 Kilo-Org kilocode——一个开源的 AI 代码助手 CLI 工具，属于 AI Agent 形态的编程代理（具备工具调用、命令执行等自主能力，项目中含 AGENTS.md 设计文档），受影响版本 ≤ 7.0.47。漏洞载体为环境变量 KILO_CONFIG_CONTENT 中的 {file:} 模板替换功能。根本原因是&#34;不完整的修复&#34;：项目在从旧命名空间 OPENCODE_ 迁移到 KILO_ 的过程中，遗留的模板替换功能未被禁用，导致能控制环境变量的攻击者可读取任意本地文件。由于 kilocode 这类 AI Agent 通常运行在开发者主机或 CI 环境中，可访问源代码、API 密钥、配置等敏感文件，该漏洞直接威胁 AI Agent 运行环境的数据安全，属于 AI Agent 安全范畴。
+
+- 时间线：文章发布于 2026-05-23，属于漏洞公开披露后的复现研究。漏洞根源可追溯至 kilocode 由 opencode 演化（OPENCODE_ → KILO_ 命名空间切换）的历史阶段，迁移过程中对旧模板替换功能清理不彻底，形成遗留攻击面。
+
+- 攻击原理：kilocode 的配置加载流程中，若检测到环境变量 KILO_CONFIG_CONTENT，会调用 load() 函数加载并与已有配置合并；load() 内部统一调用 ConfigPaths.parseText()。parseText 的执行顺序是&#34;先模板替换、后 JSONC 解析&#34;：首先调用 substitute() 将文本中所有 {file:&lt;path&gt;} 模板替换为对应文件的完整内容，随后用 parseJsonc 解析替换后的字符串。关键缺陷有二：其一，环境变量配置分支与文件配置使用完全相同的 load() 函数，未对环境变量这一不可信来源禁用模板替换（信任边界缺失）；其二，JSONC 解析失败时抛出的 JsonError 会将替换后的完整文本（含被注入的文件内容）原样打印到错误信息中，形成数据外泄通道。
+
+- 攻击详情：复现环境为 kilocode 7.0.47 源码（monorepo 结构，漏洞位于 packages/opencode 包的 src/config/config.ts 与 paths.js）。利用链为：攻击者设置环境变量 KILO_CONFIG_CONTENT 为包含 {file:} 模板的恶意 JSON 片段，再执行任意触发配置加载的命令（如 bun run src/index.ts auth ls --print-logs）。利用技巧在于将模板置于 JSON 键名位置，并选取内容中富含双引号的文件（如项目自身的 package.json 或 C:\Windows\win.ini），确保替换后的文本必然破坏 JSON 语法，从而稳定触发解析错误并将文件内容完整回显。POC 示例：$env:KILO_CONFIG_CONTENT=&#39;{&#34;a&#34;{file:C:\Windows\win.ini}&#34;:&#34;x&#34;}&#39;。攻击前提是攻击者能够控制目标主机的环境变量（例如通过恶意 .env 文件、被篡改的 CI/CD 流水线配置、父进程或脚本注入等场景）。
+
+- 攻击特征：①漏洞类型为配置注入 + 模板替换导致的信息泄露（任意本地文件读取），本质是&#34;不完整修复&#34;引入的回归性攻击面；②攻击面为本地环境变量，属于对 AI Agent 工具链宿主环境的攻击，而非针对 AI 模型本身（不涉及提示词注入或模型对抗样本）；③数据外泄通道具有隐蔽性——利用错误信息回显机制泄露文件内容，无需建立额外网络连接或落地恶意文件；④利用构造具有针对性——通过将模板置于键名并选择含特殊字符的文件来&#34;主动制造&#34;解析失败，保证泄露路径稳定触发；⑤影响范围为 AI Agent 运行主机上的任意可读文件（源代码、SSH/API 密钥、系统配置等），对开发者终端与自动化流水线中运行的 AI 编程助手构成直接的信息泄露风险。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T21:41:47</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>Kilo-Org kilocode （CVE-2026-8766）</p>
+    <div class="analysis" style="white-space:pre-wrap;">Kilo-Org kilocode （CVE-2026-8766）
+前言
+参考披露的报告复现
+受影响产品：Kilo-Org kilocode，一个开源的 AI 代码助手 CLI 工具
+受影响版本：≤ 7.0.47
+漏洞载体：
+KILO_CONFIG_CONTENT
+环境变量中的
+{file:}
+模板替换功能
+根本原因：不完整的修复——在从旧命名空间
+OPENCODE_
+迁移到
+KILO_
+时，遗留的模板替换功能未被禁用，导致控制环境变量的攻击者可读取任意本地文件
+漏洞复现
+环境搭建
+cd kilocode-7.0.47
+bun install
+源码结构
+kilocode 采用典型的 monorepo 结构，由多个包组成，核心 CLI 功能位于
+packages/opencode
+kilocode-7.0.47/
+├── .github/          # GitHub 工作流、Issue 模板、CI 配置
+├── .husky/           # Git hooks 工具
+├── .kilocode/        # 项目自身的默认配置模板（可能被安装到用户目录）
+├── .opencode/        # 另一个配置模板目录（旧版遗留或不同应用场景）
+├── .vscode/          # VSCode 工作区配置
+├── .zed/             # Zed 编辑器配置
+├── github/           # 与 GitHub 集成相关的辅助脚本/模块
+├── nix/              # Nix 包管理器相关定义
+├── packages/         # 核心代码，包含多个包（CLI、SDK 等）
+├── patches/          # 对依赖的补丁文件
+├── script/           # 构建、发布等辅助脚本
+├── sdks/             # 多语言 SDK 源码
+├── specs/            # 规范或设计文档
+├── package.json      # 根包管理文件（工作区配置）
+├── bun.lock          # Bun 依赖锁定文件
+├── tsconfig.json     # 根 TypeScript 配置
+├── turbo.json        # Turborepo 任务编排配置
+└── ...               # 其他文档/许可/安装脚本
+核心代码集中在
+packages/
+目录下
+packages/
+├── app/                  # 前端应用（Web UI）
+├── containers/           # Docker 容器化部署定义
+├── desktop/              # 桌面端应用（Electron/Tauri）
+├── extensions/           # 编辑器扩展（VSCode 等）
+├── kilo-docs/            # 文档站点
+├── kilo-gateway/         # API 网关 / 代理层
+├── kilo-i18n/            # 国际化翻译文件
+├── kilo-telemetry/       # 遥测与数据上报模块
+├── kilo-ui/              # UI 组件库
+├── kilo-vscode/          # VSCode 扩展入口
+├── opencode/             # 核心后端/CLI 逻辑（漏洞所在包）
+├── plugin/               # 插件系统定义
+├── script/               # CLI 辅助脚本
+├── sdk/                  # 对外的 SDK 接口
+├── storybook/            # UI 组件 Storybook 演示
+├── ui/                   # 通用 UI 元素
+└── util/                 # 跨包共享的工具函数
+进入
+opencode
+目录中
+packages/opencode/
+├── bin/                          # CLI 可执行入口脚本 (bun/node)
+├── migration/                    # 数据库迁移文件 (SQL/TypeScript)
+├── script/                       # 构建/部署/测试辅助脚本
+├── src/                          # 核心源码
+│   ├── config/
+│   │   └── config.ts             # 配置加载、合并、parseText、load 等
+│   ├── commands/                 # 子命令实现 (auth, chat, serve 等)
+│   ├── providers/                # AI 模型提供商适配层
+│   ├── tools/                    # 内置工具 (文件操作、搜索等)
+│   ├── util/                     # 工具函数
+│   └── index.ts                  # CLI 主入口，初始化命令与配置
+├── test/                         # 单元测试与集成测试
+├── .gitignore
+├── AGENTS.md                     # AI Agent 设计文档
+├── bunfig.toml                   # Bun 运行时配置
+├── BUN_SHELL_MIGRATION_PLAN.md   # Shell 迁移计划文档
+├── Dockerfile                    # 容器化构建文件
+├── drizzle.config.ts             # Drizzle ORM 数据库配置
+├── package.json                  # opencode 包依赖与脚本
+├── parsers-config.ts             # 解析器配置
+├── README.md
+├── sst-env.d.ts                  # SST (Serverless Stack) 环境类型定义
+└── tsconfig.json                 # TypeScript 编译配置
+漏洞代码
+在
+config.ts
+以及
+paths.js
+中，先过一遍整体代码
+// 检查是否通过环境变量 KILO_CONFIG_CONTENT 传入了自定义配置
+if (process.env.KILO_CONF
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

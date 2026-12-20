@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>基于 PIC Shellcode 的白程序 Patch 免杀技术实现 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>基于 PIC Shellcode 的白程序 Patch 免杀技术实现</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-07-13
+ · 作者：MissLe0 · <a href="https://xz.aliyun.com/news/92515" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：无文件攻击、防御规避        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】本文为端点攻防/红队视角的免杀技术实现类文章（思路源自安全研究者“鬼屋女鬼”），核心方案是“白程序Patch + 自写PIC Shellcode”的AV/EDR绕过技术。随着终端安全产品对恶意样本静态特征（哈希、数字签名、导入表、字符串字面量）与行为检测能力的增强，攻击者普遍转向“借白执行/信任滥用”路线：选取本身干净可信、具备签名或良好声誉的合法程序，通过打补丁方式将恶意逻辑嵌入其中，利用白程序的信任背书降低被安全软件检测的概率。
+
+【时间线】文章发布于2026-07-13，属于技术实现分享而非具体攻击事件复盘，无攻击时间线。从技术演进脉络看：完整PE加载器 → 精简为PIC Shellcode（位置无关、运行时自解析API） → 白程序Patch承载 + HTTP远程分段加载二级载荷。
+
+【攻击原理】1）白程序Patch：修改合法程序的关键位置（入口点、函数调用、空闲代码段），插入跳转或直接嵌入shellcode，使程序在正常执行流程中“顺路”执行恶意代码后跳回原逻辑，外观行为看似正常；2）PIC Shellcode：将加载器核心逻辑（API寻址、内存分配、Payload解密/加载）重写为不依赖PE结构、导入表（IAT）与PE加载器的位置无关纯机器码，可加载到任意RWX内存直接跳入执行。
+
+【攻击详情】①开发环境为VS+纯C++，通过编译选项将代码与只读数据全部收敛进.text段（PE中唯一默认带可执行属性的段，规避DEP/NX拦截），dump出完整自包含字节流；②位置无关性硬约束：禁用CRT（无mainCRTStartup与全局初始化，避免引用.data/.rdata破坏位置无关性）、禁用全局变量与static变量（避免.data/.bss跨段引用）、字符串一律改为栈上字符数组逐字节构造（规避.rdata绝对地址重定位失效）、自定义入口点置于.text起始位置；③API自解析链：TEB→PEB→PEB_LDR_DATA→InInitializationOrderModuleList遍历定位kernel32基址→手工解析EAT导出表自实现GetProcAddress→获取LoadLibraryA→加载wininet.dll→解析InternetOpenA/InternetConnectA/HttpOpenRequestA/HttpSendRequestA/HttpQueryInfoA/InternetReadFile/InternetCloseHandle等网络API；④所有API函数指针打包进栈上分配的结构体（XK9M_T），整张API表随栈走，全程位置无关；⑤远程分段加载：HTTP GET http://10.10.10.144:8080/test.js 拉取二级shellcode，HttpQueryInfoA取Content-Length后VirtualAlloc申请RW内存、InternetReadFile读入响应体、VirtualProtect改为PAGE_EXECUTE_READ、以函数指针跳入执行、VirtualFree清理；⑥代码层面对函数/变量名做无语义混淆（_g7tQx、_h2pBz、Fp_xK7n等）以增加逆向分析成本。
+
+【攻击特征】静态侧：样本无导入表依赖（IAT失效或极简）、单.text段自包含、无CRT特征、无字符串字面量（栈上构造）、入口点异常；动态侧：可信/签名进程内出现“PEB遍历+导出表自解析”行为，VirtualAlloc(RW)→InternetReadFile→VirtualProtect(RX)→跨权限跳转执行的内存权限切换序列，进程通过HTTP外联拉取可执行内容（示例C2为10.10.10.144:8080，路径/test.js），可执行内存区域无磁盘文件映射。该链路中二级载荷全程不落盘、纯内存驻留执行，具备典型无文件攻击属性；一级载体为被篡改的白程序文件，整体目标为绕过终端安全检测（对应MITRE ATT&amp;CK防御规避战术，与T1027自包含/混淆载荷、T1620反射式代码加载、T1105入口工具传输等思想相近）。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T20:35:02</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">本文来源为鬼屋女鬼师傅的思路
+一、Patch白程序简介
+Patch白程序，简单说就是：选一个本身干净可信的合法程序（白程序），通过打补丁（Patch）的方式，把恶意逻辑嵌入进去，让它在运行时顺带执行恶意代码
+这样做的目的，是利用白程序的“信任背书”（签名、声誉、行为特征等）来降低被安全软件检测到的概率
+基本原理：修改程序的某些关键位置（例如入口点、函数调用、空闲代码段等），插入一段跳转或直接嵌入自写的shellcode，使程序在正常执行流程中“顺路”执行恶意代码，然后再跳回原逻辑继续运行，看起来一切正常
+自写shellcode：把原本需要完整程序结构（如PE文件、导入表等）的加载器或功能代码，压缩改写成一段可在内存中直接执行的纯机器代码。这段shellcode其实就是精简版加载器，我们就是将加载器的核心逻辑（如 API 寻址、内存分配、Payload 解密）重写为一段位置无关代码（PIC）
+PIC：不依赖环境，可以在内存中的任意位置执行的代码
+二、开发/自写PIC Shellcode（VS+纯C++）
+开发逻辑
+通过编译选项等把代码和只读数据全部合并到
+.text
+段，编译后从PE里把
+.text
+抠出来，得到一段加载到任意RWX内存都能直接跳进去执行的字节流
+之所以是
+.text
+段，是因为它是PE里唯一默认带可执行（X）属性的段，注入后跳进去才不会被DEP/NX拦截，且把所有内容收敛到这一个连续段里，dump出来就是完整自包含的字节流，不会出现跨段引用导致的偏移错乱
+注意点
+不能使用全局变量或者用static修饰的变量：这些变量不会存储在
+.text
+段里，会被放到
+.data
+/
+.bss
+段，跨段引用且依赖加载器初始化，dump
+.text
+后访问会崩
+使用API函数必须通过动态调用来获取，并且使用API函数前，必须先通过PEB找到对应的DLL：shellcode没有PE加载器修复IAT，编译期生成的导入表在注入后失效，只能运行时通过PEB动态拿到函数地址
+需要自定义shellcode入口点（不能是
+Main()
+函数）：
+main
+由CRT启动代码调用，shellcode没有CRT，必须直接从字节流首字节开始执行，所以入口要放在
+.text
+起始位置
+CRT（C Runtime Library，C 运行时库）是编译器自带的底层支持代码，负责进程真正的入口（
+mainCRTStartup
+）、全局/静态变量初始化、堆管理、标准库函数（
+printf
+/
+malloc
+等）、异常处理和退出清理
+shellcode因为没有PE加载器、IAT和TLS环境，且CRT本身会引用
+.data
+/
+.rdata
+破坏位置无关性，所以必须禁用CRT，直接用自定义入口从字节流首字节执行
+所有字符串全部使用字符串数组代替：字符串字面量默认放
+.rdata
+，引用是绝对地址（重定位项），dump
+.text
+后地址失效；用字符数组（局部变量）会在栈上逐字节构造，位置无关
+长度在16字节以内，使用
+char xxx[] = {&#39;X&#39; ,&#39;X&#39;, &#39;X&#39;}
+（不能使用
+char xxx[] = {&#34;xxx&#34;}
+）
+- 长度超过16字节，使用`unsigned char xxx[] = {&#39;X&#39;,&#39;X&#39;,&#39;X&#39;}`
+整体思路
+编译配置和自定义函数入口点
+动态加载API
+通过PEB找DLL（找DLL的地址，如
+kernel32.dll
+）
+在
+kernel32.dll
+中找到
+GetProcAddress()
+）：
+GetProcAddress()
+函数可以获取指定DLL中的所有函数
+通过
+GetProcAddress()
+函数获取
+LoadLibrary()
+：这个API函数可以把所有DLL加载到程序中
+后续可以通过
+GetProcAddress()
++
+LoadLibrary()
+从指定的DLL中获取的API函数来实现加载器的逻辑
+补充：除了动态加载
+GetProcAddress()
+，也可以自实现
+GetProcAddress()
+所有字符串使用
+char
+数组进行存储
+编译配置修改（属性）
+设置为Release模式
+C/C++--&gt;优化
+C/C++--&gt;代码生成
+链接器--&gt;常规
+链接器--&gt;清单文件
+链接器--&gt;调试
+链接器--&gt;高级：这一步是自定义函数入口点，要跟代码中的函数入口点保持一致
+编写代码（远程加载shellcode）-AI写举例
+comm.h
+#pragma once
+// =====================================================================
+// PIC Shellcode 公共头：API 函数指针类型 + API 表结构体
+
+// PIC Shellcode 不能用 IAT，所有 Win32 API 都是运行时通过 GetProcAddress
+// 拿到的&#34;裸地址&#34;（FARPROC，本质是 void*），调用前必须 cast 成正确签名的函数指针。这里集中定义所有用到的 API 的函数指针类型，以及一个把它们打包在一起的&#34;API 表&#34;结构体
+//
+
+// shellcode 不能用全局变量（会落到 .data，dump .text 后失效）。把所有函数指针放进一个结构体，在入口函数栈上分配一个实例，整张 API 表就跟着栈走，全程位置无关。
+// =====================================================================
+
+#include &lt;windows.h&gt;
+#include &lt;wininet.h&gt;
+
+
+// ---- API 函数指针类型 ----
+// 一一对应：
+//   Fp_xK7n -&gt; GetProcAddress
+//   Fp_qV3m -&gt; LoadLibraryA
+//   Fp_zL9p -&gt; VirtualAlloc
+//   Fp_bN2j -&gt; VirtualFree
+//   Fp_rT5w -&gt; VirtualProtect
+//   Fp_dH8c -&gt; InternetOpenA
+//   Fp_yQ4f -&gt; InternetConnectA
+//   Fp_mE1g -&gt; HttpOpenRequestA
+//   Fp_kS6h -&gt; HttpSendRequestA
+//   Fp_aJ0v -&gt; HttpQueryInfoA
+//   Fp_uW7b -&gt; InternetReadFile
+//   Fp_pZ3k -&gt; InternetCloseHandle
+typedef FARPROC   (WINAPI* Fp_xK7n)(HMODULE, LPCSTR);
+typedef HMODULE   (WINAPI* Fp_qV3m)(LPCSTR);
+typedef LPVOID    (WINAPI* Fp_zL9p)(LPVOID, SIZE_T, DWORD, DWORD);
+typedef BOOL      (WINAPI* Fp_bN2j)(LPVOID, SIZE_T, DWO
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

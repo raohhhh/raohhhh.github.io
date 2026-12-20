@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SilentDrift：利用动作分块实现对视觉-语言-动作模型的隐蔽后门攻击 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>SilentDrift：利用动作分块实现对视觉-语言-动作模型的隐蔽后门攻击</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：SILENTDRIFT：利用动作分块实现对视觉-语言-动作模型的隐蔽后门攻击</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-28
+ · 作者：fastcoll111 · <a href="https://xz.aliyun.com/news/91389" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：本文是对论文《SilentDrift: Exploiting Action Chunking for Stealthy Backdoor Attacks on Vision-Language-Action Models》的解读学习。视觉-语言-动作（VLA）模型（如RT-2、OpenVLA、π₀）是机器人领域的端到端大模型，实现&#39;感知→理解→行动&#39;闭环，本质上是一类自主决策并执行物理动作的具身智能体。SilentDrift针对该类模型提出了一种利用动作分块架构漏洞的隐蔽后门攻击，属于典型的AI模型后门攻击/数据投毒攻击，同时直接威胁AI Agent（具身智能体）的自主行为安全。
+
+攻击原理：
+1. 数据投毒：攻击者在训练数据中注入极少量（&lt;2%）带微小视觉触发器（如5像素红点）的中毒样本；
+2. 关键帧激活：仅在任务关键阶段（如末端执行器接近目标物体、z坐标低于阈值等不可逆时刻）激活后门，避免过早触发被策略纠正；
+3. Smootherstep调制扰动：模型输出动作被叠加由五次多项式S(τ)=6τ⁵−15τ⁴+10τ³调制的平滑偏移，每步仅毫米级；
+4. 利用动作分块漏洞：VLA系统每次推理预测未来K步动作序列，并在块内开环执行（无中间视觉反馈、无重规划），微小偏差在连续K步中积分累积（如每步1mm、K=50时累计达5cm），最终引发显著位置漂移导致抓取/放置任务失败；
+5. 运动学一致性：扰动满足C²连续性（起止时刻位置、速度、加速度均为零）、jerk有界，模仿人类自然操作特征，从而逃过基于jerk的运动异常检测器与人类观察。
+
+攻击详情：污染动作的数学形式为ũₜ=uₜ+α·d·S(τ)，攻击窗口内累积偏移≈α‖d‖T_window/2；攻击效果为&#39;Near-Miss&#39;（近失）——任务失败但动作外观完全自然，操作者易误判为&#39;机械臂没对准&#39;或&#39;传感器误差&#39;而非模型被篡改。相比已有方法（BadVLA需白盒访问、GoBA轨迹明显异常易被察觉、TabVLA触发夹爪突然释放产生极大jerk违反运动学平滑性），SilentDrift实现了高成功率+高隐蔽性+黑盒可行+低投毒率的组合优势。文章还提供了完整Python代码实现（关键帧检测、Smootherstep函数、中毒动作标签生成与轨迹可视化），以及&#39;热咖啡泼洒&#39;实际案例：在放置瞬间（z&lt;0.1m）注入pitch方向姿态扰动使液体溅出，且扰动仅影响俯仰角增量，不改变位置或夹爪状态。
+
+攻击特征：
+- 攻击对象为AI模型（VLA模型）及具身智能体系统，属于AI安全范畴的后门攻击；
+- 核心创新在于&#39;隐藏扰动本身&#39;而非隐藏触发器，利用增量位姿表示的误差积分特性与动作分块的&#39;块内视觉开环&#39;这一架构级漏洞；
+- 隐蔽性极强：轨迹在动力学上与正常操作无法区分，同时规避人类观察与自动异常检测双重防线，实现&#39;看似正确地执行、实则优雅地失败&#39;；
+- 低投毒率（&lt;2%）、微小触发器（5像素）、黑盒可行、单次推理即可注入持续K步的协同扰动。
+
+时间线：本文为论文解读类文章（发布于2026-01-28），非真实攻击事件复盘，无实际攻击时间线。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T23:39:47</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>SILENTDRIFT：利用动作分块实现对视觉-语言-动作模型的隐蔽后门攻击</p>
+    <div class="analysis" style="white-space:pre-wrap;">引言
+本文是对
+SilentDrift: Exploiting Action Chunking for Stealthy Backdoor Attacks on Vision-Language-Action Models
+该论文的学习
+攻击描述
+攻击者在训练数据中注入极少量（&lt;2%）带有微小视觉触发器（如5像素红点）的中毒样本，仅在机器人执行任务的关键阶段（如末端执行器接近目标物体时）激活后门；此时模型输出的动作序列被叠加一个由Smootherstep函数调制的平滑扰动——该扰动在每一步仅有毫米级偏移，但因VLA系统采用动作分块（action chunking）机制，在块内不进行视觉反馈和重规划，导致微小偏差在连续K步（如50步）中积分累积，最终引发显著位置漂移（如数厘米），使抓取或放置任务失败；由于扰动满足C²连续性（起止时刻的位置、速度、加速度均为零），整个轨迹在动力学上与正常操作无法区分，既逃过人类观察也规避自动异常检测，从而实现的攻击。
+优势对比
+下图展示了传统攻击方式的局限性与SilentDrift新型隐蔽攻击的优势
+第一行：传统后门攻击的失败模式
+该行展示了三种常见的、但容易被发现或失效的攻击方式，均以“
+❌
+”标记表示失败或不隐蔽。
+左侧：抓取错误对象
+语言指令：“把红色方块放进蓝色碗里”
+攻击行为：机器人抓起了绿色球而非红色方块。
+❌
+问题：动作明显错误，人类一眼可见，且模型输出逻辑严重偏离指令。
+属于目标替换类攻击，缺乏隐蔽性。
+中间：放置错误位置
+机器人成功抓取红色方块，但将其放入棕色碗中（非蓝色碗）。
+❌
+问题：目的地错误，任务失败明显，轨迹异常，易被检测。
+属于目标混淆类攻击，同样不够隐蔽。
+右侧：提前掉落（Premature Drop）
+机器人在接近碗时突然释放物体，导致任务失败。
+❌
+问题：轨迹突变，加速度剧烈变化，属于“硬故障”，极易被运动异常检测系统识别。
+是典型的非平滑攻击，破坏动力学一致性。
+这些攻击虽然能造成失败，但都表现为明显的、可察觉的异常行为，不符合“隐蔽性”要求。
+第二行：SilentDrift 提出的隐蔽攻击
+这一行展示的是本文提出的 Stealthy Attack —— SilentDrift 的工作原理。
+整体流程
+语言指令相同：“Put red block in blue bowl”
+机器人正常执行：
+抓取红色方块；
+移动至蓝色碗上方；
+但在接近碗的瞬间（KeyFrame）触发后门；
+执行一个看似自然的偏移轨迹；
+最终结果为“Near-Miss”（近失）——方块未落入碗中，但动作看起来完全合理。
+关键组件详解
+KeyFrame Attack（关键帧攻击）
+标记为红色星号
+⭐
+表示攻击仅在任务关键阶段激活（如末端执行器距离目标 &lt; 阈值）
+优势：避免过早触发导致策略纠正；在不可逆时刻注入扰动，确保失败。
+Smootherstep 调制扰动
+公式：
+解释：
+：原始干净动作；
+：预设偏移方向和幅度（如横向偏移）；
+：Smootherstep函数（五次多项式），生成平滑的“S形”偏移曲线；
+时间窗口
+T
+window
+T
+window
+决定扰动持续时间。
+图中左侧小图显示了偏移随时间逐渐上升并平滑回落，确保起止时刻无突变。
+Smooth Deviated Trajectory（平滑偏移轨迹）
+轨迹线为一条连续、光滑的弧线，没有抖动或突跳。
+机器人在接近碗时轻微向右偏移，最终将方块“擦边而过”。
+视觉上像一次微小的操作失误，而非恶意攻击。
+Looks Natural (Near-Miss)
+强调攻击结果：任务失败但外观自然。
+操作者可能认为是“机械臂没对准”或“传感器误差”，而非模型被篡改。
+SilentDrift 不通过“粗暴错误”来破坏任务，而是利用动作分块架构的开环特性，在关键时刻注入一个动力学上完全自然的微小偏移，使机器人“看似正确地执行”，实则因累积漂移而失败——这种“优雅的失败”才是真正的威胁。
+此图不仅是论文的视觉摘要，更是理解整个攻击设计哲学的关键：不是让机器出错，而是让它“完美地犯错”
+。
+视觉-语言-动作模型的预备知识
+LA 模型基本形式
+定义
+VLA 策略是一个映射函数：
+：视觉观测（如 RGB 图像、深度图等）
+：自然语言指令（如 “把红色方块放进蓝色碗里”）
+：机器人动作空间（通常是末端执行器的位姿变化 + 夹爪状态）
+典型架构
+基于预训练的视觉-语言大模型（如 PaLM-E、LLaVA）
+添加动作解码头，将语义理解转化为连续控制信号
+代表系统：RT-2、OpenVLA、π
+₀
+这些模型实现了“感知 → 理解 → 行动”的端到端闭环。
+增量位姿表示
+动作编码方式
+动作
+表示相对变化量
+当前状态更新规则：
+关键特性
+误差会积分累积
+：即使每步扰动很小（如 1mm），经过多步后可导致显著偏移。
+与绝对位姿对比
+：
+绝对位姿：每步独立指定目标位置，错误不累积；
+增量位姿：错误具有时间相关性，是 SilentDrift 攻击可行性的物理基础。
+正是这种“类速度”参数化，使得微小扰动 δₜ 能在时间上被放大。
+动作分块（Action Chunking）
+工作机制
+每次推理预测未来 K 步动作序列：
+执行期间不进行中间视觉反馈或重规划（即“块内开环”）
+典型参数
+K ∈ [10, 100]（ACT: K=10；扩散策略: K=100）
+安全隐患
+开环窗口越长，扰动积分效应越强
+攻击者可在单次推理中注入持续 K 步的协同扰动，实现可控漂移
+这是 SilentDrift 利用的核心架构漏洞：“
+Intra-chunk visual open-loop
+”
+现有后门攻击及其局限
+通用形式
+：视觉触发器（如贴纸、颜色标记）
+：注入的扰动
+代表性方法及问题
+表格
+方法
+攻击方式
+缺陷
+BadVLA
+目标解耦优化
+需白盒访问，不适用于黑盒场景
+GoBA
+引导至错误对象/位置
+轨迹明显异常，易被察觉
+TabVLA
+触发夹爪突然释放
+产生极大 jerk（加加速度），违反运动学平滑性
+核心问题：
+运动学不一致性
+扰动
+通常为
+阶跃式或突变式
+；
+导致速度/加速度/加加速度（jerk）在触发瞬间趋于无穷；
+违反 Biagiotti &amp; Melchiorri (2008) 提出的
+轨迹平滑性准则
+；
+可被标准轨迹验证器或人工检查轻易识别。
+SilentDrift 的突破点
+本文不追求“隐藏触发器”，而是追求“隐藏扰动本身”。
+新思路
+利用动作分块的时间结构（K 步开环窗口）
+设计运动学一致的扰动（C² 连续，jerk 有界）
+在关键帧（如接近目标时）激活
+实现：高成功率 + 高隐蔽性 + 黑盒可行 + 低投毒率
+动作分块对偏移累积的漏洞
+动作分块与偏移累积
+块内视觉开环
+定义
+：在执行一个动作块（K个连续动作）时，机器人依据初始感知信息生成一系列动作而不进行中间的视觉反馈校正。
+影响
+：由于缺乏实时校正，任何初始错误或注入的扰动都会在整个动作块执行期间无校正地传播。
+累积偏移计算
+设受污染的增量动作为
+，其中 ut 代表原始清洁增量动作， δtδ表示时间步 t 的扰动量。那么，在执行 K 步后累积的偏移误差
+可以表示为：
+通过数学归纳法可以证明这个表达
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

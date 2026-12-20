@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>攻击者滥用Discord传播剪贴板劫持程序，窃取粘贴操作中的钱包地址 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>攻击者滥用Discord传播剪贴板劫持程序，窃取粘贴操作中的钱包地址</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">anquanke</span>
+        发布日期：2026-01-23
+ · 作者：安全客 · <a href="https://www.anquanke.com/post/id/314467" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">安全资讯</span>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">网络攻击</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：防御规避、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">该文章报道了一起针对 Windows 主机的剪贴板劫持恶意软件攻击活动，虽以安全资讯形式呈现，但文中详细描述了恶意软件的主机侧攻击技术行为，与主机安全类别中的多个子标签存在明确匹配。
+
+【攻击事件背景】
+被安全研究人员标记为 RedLineCyber 的网络犯罪团伙，将目标锁定在与游戏、博彩及加密货币直播相关的 Discord 服务器。攻击者伪装成工具开发者，与服务器成员建立信任关系后，通过私下渠道发送名为 Pro.exe 或 peeek.exe 的恶意文件，谎称该工具能在直播过程中协助管理或保护钱包地址，专门窃取游戏玩家与直播博主的加密货币资产。该团伙还伪造了 RedLine Solutions 虚假身份作为掩护。
+
+【时间线】
+文章发布于 2026-01-23。CloudSEK 安全分析师在监控网络犯罪分子活跃的地下社区与 Discord 频道的人工情报排查工作中发现该攻击活动，并识别出团伙伪造身份及恶意软件本源。从攻击者预置钱包地址关联的区块链交易记录来看，比特币、以太坊、索拉纳、狗狗币、莱特币及波场等主流加密货币均已出现资产被盗记录。
+
+【攻击原理】
+恶意软件核心逻辑为剪贴板劫持：程序运行后进入高频检测循环，每秒约三次扫描用户剪贴板内容。当剪贴板内容发生变化时，通过 Base64 编码的正则表达式匹配各大主流加密货币的钱包地址格式。一旦检测到有效钱包地址，立即将剪贴板内容替换为攻击者预置的对应币种钱包地址。由于替换发生在复制与粘贴的间隙，受害者将地址粘贴至交易所、钱包应用或支付输入框时，资金即被转入攻击者控制的地址，且转账操作无法撤销。
+
+【攻击详情】
+- 恶意程序为 PyInstaller 打包的 Python 可执行程序，内置独立 Python 运行环境与经过混淆处理的字节码，目标设备无需安装 Python 即可运行；
+- 受害者运行 Pro.exe 后，程序在 Windows 系统 %APPDATA% 目录下创建 CryptoClipboardGuard 文件夹；
+- 将自身添加至当前用户注册表的开机启动项，确保随系统开机自动运行；
+- 每次地址替换操作被记录在 %APPDATA%\CryptoClipboardGuard 目录下的 activity.log 日志文件中；
+- 该程序并非传统信息窃取类恶意软件，攻击行为高度聚焦于单一目标：篡改与主流加密货币相关的剪贴板数据。
+
+【攻击特征】
+- 持久化机制（匹配标签：持久化）：通过写入当前用户注册表开机启动项实现自启动，确保恶意软件随系统开机长期驻留，在后台持续潜伏；
+- 防御规避手段（匹配标签：防御规避）：运行时无命令与控制（C2）通信流量，仅占用极少系统资源，无任何可视窗口，并采用经过混淆处理的 Python 字节码，使其难以被传统检测手段发现，可在设备中长期潜伏等待高价值转账操作；
+- 高频剪贴板监控：每秒约三次扫描剪贴板内容变化；
+- 精准利用用户行为弱点：瞄准直播博主与高频交易用户复制粘贴冗长钱包地址时不逐一核对字符的注意力薄弱环节；
+- 社会工程学传播：利用 Discord 社区用户信任关系，以虚假工具功能降低受害者警惕性。
+
+综上，该文章虽为攻击事件类资讯，但其对恶意软件注册表启动项持久化机制及无C2流量、资源占用极低、无可视窗口、字节码混淆等防御规避技术有明确且详细的描述，故匹配主机安全类别下的持久化与防御规避子标签。文章不涉及信令安全、通信安全（5G/4G/3G/2G/核心网）、后量子密码及AI安全相关内容，亦不属于APT攻击（该团伙为普通网络犯罪团伙而非高级持续性威胁）、无文件攻击（恶意软件以可执行文件形式落地）或LotL攻击范畴。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-20T02:49:57</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">一款新型
+剪贴板劫持程序
+正利用 Discord 社区的用户信任，暗中盗取游戏玩家与直播博主的加密货币资产。
+此次攻击活动的核心是一款伪装成直播辅助工具或安全工具的恶意 Windows 程序，一经安装便会在后台静默监控用户剪贴板，伺机捕获用户复制的
+加密货币钱包地址
+。
+当受害者将钱包地址粘贴至加密货币交易所、钱包应用或支付输入框时，该恶意软件会将其替换为攻击者控制的地址，在
+无明显痕迹
+的情况下完成资金转移。
+被安全研究人员标记为
+RedLineCyber
+的攻击团伙，将目标锁定在与游戏、博彩及加密货币直播相关的 Discord 服务器。
+该团伙会主动与服务器成员建立信任关系，伪装成工具开发者，通过私下渠道发送名为
+Pro.exe
+或
+peeek.exe
+的恶意文件。
+他们向受害者谎称，这款工具能在直播过程中协助管理或保护钱包地址，让程序看似具备实用价值，从而降低用户的警惕性。
+在这番看似友好的推销背后，实则是一场针对性极强的盗窃行动 —— 受害者只需一次粘贴操作的疏忽，账户内的交易资金就可能被悄悄转空。
+CloudSEK 的安全分析师在监控网络犯罪分子活跃的地下社区与 Discord 频道时，发现了这一攻击活动。
+在此次人工情报排查工作中，研究人员识别出该团伙伪造的
+RedLine Solutions
+虚假身份，并追溯到这款恶意软件的本源：一款由
+PyInstaller
+打包的 Python 基可执行程序。
+研究人员的分析证实，该程序并非传统的信息窃取类恶意软件，其攻击行为高度聚焦于单一目标：
+篡改与主流加密货币相关的剪贴板数据
+。
+此次攻击的危害性极大，原因在于其精准瞄准了用户
+注意力最薄弱
+的操作环节。许多直播博主与高频交易用户在复制粘贴冗长的钱包地址时，并不会逐一核对每一个字符。
+该恶意软件运行时
+无命令与控制通信流量
+，且仅占用极少的系统资源，因此能在设备中长期潜伏，伺机等待高价值的资金转账操作。
+从攻击者预置钱包地址关联的区块链交易记录来看，比特币、以太坊、索拉纳、狗狗币、莱特币及波场等主流加密货币，均已出现资产被盗的相关记录。
+感染机制与剪贴板劫持逻辑
+受害者运行
+Pro.exe
+后，恶意软件会在 Windows 系统的 **% APPDATA%** 目录下创建名为
+CryptoClipboardGuard
+的文件夹，并将自身添加至当前用户注册表的开机启动项中。
+这一操作能确保恶意软件随系统开机自动运行，在后台持续潜伏且
+无任何可视窗口
+。
+该可执行程序内置了独立的 Python 运行环境与经过混淆处理的字节码，即便目标设备未安装 Python 环境，程序仍能正常运行。
+程序启动后会进入高频检测循环，
+每秒约三次
+扫描用户的剪贴板内容。
+每当剪贴板内容发生变化，恶意软件会通过
+Base64 编码的正则表达式
+，对内容进行扫描，匹配各大主流加密货币的钱包地址格式。
+一旦检测到有效钱包地址，程序会立即将剪贴板内容替换为该加密货币对应的
+攻击者预置钱包地址
+，并将此次替换操作记录在 **% APPDATA%\CryptoClipboardGuard** 目录下的
+activity.log
+日志文件中。
+由于地址替换发生在
+复制与粘贴的间隙
+，大多数受害者直到发现资金转入错误的钱包，才会察觉地址被篡改 —— 而此时，资金转账操作已无法撤销。</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：anquanke    </footer>
+</body>
+</html>

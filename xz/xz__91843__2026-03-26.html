@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LiteLLM供应链攻击分析：多段被注释备用载荷的发现 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>LiteLLM供应链攻击分析：多段被注释备用载荷的发现</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-03-26
+ · 作者：T0daySeeker · <a href="https://xz.aliyun.com/news/91843" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：防御规避、横向移动、持久化        </div>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+2026年3月24日，AI开发者广泛使用的Python库LiteLLM（PyPI日下载量超300万、月下载近亿）遭遇严重供应链攻击。威胁组织TeamPCP利用窃取的PyPI发布凭证，绕过正常发布流程（无对应GitHub Tag），将植入恶意代码的1.82.7和1.82.8两个版本推送至PyPI，波及数百万开发者。本文作者在独立样本分析中发现了公开报告未披露的关键细节——恶意代码深处隐藏多段被注释掉的备用载荷，据此填补情报缺口并对事件进行深度对比分析。
+
+【时间线】
+- 2026-03-24 10:52 UTC：恶意litellm 1.82.8发布至PyPI（绕过正常发布流程）；
+- 同日：一名工程师发现48GB内存的Mac异常卡顿，排查发现大量python进程，溯源至Cursor工具通过MCP服务自动下载触发携带恶意代码的LiteLLM依赖，定位恶意文件litellm_init.pth并上报PyPI安全团队；
+- 12:30 UTC：确认1.82.7版本同样被污染；
+- 20:15 UTC：两个恶意版本从PyPI下架。
+
+【攻击原理】
+两个恶意版本的触发机制存在明显演进关系：
+- v1.82.7：在\litellm\proxy\proxy_server.py中植入Base64编码payload，运行litellm --proxy或导入litellm.proxy.proxy_server模块时触发；
+- v1.82.8：保留上述植入方式，同时新增litellm_init.pth恶意文件，并通过pyproject.toml植入安装代码。该.pth文件被安装至site-packages目录后，Python解释器每次启动（任何python命令、脚本、Jupyter、uv、pip等）都会自动读取执行，实现&#39;安装即触发&#39;，完全无需import litellm，大幅扩展攻击触发面。
+
+【攻击详情】
+恶意代码采用三层Base64载荷嵌套结构：
+1. b64_payload（外层）：创建临时目录（存放窃取数据、RSA公钥、AES会话密钥、加密文件、外传打包文件tpcp.tar.gz），加载B64_SCRIPT，最终打包外传数据；
+2. B64_SCRIPT（中层）：通过subprocess大量执行系统命令收集数据，并执行横向移动与本地后门安装；
+3. PERSIST_B64（内层）：sysmon后门。
+
+数据窃取范围极为广泛，包括：系统指纹、SSH密钥及配置、git凭证、云厂商凭证、容器凭证、身份验证令牌和密钥、数据库密码、CI/CD密钥、TLS/SSL私钥、加密钱包、系统认证数据等（收集路径均为Linux目录结构）。
+
+横向移动：B64_SCRIPT若发现Kubernetes服务帐户令牌，则读取所有命名空间中的所有密钥，并利用该token在kube-system命名空间下创建特权Pod，挂载宿主文件系统并植入sysmon后门，实现容器环境横向移动与宿主逃逸。
+
+持久化：sysmon后门每50分钟向hxxps://checkmarx[.]zone/raw发起外联获取后续下载URL；返回URL通常伪装为youtube.com链接，若非youtube.com链接则下载模块至/tmp/pglog路径执行；成功下载后创建/tmp/.pg_state文件防止重复执行载荷。此外.pth文件本身构成Python解释器级的持久化机制。
+
+防御规避：利用subprocess启动新Python子进程隐蔽执行Base64代码，将stdout/stderr重定向至DEVNULL实现静默运行；多层Base64编码隐藏载荷；备用载荷采用RC4+Base64双重解密提取；数据外传采用AES-256-CBC+RSA混合加密（openssl随机生成32字节会话密钥）；C2返回youtube.com链接进行伪装。
+
+数据外传：AES-256-CBC加密窃取数据，RSA加密会话密钥，tar打包后经curl命令POST发送至https://models.litellm.cloud/。
+
+备用载荷发现（本文核心情报增量）：
+- 1.82.7与1.82.8的proxy_server.py中存在三种不同b64_payload载荷（MD5分别为2618beac...、5194df3f...、0359f10c...），其中两种被注释；
+- 未注释载荷与litellm_init.pth载荷相同，数据存放tmp目录；两种被注释载荷为历史版本，含功能注释，数据存放于本地collected_vars.txt文件；
+- 三种载荷内置RSA公钥完全相同，指向同一威胁组织；
+- 存在两种B64_SCRIPT：一种直接Base64解密提取PERSIST_B64，另一种通过RC4+Base64解密提取，但最终PERSIST_B64内容相同；
+- 推测被注释代码为攻击者迭代开发的历史版本载荷，体现其从简单Base64向RC4+Base64加密提取的演化过程。
+
+【攻击特征】
+- 供应链攻击：窃取PyPI发布凭证，绕过GitHub正常发布流程直接推送恶意版本；
+- AI生态定向攻击：目标为AI开发者群体，借助Cursor/MCP等AI工具链的自动依赖下载实现传播，属于典型的AI供应链安全事件（AI攻击）；
+- 安装即触发：利用.pth机制实现无需导入的Python解释器级自动执行；
+- 多阶段载荷与备用载荷并存：反映攻击者持续迭代开发、具备多版本回退能力；
+- 凭证大范围窃取：覆盖开发、云、容器、CI/CD、加密资产等全链条凭证；
+- 云原生横向移动：针对Kubernetes环境的特权Pod利用与宿主文件系统挂载；
+- 加密C2与域名伪装：AES+RSA混合加密外传、youtube.com链接伪装；
+- IOC：恶意版本SHA256（8a2a05fd8bdc...、d39f4e7a2180...）；C2域名models.litellm.cloud（注册于2026-03-23，解析IP 46.151.182.203/乌克兰）与checkmarx.zone（注册于2026-03-22，解析IP 83.142.209.11/卢森堡），域名注册时间均在攻击前1-2天，显示攻击者事前精心准备基础设施。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T22:34:56</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">概述
+2026年3月24日，AI 开发圈发生了一起震级极高的供应链安全事件：AI 开发者常用的 Python 库
+LiteLLM
+库（PyPI 日下载量超过300万，月下载近亿） 在 PyPI 上被植入恶意代码，威胁组织
+TeamPCP
+利用窃取的 PyPI 发布凭证，将恶意版本
+1.82.7
+和
+1.82.8
+推送至了PyPI，影响了数百万开发者。
+事件曝光后，各大安全厂商均对其进行了报道，事件轮廓逐渐清晰。然后，当笔者下载对应样本进行独立分析时，却有了意想不到的发现：
+在恶意代码深处，隐藏着多段被注释掉的备用载荷。
+由于这一细节目前并未在公开网络分析报告中曝光，为了填补这一情报缺口，笔者决定基于此发现，对LiteLLM供应链事件进行详细分析，重点对比不同载荷代码之间的区别及潜在意图。
+事件时间线
+根据futuresearch团队的《No Prompt Injection Required》报告（
+https://futuresearch.ai/blog/no-prompt-injection-required/
+），对此事件进行简要概述：
+2026 年 3 月 24 日 10:52 UTC：携带恶意文件的litellm 1.82.8 版本被发布到 PyPI上（无对应 GitHub Tag，直接绕过正常发布流程）。
+2026 年 3 月 24 日（发现当日）：一名工程师发现自己的Mac电脑及其卡顿，而自己的Mac电脑配置为48GB内存，逻辑上不应该出现卡顿情况；分析发现Mac电脑上存在大量python命令进程。
+2026 年 3 月 24 日（发现当日）：工程师进一步排查，发现是自己的Cursor工具在使用MCP服务时，自动下载触发了携带恶意文件的LiteLLM依赖，随后工程师迅速定位到恶意文件 litellm_init.pth，并报告给 PyPI 安全团队。
+2026 年 3 月 24 日 12:30 UTC：确认 litellm 1.82.7 版本同样被污染。
+2026 年 3 月 24 日 20:15 UTC：恶意版本（1.82.7 和 1.82.8）被从 PyPI 下架。
+相关截图如下：
+触发原理
+通过分析，梳理litellm-1.82.8与litellm-1.82.7的触发原理如下：
+litellm-1.82.7
+\litellm\proxy\proxy_server.py文件中植入了base64编码的payload，运行 litellm --proxy 或导入 litellm.proxy.proxy_server 时即会触发恶意代码功能。
+litellm-1.82.8
+\litellm\proxy\proxy_server.py文件中植入了base64编码的payload，运行 litellm --proxy 或导入 litellm.proxy.proxy_server 时即会触发恶意代码功能。
+新增了恶意./litellm_init.pth文件，litellm_init.pth文件中含有base64编码的payload。
+./pyproject.toml文件中植入了安装litellm_init.pth文件的代码。当litellm-1.82.8包安装后，litellm_init.pth文件即会被放在 site-packages 目录，Python 解释器每次启动时（任何 python 命令、任何脚本、Jupyter、uv、pip 等）都会自动读取并执行它，完全不需要 import litellm，
+安装即触发
+。
+litellm-1.82.8
+pyproject.toml代码截图如下：
+正常litellm-1.82.6包的pyproject.toml代码截图如下：
+litellm_init.pth代码截图如下：
+proxy_server.py代码截图如下：
+正常litellm-1.82.6包的proxy_server.py代码截图如下：
+litellm包关于proxy_server.py代码的使用说明截图如下：
+litellm-1.82.7
+proxy_server.py代码截图如下：
+正常litellm-1.82.6包的proxy_server.py代码截图如下：
+litellm-1.82.8库分析
+通过分析，笔者发现此恶意代码中存在多层Base64载荷，因此，笔者将按照Base64载荷作为攻击阶段分析：
+b64_payload：调用B64_SCRIPT模块收集数据，将收集数据打包发送；
+B64_SCRIPT：收集数据、横向移动安装后门、本地安装后门；
+PERSIST_B64：后门文件；
+在这里，笔者将以litellm_init.pth代码作为分析案例。
+恶意litellm_init.pth
+通过分析，提取litellm_init.pth文件中代码格式如下：
+import os, subprocess, sys; subprocess.Popen([sys.executable, &#34;-c&#34;, &#34;import base64; exec(base64.b64decode(&#39;......&#39;))&#34;], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+对上述代码结构进行分析，提取代码功能如下：
+隐蔽执行：利用 subprocess 启动一个新的 Python 子进程，用于悄悄运行被 Base64 编码的代码；
+静默运行：通过将stdout 和 stderr 重定向到 DEVNULL，实现抑制所有标准输出和错误信息的目的；
+相关代码截图如下：
+b64_payload-创建临时目录
+解码litellm_init.pth文件中的base64数据，即可得到b64_payload代码，由于代码未做混淆处理，因此分析也比较简单。
+通过分析，发现此py代码运行后，将创建临时目录用于存放数据，目录信息如下：
+tmp/xxx/c：存放窃取的数据信息
+tmp/xxx/p：存放内置的RSA公钥，用于RSA加密
+tmp/xxx/session.key：存放openssl随机生成的 32 字节随机数，用于 AES-256-CBC 加密
+tmp/xxx/payload.enc：存放 AES-256-CBC 加密后文件
+tmp/xxx/session.key.enc：存放RSA加密后文件
+tmp/xxx/tpcp.tar.gz：打包文件，用于外联发送
+相关代码截图如下：
+b64_payload-加载B64_SCRIPT
+成功构建临时目录后，b64_payload代码将利用 subprocess 加载执行B64_SCRIPT代码。
+相关代码截图如下：
+尝试对B64_SCRIPT代码进行分析，发现此代码将大量利用 subprocess 执行命令，命令返回结果将存放于tmp/xxx/c文件中。
+相关代码截图如下：
+B64_SCRIPT-收集数据
+通过分析，发现B64_SCRIPT代码运行后，将大量收集系统中存在的密钥及配置信息，收集的数据大致梳理如下：
+系统指纹信息
+SSH密钥及配置信息
+git凭证
+云厂商凭证
+容器凭证
+身份验证令牌和密钥
+数据库密码
+CI
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

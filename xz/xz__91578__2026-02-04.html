@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CVE-2026-22777：ComfyUI-Manager 从CRLF注入到RCE链构造的详细分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>CVE-2026-22777：ComfyUI-Manager 从CRLF注入到RCE链构造的详细分析</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：CVE-2026-22777：ComfyUI-Manager CRLF 从注入到RCE链构造详细分析</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-02-04
+ · 作者：RootPrompt · <a href="https://xz.aliyun.com/news/91578" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">- 攻击事件背景：CVE-2026-22777 是 AI 图像生成平台 ComfyUI 生态中广泛使用的插件管理器 ComfyUI-Manager 的 CRLF 注入漏洞。ComfyUI 常以 --listen 模式部署并暴露 8188 端口的 HTTP 服务，ComfyUI-Manager 多个管理接口直接接受用户输入并写入配置文件，且部分接口无权限校验，构成从配置注入到远程代码执行（RCE）的完整攻击链。该漏洞属于 AI 应用生态组件（AI 供应链/基础设施）安全范畴，是针对 AI 平台管理面的典型攻击案例。
+- 时间线：影响版本为 ComfyUI-Manager &lt; 3.39.2 及 4.0.0–4.0.4；修复版本为 3.39.2、4.0.5 及之后版本；官方安全公告为 GHSA-562r-8445-54r2，修复提交为 f4fa394e0f03b013f1068c96cff168ad10bd0410；文章发布于 2026-02-04，属于漏洞披露后的深度复现与利用链构造分析。
+- 攻击原理：① CRLF 注入根因——后端将 HTTP GET 查询参数 value 直接经 ConfigParser 写入 config.ini，写入前未过滤 \r/\n/\x00 等控制字符；② 配置注入——config.ini 为行分隔 key=value 格式，攻击者在 value 中注入 \r（%0D）可将一次写入拆分为多行，插入全新的配置键值对，读取时被 ConfigParser 解析为独立配置项；③ RCE 链构造——注入 git_exe=/tmp/evil_script，重启服务使 setup_environment() 将其设为 GIT_PYTHON_GIT_EXECUTABLE 环境变量，再通过无权限校验的 /manager/queue/update_comfyui 路由触发 GitPython 的 remote.fetch()，底层实际执行被劫持的恶意脚本，实现 RCE。
+- 攻击详情：入口点为多个 /manager/* GET 路由（如 /manager/db_mode、/manager/preview_method、/manager/policy/component 等），参数为查询参数 value，全程无过滤；写入点为 manager_core.py 的 write_config()，经 configparser 写入 user/__manager/config.ini。完整利用三步：向 /manager/db_mode 注入 git_exe 配置 → 调用 /manager/reboot 使环境变量重新加载生效 → 访问 /manager/queue/update_comfyui 触发恶意脚本执行。路由选择上，/manager/queue/update_all 存在 is_allowed_security_level(&#39;middle&#39;) 权限检查，而 update_comfyui 无任何检查，成为理想触发点；攻击者不直接注入 security_level=weak，因 manager_migration.py 的 force_security_level_if_needed 会在旧版 ComfyUI 启动时强制重置为 strong，故采用 git_exe 底层劫持方案更稳定隐蔽。官方修复仅在 sink 点（write_config）对字符串值清洗 \r、\n、\x00，入口路由未做改动。
+- 攻击特征：针对以 --listen 暴露于网络的 AI 应用管理接口的未授权远程攻击，无需身份凭证；利用 ConfigParser 多行值写入特性差异——LF（%0A）会触发续行缩进无法形成新键，需用 CR（%0D）实现列首对齐的独立键值行，POC 需在 [&#39;\r&#39;, &#39; \n&#39;, &#39;\r\n&#39;] 三种分隔符中轮试以适配不同环境；恶意配置持久化于 config.ini，重启后仍生效，具备持久性；攻击链体现低权限入口 + 配置污染 + 无权限触发点的组合利用思路，兼具隐蔽性与稳定性。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T23:14:36</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>CVE-2026-22777：ComfyUI-Manager CRLF 从注入到RCE链构造详细分析</p>
+    <div class="analysis" style="white-space:pre-wrap;">0. 前言
+本篇文章继续来分析一下AI方面的漏洞，具体是ComfyUI-Manager的CVE-2026-22777漏洞。
+1. 漏洞简介
+ComfyUI-Manager 在处理来自 HTTP 查询参数的配置写入时，未对 CRLF 等控制字符进行过滤或规范化。在配置文件属于“行分隔的 key=value”格式时，攻击者可以通过在 value 中注入 `\r\n`，将同一次写入拆分为多行，从而插入新的配置项，最终再结合Git URL安装功能实现远程代码执行。
+1.1 核心成因
+后端将用户输入直接拼接为
+key=value
+写入配置文件
+未过滤 `\r` / `\n` 等控制字符
+结果是 value 的 CRLF 被解释为换行，造成跨行注入与新增配置键
+2. 漏洞概述
+漏洞编号
+：CVE-2026-22777
+漏洞类型
+：CRLF Injection
+影响组件
+：ComfyUI-Manager
+影响版本
+：
+&lt; 3.39.2
+或
+4.0.0–4.0.4
+修复版本
+：
+3.39.2
+、
+4.0.5
+及之后版本
+利用条件
+：接口需可被网络访问（常见于 ComfyUI 以
+--listen
+启动的部署）
+3. 环境搭建
+参考
+官方文档
+搭建环境，其中注意的是，需要安装有漏洞的版本的ComfyUI-Manager，我这里直接选择了
+3.39.1
+版本。搭建成功示例如下：
+4. POC构建与原理分析
+4.1 先把公告翻译成可验证的 3 个问题
+从安全公告中需要拆成 3 个可回答的问题：
+写入点在哪里
+：配置到底由谁写入？写入方式是什么（字符串拼接 / ConfigParser / JSON dump）？这里补充常见的写配置的方法有：
+字符串拼接：直接把
+key=value
+拼接到配置文件末尾
+ConfigParser：使用 Python 的 ConfigParser 模块写入配置项
+JSON dump：将配置项序列化为 JSON 字符串后写入文件
+而从安全公告中可以得知，该漏洞是通过ConfigParser写入配置的，并且最后保存到了
+config.ini
+文件中。
+入口点在哪里
+：哪些 HTTP 端点把“用户输入”写进配置（GET/POST、query/body、参数名是什么）？这里补充常见的写配置的入口的伪代码有：
+GET 参数：
+?key=value
+POST 参数：
+key=value
+在 body 中
+JSON 体：
+{&#34;key&#34;: &#34;value&#34;}
+这一点暂时从安全公告中获取不到，需要我们自己去代码中探索。
+怎么验证 PoC 是否成功
+：验证方法：
+检查配置文件是否新增了预期的配置项
+4.2：克隆官方源码并切换到漏洞版本进行分析
+克隆 ComfyUI-Manager 官方源码：
+git clone https://github.com/Comfy-Org/ComfyUI-Manager.git
+cd ComfyUI-Manager
+git fetch --tags
+git tag -l
+新建“漏洞分析”分支并切到有漏洞的版本（示例以 3.39.1 为例）：
+git switch -c vuln-3.39.1-analysis
+git checkout 3.39.1
+4.3 问题一：写入点在哪里
+结合官方安全公告和修复补丁信息，我们锁定漏洞位于配置文件的处理逻辑中。通过检索
+config.ini
+相关代码，可以确认：
+读取入口
+：prestartup_script.py 中使用
+configparser
+读取
+config.ini
+。
+# 读取入口代码：prestartup_script.py
+def read_config():
+    global default_conf
+    try:
+        import configparser
+        config = configparser.ConfigParser(strict=False)
+        config.read(manager_config_path)
+        default_conf = config[&#39;default&#39;]
+    except Exception:
+        pass
+写入入口
+：manager_core.py 中的
+write_config
+函数，同样使用
+configparser
+。
+结论
+：写入方式是 Python 的
+ConfigParser
+模块，目标文件是
+config.ini
+。
+# 写入入口代码：manager_core.py
+def write_config():
+    config = configparser.ConfigParser(strict=False)
+
+    config[&#39;default&#39;] = {
+        &#39;preview_method&#39;: manager_funcs.get_current_preview_method(),
+        &#39;git_exe&#39;: get_config()[&#39;git_exe&#39;],
+        &#39;use_uv&#39;: get_config()[&#39;use_uv&#39;],
+        &#39;channel_url&#39;: get_config()[&#39;channel_url&#39;],
+        # ... (其他配置项)
+        &#39;db_mode&#39;: get_config()[&#39;db_mode&#39;],
+    }
+
+    directory = os.path.dirname(manager_config_path)
+    if not os.path.exists(directory):
+        os.makedirs(directory)
+
+    with open(manager_config_path, &#39;w&#39;) as configfile:
+        config.write(configfile)
+官方补丁对比
+：
+结合官方补丁（commit
+f4fa394e0f03b013f1068c96cff168ad10bd0410
+）可以看出，修复方案正是针对这一写入点进行了增强。在调用
+config.write()
+之前，补丁增加了一段清洗逻辑，强制移除了所有字符串值中的特殊字符。
+# 修复后的 write_config 逻辑
+# Sanitize all string values to prevent CRLF injection attacks
+for key, value in config[&#39;default&#39;].items():
+    if isinstance(value, str):
+        config[&#39;default&#39;][key] = value.replace(&#39;\r&#39;, &#39;&#39;).replace(&#39;\n&#39;, &#39;&#39;).replace(&#39;\x00&#39;, &#39;&#39;)
+
+with open(manager_config_path, &#39;w&#39;) as configfile:
+    config.write(configfile)
+这段代码直接证明了漏洞
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

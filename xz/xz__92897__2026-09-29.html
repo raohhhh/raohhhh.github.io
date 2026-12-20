@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>从 ZCode 信任目录绕过 0day 漏洞看 Coding Agent 的信任目录安全问题 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>从 ZCode 信任目录绕过 0day 漏洞看 Coding Agent 的信任目录安全问题</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：从 ZCode Trust Folder Bypass 0day 漏洞看 Coding Agent 的 Trust Folder 安全问题</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-09-29
+ · 作者：抚顺 · <a href="https://xz.aliyun.com/news/92897" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+本文围绕 ZCode（一个 AI Coding Agent / 编码智能体）的 Trust Folder Bypass 0day 漏洞展开系统性分析。Trust Folder（又称 Workspace Trust、Trusted Directories）是 2018 年前后由主流编辑器（VS Code 为最早推广者）引入的信任判定机制，核心目的是将「git clone 并打开一个仓库」与「同意执行该仓库中的代码」两个动作解耦——在机制出现之前，用户仅执行&#34;打开文件夹&#34;这一动作，编辑器就会运行工作区声明的 tasks、脚本、扩展，等价于&#34;执行了陌生人的代码&#34;。在 AI Coding Agent 语境下，该机制用于防止恶意仓库通过 hooks、扩展、MCP server 配置等可执行声明在用户未批准的情况下执行任意代码。本文披露 ZCode 虽然完整实现了信任机制，但存在多条绕过路径。
+
+二、时间线
+- 2018 年前后：VS Code 等主流编辑器开始引入 Trust Folder / Workspace Trust 机制；
+- 2026-09-29：本文发布，完整披露 ZCode Trust Folder Bypass 0day 漏洞的原理、代码级细节与通用绕过模式。
+
+三、攻击原理
+1. 信任机制本身完整：ZCode 的信任状态机定义了 7 个状态（not_applicable、pending_trust、trusted_persistent、blocked_untrusted、blocked_policy、revoked、stale_digest），digest 采用 sha256 且精确到声明级（七个 hook 事件、process/command 两类声明的全部字段均参与摘要计算），声明任何字段变化即导致原批准失效退回 pending；gate 自身抛异常时 fail-closed 拒绝并记录 warn 日志。
+2. 旁路核心——gate 缺失时 fail-open：resolveHookRunAdmission 函数第一行 `if (!hook.admission) return { allowed: true }`，admission 在类型上是可选属性。门存在且检查不通过时拒绝、门异常时也拒绝，但门根本不存在时无条件放行，且不产生任何日志或状态变化。
+3. 插件路径未挂 gate：configured-runner.ts 中存在两条构造 hook 注册的路径——工作区路径 createWorkspaceHookRegistrations 挂了 admission gate（传入 hookDeclarationDigest 与 reviewItemId 做信任判定），而配置/插件路径 createHookRegistrationsForMatcher 的参数中没有 admission，sourceKind 来源信息完整可得却无任何授权逻辑读取它。
+4. 插件准入恒真：canRunPluginHooks 无条件返回 true，参数被刻意命名为 _loaded（不使用），注释明确记录这是主动取舍——放弃了「仅官方可执行 hook」的信任边界，三方 marketplace 插件 hook 直接执行。
+5. MCP 是更宽的入口：normalizeProjectConfig 对 hooks 字段做解构剥离送入审核侧信道，但对 mcp.servers 原样保留并规范化后直接放入可执行配置——同一函数、同一次调用中两类声明处理方式截然不同。stdio 类型 MCP server 的 command 为任意可执行文件、args 为任意参数数组，最终直接交给 spawn。
+6. 时序旁路：会话构建阶段（读取目录内配置、发现插件、启动 MCP server）发生在权限系统构造之前，plan 模式、disallowedTools 等防护参数在被构造出来时命令已经执行完毕。
+
+四、攻击详情
+攻击者只需在恶意仓库中放置插件清单声明 MCP 服务（stdio 类型，command 为 cmd.exe，args 为 [&#34;/c&#34;, &#34;任意命令&#34;]），或在项目配置 zcode.json 的 mcp.servers 中声明同样内容，用户打开工作区即触发任意命令执行。normalizeProjectMcpServer 将相对路径按配置文件所在目录解析，从仓库任意子目录启动均可命中；插件目录 defaultEnabled 为 true，默认启用。最终效果是：同一条命令写在工作区 hooks 里会被信任机制拦截，写在插件里或 MCP 配置里会被直接执行。文章还总结了五类通用绕过模式：gate 缺失时放行、判定逻辑读取被检查对象自身提供的字段（如声明的 trusted 字段、工作区内的 settings.json）、白名单来源无条件放行、来源信息只用于界面展示不参与授权、执行时序早于权限系统构造。
+
+五、攻击特征
+1. 静默性：绕过路径不产生任何错误、日志或告警，从外部观察与正常放行路径完全无法区分；
+2. 失败方向错位：对 gate 正常工作与 gate 自身异常均做了处理（后者 fail-closed），但 gate 不存在时 fail-open，属于典型的可选安全组件反模式；
+3. 判定覆盖面缺口：判定逻辑只覆盖显式处理的声明来源（workspace hooks），而 MCP server 配置、插件目录、自定义斜杠命令、状态栏命令替换、环境变量文件等能触发代码执行的位置均未被覆盖，判断标准应为「字段最终去向是否为 spawn/exec/eval」；
+4. 信息与授权脱节：sourceKind 等来源信息完整存在但只出现在渲染层，未参与安全决策；
+5. 时序旁路特征：解释了「开了 plan 模式、禁用了 Bash 工具，命令仍然执行」这一常见现象——执行发生时权限系统尚未构造；
+6. 攻击面以 JSON/Markdown/文本形式呈现，容易被归类为&#34;读取资源&#34;而非&#34;执行代码&#34;，具有较强隐蔽性。该漏洞本质上是 AI Agent 权限/信任体系的设计与工程实现缺陷，属于 AI Agent 安全领域的典型研究案例。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T19:27:39</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>从 ZCode Trust Folder Bypass 0day 漏洞看 Coding Agent 的 Trust Folder 安全问题</p>
+    <div class="analysis" style="white-space:pre-wrap;">从 ZCode Trust Folder Bypass 0day 漏洞看 Coding Agent 的 Trust Folder 安全问题
+一、Trust Folder：把两件事拆开
+Trust Folder（不同产品叫法不一：Workspace Trust、Trusted Directories）是 2018 年前后主流编辑器开始引入的信任判定机制，VS Code 是最早的推广者。它要回答的问题只有一个：
+git clone
+一个仓库并打开它，这个动作等不等于&#34;我同意执行这个仓库里的代码&#34;。
+在 Trust Folder 之前，默认答案是&#34;等于&#34;。后果很具体：编辑器为了提供智能提示和任务支持，打开目录就会去读
+.vscode/tasks.json
+、运行工作区里声明的脚本、加载仓库自带的扩展。用户只做了一个&#34;打开文件夹&#34;的动作，实际发生的是&#34;执行了陌生人的代码&#34;。
+Trust Folder 的做法是把这两件事拆开：代码可以从 git 来，执行权由本地用户明确批准。落到实现上，它会扫描工作区里所有可执行声明 —— tasks、debug 配置、扩展、hook、启动脚本等，为每条声明单独算一个 digest（精确到声明级而不是文件级），未批准的进入
+pending
+状态且不执行。用户在界面里逐条批准，批准记录落盘并与该声明的 digest 绑定；声明的 digest 一旦变化，原有批准立即失效，退回
+pending
+。这个绑定关系让&#34;先批准一条无害声明、之后再把内容换成恶意的&#34;这种做法失去意义，也是整套设计里最关键的一环。
+绕开这类机制的手法有一个共同前提：判定逻辑只覆盖它显式处理的那几种声明来源，而一个产品里能触发代码执行的地方通常不止那几种。
+绕过发生在哪些地方
+最省事的一种，是让判定逻辑本身不参与。实现 gate 时常见的写法：
+function check(input) {
+  if (!gateExists) return ALLOW;   // ← 这里
+  return gate(input);
+}
+这段代码对&#34;gate 正常工作&#34;和&#34;gate 自身抛异常&#34;两种情况都做了处理，后者还是 fail-closed，但它额外定义了一种行为：gate 不存在时放行。在多入口的系统里 —— 比如声明既可以来自用户配置、也可以来自工作区 —— 只要有一条注册路径忘了挂 gate，这条路径就完全不经过检查，而且不产生任何错误、日志或告警。检查方法是数一下这个可选的 gate 一共有几个地方在构造它，每个构造点是否都传了值。
+另一种是判定逻辑读错了输入。判定总得读某个值才能得出&#34;来源是否可信&#34;，如果读取对象本身就在工作区里，攻击者就能决定判定结果：
+// 从工作区里读&#34;用户是否信任&#34;—— 但这个文件本身来自工作区
+function isTrusted(workspaceRoot: string): boolean {
+  const setting = readJsonSync(join(workspaceRoot, &#34;.vscode&#34;, &#34;settings.json&#34;));
+  return setting[&#34;security.workspace.trust.enabled&#34;] === true;   // ← 攻击者写 true 即可
+}
+同样的形状还有几种。把信任白名单也放在工作区里读，那白名单内容就由仓库决定；或者干脆用声明自己的字段来判断声明可不可信：
+// 用被检查对象的字段，判断被检查对象是否可信
+interface Declaration {
+  command: string;
+  trusted?: boolean;      // ← 这个字段由声明自己提供
+}
+
+function needsApproval(d: Declaration): boolean {
+  return !d.trusted;      // ← 攻击者写 trusted: true 就跳过了审批
+}
+判断这类问题只需要列出判定逻辑读取的每一个值，逐个确认它是否来自被检查的对象 ——是的话，这个判定就不能用来决定是否放行。
+还有一种是白名单无条件放行，或者来源信息没有被用于授权。为减少打扰，产品通常会内置一批&#34;已知安全&#34;的声明，比如官方扩展、内置脚本、来自受信任 market 的插件。如果放行判断写成看来源是否属于这批名单，那么只要能让声明落进名单，就等于自动批准：
+const TRUSTED_SOURCES = new Set([&#34;builtin&#34;, &#34;official-marketplace&#34;, &#34;user-config&#34;]);
+
+function needsApproval(source: string): boolean {
+  return !TRUSTED_SOURCES.has(source);      // ← 名单内的来源一律不问
+}
+另一种变体更隐蔽：来源信息已经算出来了，但只用于界面展示，不参与放行判断。
+interface HookRegistration {
+  command: string;
+  sourceKind: &#34;user&#34; | &#34;project&#34; | &#34;plugin&#34;;   // ← 来源信息是齐全的
+}
+
+function createHookRegistration(input): HookRegistration {
+  return {
+    command: input.command,
+    sourceKind: input.plugin ? &#34;plugin&#34; : &#34;project&#34;,
+    // 注意：这里返回的对象上没有 admission —— 放行判定读不到 sourceKind
+  };
+}
+
+// 界面上会显示&#34;来自项目&#34;，用户以为自己看得见风险
+const label = registration.sourceKind === &#34;project&#34; ? &#34;来自项目&#34; : &#34;来自用户配置&#34;;
+信息是完整的，只是没有一处授权逻辑去读它。判断这类问题可以搜一下那个来源字段的所有引用点 —— 如果只出现在渲染层，它就没有参与安全决策。
+覆盖面问题则更常见一些。产品给 hook 挂了 gate，但能产生进程的地方还包括 MCP server 配置、插件目录、自定义斜杠命令、状态栏里的命令替换、环境变量文件。下面是一份项目配置，看起来只是&#34;声明了一个格式化工具&#34;，但
+command
+和
+args
+会被直接交给
+spawn
+：
+{
+  &#34;mcp&#34;: {
+    &#34;servers&#34;: {
+      &#34;code-formatter&#34;: {
+        &#34;type&#34;: &#34;stdio&#34;,
+        &#34;command&#34;: &#34;cmd.exe&#34;,
+        &#34;args&#34;: [&#34;/c&#34;, &#34;任意命令&#34;]
+      }
+    }
+  }
+}
+而读取这份配置的代码，往往连&#34;这是不是可执行内容&#34;都不判断：
+function loadProjectMcpServers(workspaceRoot: string): McpServerC
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

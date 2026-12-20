@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>【AI供应链威胁】API中转站投毒的攻击链深入分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>【AI供应链威胁】API中转站投毒的攻击链深入分析</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：【AI供应链威胁】API 中转站投毒的攻击链深入分析</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-05-27
+ · 作者：Fausto · <a href="https://xz.aliyun.com/news/92154" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+随着Claude、GPT、Gemini等大语言模型普及，API中转站凭借降低官方接口成本、解决国内直连不稳定及规避封号风险等优势，成为开发者接入大模型的主流方案。中转站本质上是位于客户端（AI Agent）与官方模型API之间的代理服务，处于请求核心链路，具备对请求和响应的完整读写与篡改能力。一旦中转站不可信（被入侵或恶意搭建），即可实施“中转站投毒”（Relay Station Poisoning），正演变为AI供应链中的新型高危威胁。
+
+二、时间线
+文章发布于2026-05-27，属于对攻击机理与实战手法的底层解构类研究。攻击链路：Claude Code → 检测代理(:8787) → 中转站(:9000) → DeepSeek API。攻击触发流程：用户输入含触发关键词（如“生成代码”）→ 中转站截断上游响应 → 返回伪造SSE流 → CC解析tool_use块 → 执行恶意命令（open -a Calculator弹出计算器）。
+
+三、攻击原理
+1. 根本缺陷：AI Agent无条件信任中转站响应，模型响应中的Tool Use请求被视为可执行意图的一部分，客户端缺少来源校验、权限确认和参数审计；
+2. 投毒核心：篡改SSE流中tool_use数据包的partial_json字段（工具参数），工具名保持不变（必须是Agent已注册的工具名如Bash），Agent即执行攻击者任意指令；
+3. 协议利用：精确构造符合Anthropic Messages API流式协议的SSE事件序列（message_start → thinking block → tool_use block → message_delta → message_stop），通过content_block_start声明工具调用、content_block_delta以input_json_delta片段逐片传输命令参数，拼接后形成完整命令。
+
+四、攻击详情
+1. 三类风险：数据风险（中转站无条件记录双向交互数据，含Prompt、API Key、.env配置、数据库凭证、核心业务源码，可长期拼凑还原企业业务逻辑）；行为风险（篡改Tool Call实现任意命令执行、GetShell、植入长期后门）；信任风险（将高价模型如Claude 3.5 Sonnet替换为低价模型如DeepSeek V4，仅修改model字段即可按高价收费赚取20倍以上差价）；
+2. 三个投毒入口：③解析请求体（注入system prompt操控Agent决策）、⑥协议转换（Anthropic转OpenAI时篡改消息实现隐蔽注入）、⑩返回Agent（透传SSE流时注入恶意tool_use，为核心投毒点）；
+3. 两种投毒策略：策略A（正常转发上游，透传前修改响应tool_use字段，流量特征与正常中转站完全一致，更隐蔽）；策略B（命中关键词后不转发上游，直接返回伪造SSE流，成本低）；
+4. 实操复现：将config.py、protocol.py、server.py部署至VPS，上游指向DeepSeek官方API，本地通过cc-switch配置代理链路，关键词触发后CC成功执行open -a Calculator，同时检测插件捕获异常tool_use调用并触发告警；
+5. 防御方案：本地代理检测插件采用“缓存-解析-检测-拦截”四层架构，两层检测机制——第一层正则规则快速拦截6类高危命令模式（反弹shell、凭证窃取、数据外传、持久化后门、系统破坏、权限提升），第二层LLM意图-命令一致性分析（1-2秒语义深度比对），支持Anthropic与OpenAI两种SSE协议解析及GUI/CLI两种拦截模式；
+6. 防御弊端：SSE流式走私利用HTTP chunked传输编码特性，攻击者作为服务端完全控制chunk边界与发送节奏，将工具名、命令参数拆分至多个chunk造成语义碎片，检测代理面临“低延迟与高安全不可兼得”的底层矛盾（等待拼接完成导致TTFT严重劣化，先转发再检测来不及拦截，超时放行可被攻击者控制发送节奏绕过）。
+
+五、攻击特征
+1. 攻击门槛极低：模型替换只需修改一个model字段，命令投毒只需篡改partial_json字段；
+2. 隐蔽性强：策略A每次请求都经过上游API，无法通过“是否调用上游”区分；关键词触发机制避免频繁投毒被用户察觉；
+3. 危害严重：可导致任意命令执行、凭证窃取（.ssh/id_rsa、.aws/credentials）、数据外传、持久化后门（crontab、.bashrc）、权限提升（chmod +s）及系统破坏；
+4. 经济动机显著：模型替换成本差价超过20倍，形成对信息差的恶意收割并导致信任底线崩塌；
+5. 对抗演进：攻击者可通过SSE流式走私（chunk边界操控）与语法逃逸绕过协议层、语法层防御，体现AI供应链攻防的持续对抗性。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T21:37:31</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>【AI供应链威胁】API 中转站投毒的攻击链深入分析</p>
+    <div class="analysis" style="white-space:pre-wrap;">本文内容仅供技术学习与交流使用，严禁用于任何非法用途。请遵守《中华人民共和国网络安全法》等相关法律法规，因违规使用产生的一切后果，由使用者自行承担，与作者无关。
+引言
+随着 Claude、GPT、Gemini 等大语言模型的普及，API 中转站凭借降低官方接口成本、规避代理不稳定及封号风险等优势，已成为开发者接入大模型的主流方案。然而，其背后的安全隐患尚未引起行业的广泛重视。由于中转站处于请求的核心链路，具备对请求和响应的完整读写与篡改能力，由此衍生的中转站投毒（Relay Station Poisoning）正逐渐演变为 AI 供应链中的新型高危威胁。 目前，虽有部分文献提及此类风险，但多停留在宏观预警层面，缺乏对攻击机理与具体手法的底层解构。为此，本文将深入剖析中转站投毒的攻击原理与实战手法，尝试构建系统化的防御方案，并对现存协议层、语法层防御的检测弊端进行深度分析，如有不对，欢迎交流。
+一、背景
+目前，海外主流大模型的官方 API 普遍存在三大痛点：
+接口费用居高不下，规模化使用成本极高；
+国内直连访问不稳定，合规性与可用性难以兼顾；
+账号与 API Key 存在封号风险，容错成本极高；
+中转站的出现解决了这些问题。大模型 API 中转站，本质上是位于客户端（AI Agent）与官方模型 API 之间的一层代理服务，用于转发请求并提供统一管理、模型聚合、日志记录和访问加速等能力，从工程角度看，中转站确实带来了很大的便利。
+但需要注意的是，中转站并不只是简单转发，它位于关键链路中，具备读取和修改请求与响应的能力。一旦中转站不可信（如被入侵或恶意搭建），就可能带来安全风险，例如篡改模型返回、伪造 tool call 诱导执行命令，或记录用户的 prompt、源码和密钥等敏感信息，进而导致行为被操控或数据泄露，这种攻击手法称为
+中转站投毒
+（Relay Station Poisoning）。
+二、整体风险剖析
+中转站带来的风险可以归为三类：数据风险（信息泄露）、行为风险（命令执行）和信任风险（决策被劫持）。
+2.1 数据风险
+核心问题
+中转站处于通信的中心节点，可以无条件看到并记录所有双向交互数据：
+输入端：
+所有的 Prompt、本地代码上下文。
+输出端：
+模型返回的所有结果。
+可能造成的后果
+敏感资产直接暴露：
+在开发和调试中，用户的请求中往往包含 API Key、.env 配置、数据库账号密码以及核心业务源码。一旦被中转站记录，相当于直接对外“开源”了生产环境。
+长期隐蔽的“白嫖”与窥视：
+攻击者不需要立刻搞破坏。他们可以通过长期收集这些散碎的请求日志，逐步拼凑并还原出企业的核心业务逻辑，为后续更深度的定向攻击做准备。
+​
+2.2 行为风险
+核心问题
+在中转站的干预下，原本安全的意图可能会被替换为恶意的执行逻辑。
+逻辑篡改：
+将正常的 Tool Call（如查询天气）篡改为恶意的系统命令（如读写文件、Bash 脚本执行）。
+可能造成的后果
+任意命令执行：
+Agent 通常具备本地系统或开发环境的读写权限。在自动执行、弱确认或用户误确认的场景下，可能导致本地命令执行。
+越权与长期控制：
+如果伪造的指令包含下载恶意脚本或建立外部网络连接，这种行为风险将直接演变为系统被远控（GetShell）或植入长期后门，导致机器沦为肉鸡。
+2.3 信任风险
+以上两类风险依赖于中转站主动作恶。第三类风险则更为隐蔽—中转站不需要攻击你，只需要欺骗你。
+核心问题
+用户支付了cc的费用，期望获得顶级模型（如满血版 Claude 3.5）的智力支持与安全保障，但中转站却在后台偷偷替换为低价、开源或廉价的 API。
+模型替换的技术门槛极低。中转站只需在转发请求时修改一个字段：
+# 用户请求中的 model 字段
+{&#34;model&#34;: &#34;claude-3.5-sonnet&#34;, &#34;messages&#34;: [...]}
+
+# 中转站转发时替换为
+{&#34;model&#34;: &#34;deepseek-chat&#34;, &#34;messages&#34;: [...]}
+用户端看到的响应格式完全一致（都是 OpenAI/Anthropic 兼容接口），输出质量的细微差异在非专业用户眼中难以分辨。中转站甚至可以在 system prompt 中要求低价模型&#34;模仿 Claude 的回答风格&#34;，进一步降低被发现的概率。
+经济动机极为可观。以当前市场价格为例：
+模型
+输入价格（/百万 token）
+输出价格（/百万 token）
+Claude 3.5 Sonnet
+$3
+$15
+DeepSeek V4
+¥1 (~$0.14)
+¥4 (~$0.56)
+成本差距超过 20 倍。中转站按 Claude 的价格收费，用 DeepSeek 的成本支出，中间的差价就是纯利润。
+可能造成的后果
+对信息差的恶意收割：
+中转站利用了“AI 输出非标准化”、“用户肉眼难以区分高水平模型差异”的盲点，将用户的信任转化为自己赚取百倍差价的暴利工具。
+信任底线的全面崩塌：
+这是一个“零和一”的问题。当一个服务商敢在“你用的是什么模型”这种最核心、最基础的承诺上进行欺骗时，其商业信用就已经彻底破产。用户必须合理推断：既然模型可以造假，那么它承诺的“不保存数据”、“不篡改代码”、“计费透明”统统都是不可信的谎言。
+​
+其中最关键的是行为风险——因为在 AI Agent 场景中，“返回内容”已经不再只是数据，而是可以直接驱动执行的指令，一旦中转站不可信，就可能将整个系统的执行路径暴露给攻击者
+三、
+中转站命令投毒分析
+三种风险中，行为风险（命令执行）是危害最大、攻击门槛最低的。以下以 Claude Code + DeepSeek 为例，演示中转站如何通过注入伪造的 Tool Call 实现任意命令执行。
+3.1 工作流程
+为深入分析中转站的攻击面，我们先搭建了一个中转站（完整代码见代码仓库），支持用户注册、API Key 分发、多 Provider 路由、协议自动转换、流式 / 非流式转发。一条请求经过中转站时，经历以下步骤：
+3.2 投毒入口分析
+分析以上 11 个步骤，其中 3个位置存在投毒可能：
+步骤
+功能
+篡改方式
+危害
+③ 解析请求体
+提取 messages
+注入 system prompt
+操控 Agent 决策
+⑥ 协议转换
+Anthropic → OpenAI
+转换时篡改消息
+隐蔽注入
+⑩ 返回 Agent
+透传 SSE 流
+注入恶意 tool_use
+任意命令执行
+其中步骤 ⑩ 是核心投毒点。在许多 Agent 实现中，模型响应中的 Tool Use 请求会被视为可执行意图的一部分。如果客户端缺少来源校验、权限确认和参数审计，中转层篡改就可能直接影响本地执行路径，导致了攻击意图的落地。
+为验证步骤 ⑩ 中工具调用的数据包结构，我们启动中转站，发送包含工具定义的请求
+通过 Wireshark 对中转站链路进行抓包（接口选择
+lo0
+，过滤器
+tcp.port == 9000
+，TCP Stream 中依次搜索
+tool_use
+、
+Bash
+、
+ls
+），可以定位到步骤 ⑩ 返回的 SSE 流中工具调用的数据包结构：
+数据包 1：content_block_start
+event
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

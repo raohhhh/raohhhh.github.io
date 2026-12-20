@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>针对浏览器Cookie和密码提取的免杀研究 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>针对浏览器Cookie和密码提取的免杀研究</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-09-11
+ · 作者：AabyssZG · <a href="https://xz.aliyun.com/news/92813" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：防御规避        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">该文章虽原始标签为&#34;二进制安全&#34;，但其核心主题是红队实战中的免杀技术研究，即如何绕过EDR/杀软的检测完成浏览器凭据窃取，与标签库中主机安全类的&#34;防御规避&#34;高度匹配。
+
+**攻击事件背景**
+文章作者为AabyssZG，首发于国家网络空间安全云社区。背景是实战攻防对抗中的内网渗透场景：个人主机浏览器中保存了大量重要凭据（堡垒机、云管理平台、企业面板、OA后台等），在通过钓鱼或域控下发拿到主机权限后，目标机器安装了EDR且无法远程操控鼠标，需要无痕提取浏览器Cookie与密码。直接诱因是某群友在渗透中遇到目标凭据受2FA保护只能提取Cookie、且魔改开源项目均被EDR拦截的实战需求。
+
+**时间线**
+- Chrome 80之后：全面转向v10加密方案（DPAPI保护主密钥）
+- Chrome 127（2024年7月）起：Windows平台引入v20 App-Bound Encryption（应用绑定加密）
+- 文章发布于2026-09-11，工具已可在360、火绒、深信服EDR等环境下稳定作业
+
+**攻击原理**
+Chromium系浏览器将Cookie、密码等敏感数据写入SQLite文件（Cookies、Login Data），encrypted_value字段带v10/v20前缀标识加密方案。v10方案中主密钥经Windows DPAPI保护，但DPAPI只绑定&#34;机器+用户&#34;而不区分同用户下的进程，任何以该用户身份运行的程序均可调用CryptUnprotectData解出密钥；v20（ABE）则将密钥解密链条绑定到浏览器进程内的IElevator COM服务及官方安装路径哈希。作者的核心思想是&#34;密钥与数据分离采集，解密在任意机器完成&#34;，通过三个解耦的Go项目形成完整链路。
+
+**攻击详情**
+1. BrowserKeysDump（密钥采集）：v10密钥直接用CryptUnprotectData解密得到32字节AES-256主密钥；v20密钥则采用反射式注入——以CREATE_SUSPENDED挂起启动浏览器（临时--user-data-dir隔离），解析payload PE导出表定位Bootstrap偏移，预填导入地址槽（LoadLibraryA/GetProcAddress/VirtualAlloc等），将payload写入浏览器进程RWX内存后恢复主线程，通过CreateRemoteThread远程执行Bootstrap，由浏览器进程内的IElevator COM代为解密，再通过ReadProcessMemory从scratch区读回32字节主密钥。
+2. BrowserDataCopy（数据采集）：针对浏览器对SQLite文件施加的独占锁（ERROR_SHARING_VIOLATION），先常规复制失败后，通过NtQuerySystemInformation(SystemHandleInformation)枚举全系统句柄，OpenProcess(PROCESS_DUP_HANDLE)+DuplicateHandle将浏览器已打开的文件句柄复制到当前进程（共享同一FILE_OBJECT从而绕过共享模式限制），再用CreateFileMapping+MapViewOfFile+RtlMoveMemory文件映射读取（避免ReadFile移动共享文件指针干扰浏览器），并伴生复制-wal/-shm文件获取WAL模式下的最新数据。
+3. BrowserDataRestore（离线解密）：纯标准库实现，密钥以静态方式注入（keys.json），解密不再依赖目标机器的DPAPI/ABE，按v10/v11/v20前缀分发选择AES-256-GCM或AES-128-CBC解密，支持password、cookie、history、download、bookmark、creditcard、extension七类数据还原。
+
+**攻击特征**
+- 免杀/防御规避导向明确：标题即强调&#34;免杀&#34;，工具经实测可稳定绕过360、火绒、深信服EDR等终端防护；
+- 三工具解耦架构降低单点行为特征，密钥导出、数据复制、解密分离执行，最小化目标机器上的敏感操作；
+- 采用进程注入（RWX内存写入+远程线程执行）这一EDR高度敏感的技术路径，并通过30秒等待超时+进程存活状态（STILL_ACTIVE=259）判断是否被EDR/AV拦截；
+- 句柄复制+文件映射绕过独占文件锁，避免直接文件访问引发的告警；
+- 使用Golang开发，通过LazyProc动态解析API地址，注入前预填IAT槽位使payload无需系统加载器即可运行；
+- 攻击面向内网横向场景（凭据窃取为后续横向移动提供弹药），但文章本身聚焦于凭据提取与免杀技术，未涉及横向移动的具体实施。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-19T19:36:40</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">本文首发于国家网络空间安全云社区，作者AabyssZG
+1# 概述
+在实战攻防对抗的过程中，面对的不仅仅只有服务器，还有内网海量的个人主机。而浏览器又作为个人主机重要的日常工作、运维以及娱乐的软件，保存了许多重要网站凭据（如堡垒机、云管理平台、企业面板、OA后台等）。
+在实际内网渗透过程中，拿到个人主机的权限（如钓鱼、域控下发）后，个人主机大部分还无法操控鼠标（无RDP服务且会引发目标警觉）以及安装终端防护软件，如何无痕实现针对浏览器中保存的Cookie和账户密码的提取和还原，便成为内网渗透必不可少的一环。
+最近就有一个黑暗大门的群友找到我，表示最近在内网渗透过程中，有个重要的凭据存在运维的浏览器中，而目标账号密码又有2FA验证，只能提取Cookie尝试，而该机器上面又安装了EDR，尝试寻找并魔改了一些开源项目都被EDR拦截，想要找我来实现这一个目的。
+接到这一个需求后，我自己也在逐步摸索，最终我通过Golang搞定了：
+BrowserDataOut
+是一套面向 Chromium 系浏览器（Chrome、Edge、Brave、Opera、360、QQ 等）数据取证/恢复的 Windows 工具链，由三个独立可编译的 Go 项目组成。
+项目
+角色
+一句话说明
+BrowserKeysDump
+采集密钥
+在目标机器上导出浏览器主密钥（v10/v20）为
+keys.json
+BrowserDataCopy
+采集数据
+浏览器运行期间复制被独占锁定的
+Cookies
+、
+Login Data
+等关键文件
+BrowserDataRestore
+离线解密
+用
+keys.json
+在任意机器上解密复制的数据，输出分类 JSON
+本项目已经提供给不少群友用作测试，目前已经能够稳定在多个杀软和EDR环境下开展作业，如360、火绒、深信服EDR等等。
+三个项目
+解耦、可独立运行
+，通过统一的数据格式（
+keys.json
++ archive 目录布局）无缝衔接，形成一条完整链路：
+核心思想是
+&#34;密钥与数据分离采集，解密在任意机器完成&#34;
+：
+密钥（v10 DPAPI / v20 ABE）都绑定在原机器上，必须在原机器导出；
+数据文件（SQLite / JSON）可能被运行中的浏览器独占锁定，需要用特殊手段复制出来；
+解密只依赖&#34;密钥 + 数据&#34;，两者同源即可在分析机离线完成。
+本项目工具涉及的技术栈如下：
+注：本文为笔者在实战过程中写出的随笔，部分思维导图和技术结论出自Kimi大模型，如有错误或者疏漏，欢迎各位师傅指正！
+2# BrowserKeysDump：如何拿到密钥
+以Chromium为内核的浏览器会把 Cookie、密码、支付信息等敏感数据写入本地SQLite文件（如
+Cookies
+、
+Login Data
+），在这些SQLite文件的
+encrypted_value
+字段前，会加 3 字节前缀
+v10
+或
+v20
+，表示后面这段密文是用哪套 os_crypt 方案加密的。
+真正的密钥则放在用户数据目录下的
+Local State
+（JSON 文件）的
+os_crypt
+字段里：
+v10 →
+os_crypt.encrypted_key
+v20 →
+os_crypt.app_bound_encrypted_key
+（以
+APPB
+开头）
+Chrome 80 之后全面转向 v10，Chrome 127（2024 年 7 月）起在 Windows 上引入 v20，即
+App-Bound Encryption（应用绑定加密）
+。
+v10/v11/v20密钥的区别如下：
+版本
+载体
+加密算法
+绑定范围
+用途
+v10
+Local State
+中
+os_crypt.encrypted_key
+，前缀
+DPAPI
+DPAPI（Windows 用户密钥）
+Windows 用户/机器
+密码、Chrome &lt;127 的 Cookie
+v11
+Linux 下 keyring 派生
+AES-128-CBC
+Linux 用户会话
+Linux 密码（本工具为 Windows 专用，不处理）
+v20
+Local State
+中
+os_crypt.app_bound_encrypted_key
+，前缀
+APPB
+App-Bound Encryption（浏览器进程内
+IElevator
+COM 解密）
+浏览器安装（Chrome 127+）
+Chrome/Edge 127+ 的 Cookie
+浏览器把加密字段以统一格式存储：
+2.1 v10密钥：DPAPI 解密
+数据层
+：统一是 AES-256-GCM（AEAD），密文布局为
+v10 ‖ 12字节nonce ‖ 密文+16字节GCM校验tag
+，base64 后入库。
+密钥层
+（各平台不同）：
+Windows
+：
+encrypted_key
+是 base64(&#34;DPAPI&#34; + DPAPI加密后的32字节随机key)，用当前用户的
+CryptUnprotectData
+解出主密钥。
+macOS
+：主密钥存在 Keychain 的 &#34;Chrome Safe Storage&#34; 条目里。
+Linux
+：优先走 GNOME Keyring / KWallet，取不到时回退到固定参数：口令
+&#34;peanuts&#34;
++ 盐
+&#34;saltysalt&#34;
+，PBKDF2-HMAC-SHA1 迭代 1 次派生 16 字节 key，用
+AES-128-CBC
+加密（这是 v10 在 Linux 上的特殊之处）。
+漏洞本质
+：DPAPI 只把数据绑定到&#34;机器 + 用户&#34;，
+不区分同用户下的进程
+——任何以你身份运行的程序都能调
+CryptUnprotectData
+把 key 解出来，这也是各种 cookie 窃取工具的惯用路径。
+Chromium 把主密钥放在
+Local State
+的
+os_crypt.encrypted_key
+中，外层由 Windows DPAPI 保护：
+// 去掉 &#34;DPAPI&#34; 前缀后交给 Windows CryptUnprotectData 解密
+func decryptDPAPI(ciphertext []byte) ([]byte, error) {
+    var out dataBlob
+    r, _, err := procCryptUnprotectData.Call(
+        uintptr(unsafe.Pointer(newBlob(ciphertext))),
+        0, 0, 0, 0, 0,
+        uintptr(unsafe.Pointer(&amp;out)),
+    )
+    if r == 0 {
+        return nil, fmt.Errorf(&#34;CryptUnprotectData: %w&#34;, err)
+    }
+    defer procLocalFree.Call(uintptr(unsafe.Pointer(out.pbData)))
+    return out.bytes(), nil
+}
+结果是一个
+32 字节 AES-256 主密钥
+；
+DPAPI 由当前 Windows 用户主密钥解密，
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>
