@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI下红队安全工具开发及对接（大模型+MCP）实践 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>AI下红队安全工具开发及对接（大模型+MCP）实践</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：AI 下红队安全工具开发及对接（大模型+MCP）实践</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-27
+ · 作者：wsece · <a href="https://xz.aliyun.com/news/91435" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">本文并非针对特定攻击事件的分析报告，而是一篇AI赋能红队工具开发的技术实践文章，核心主题是通过MCP（Model Context Protocol，AI Agent核心协议）将Metasploit渗透测试框架接入大语言模型，构建由自然语言驱动的自动化攻击Agent，与标签库中&#39;AI Agent安全&#39;高度匹配。
+
+【背景】文章提出AI时代红队开发范式的转变：开发者无需纠结代码语法细节，学习重点转向理解核心概念与机制细节（如UAC绕过原理、COM接口、Token复制、内存执行权限机制等），具体编码交由AI完成。AI的核心作用是补充开发者未掌握的细节，而非实现从0到1的创造。
+
+【攻击原理与技术细节】
+1. Shellcode加载器（AI辅助生成示例）：通过分层提问让AI生成Go语言加载器，核心机制为调用kernel32.dll的VirtualAlloc（0x3000+0x40，即可读写执行权限）分配RWX内存→经unsafe.Pointer将x64汇编字节码拷贝至内存→CreateThread创建线程执行→WaitForSingleObject等待完成。文章指出AI直接以0x40权限分配内存易被杀毒软件检测（涉及免杀/防御规避考量），并强调内存权限等机制细节是精准提问的关键。
+2. 提权相关概念：提及Bypass UAC（COM接口、Token复制）、窃取winlogon等高权限进程TOKEN挂载至构造的进程结构体以创建SYSTEM权限cmd、meterpreter的getsystem等权限提升路径。
+3. MCP+Metasploit集成架构：通过pymetasploit3的MsfRpcClient连接MSF的msgrpc插件RPC服务（默认绑定127.0.0.1:55552），使用FastMCP将Python函数注册为@mcp.tool()工具，在Kali的VSCode Cline插件中配置cline_mcp_settings.json，实现大模型自动调用工具函数执行MSF命令。
+
+【开发与优化时间线】
+- 初始版本仅有run_command()函数：每次调用生成新cid、执行后立即销毁console会话，导致会话状态丢失（测试1中监听器创建成功但jobs列表为空）。
+- 优化思路1：将多命令拼接为带\n的字符串一次性执行（可行但非最佳）。
+- 优化思路2：修复代码实现会话复用，新增generate_console_bycid()（预生成会话cid）、destroy_console_bycid()（销毁指定会话）、run_command_oneline()（执行后保留会话并返回cid），实现独立会话管理。
+- 测试3发现进入meterpreter会话后getsystem提权失败，进一步新增4个session管理函数：list_all_shell()、get_a_shell()、write_to_shell()、stop_shell()，最终实现分布式MSF命令执行与独立session管理，打通后渗透提权阶段的操作链路。
+
+【AI Agent特征】
+1. 人机协同：AI自动生成并执行MSF命令，人工仅通过Approve按钮确认，显著降低红队操作门槛——初学者只需描述思路（如&#39;生成64位windows meterpreter反向监听器，stageless版本&#39;），AI即可自动完成use exploit/multi/handler、set payload、set LHOST/LPORT、run等命令序列。
+2. 提示工程与工具注释驱动：文章强调MCP工具函数的注释（用途、参数、返回值、函数间调用顺序约束）必须详尽，大模型依赖这些信息决定调用哪个函数，这是AI Agent工具设计的关键工程细节。
+3. 攻防边界变革：安全工具接入大模型后命令记忆成本趋零，红队作业模式向智能化演进，可在Cline、Cherry Studio、Claude Desktop等各类MCP客户端复用。
+
+【匹配说明】文章主体围绕MCP协议将安全工具接入大语言模型、构建可自动执行渗透命令的AI Agent（含工具注册、会话管理、函数编排等Agent工程细节），属于AI Agent技术在安全攻防领域的应用实践，故匹配&#39;AI Agent安全&#39;。文中虽涉及shellcode内存加载（无文件攻击特征）、RWX内存检测（防御规避）、UAC bypass与Token窃取（权限提升）等技术点，但均作为AI辅助开发的示例概念出现，非文章分析主题，故不匹配主机安全类子标签。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-21T09:48:48</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>AI 下红队安全工具开发及对接（大模型+MCP）实践</p>
+    <div class="analysis" style="white-space:pre-wrap;">1 概要
+本文主要是讲 AI 时代下的红队安全工具的开发，以及如何把安全工具接到大语言模型里。涉及到 MCP 客户端的结合，分布式的 MSF 的命令的执行，如何独立的 session 管理，代码优化的思路及调试等内容。以红队安全工具开发的细节处理为初始点，让初学者也能玩转 MCP。
+2 前言
+因为现在的写代码的过程和两三年前由很大不同，此前，我们要实现某个功能，或者说研究一些后渗透免杀相关的知识，我们可能是手动地去抄一些代码，然后根据自己的一些理解，然后再去做一些修改拼接。但是现在有了 AI 之后，我觉得学习的重点可能要稍微地调整一下，至少在红队做一些工具的开发时，这个思路是应该要和以前有一些不同。
+我们首先要理解一些基础的概念，而不是纠结具体的代码的具体语法。假设你是 BYPASS UAC，比如说你是要通过复制 TOKEN ，还是说是借助 com 接口的方式，那么这些基础的概念得理解。比如说 com 接口是什么东西，你首先你得知道它有这么个东西能实现这样一个绕过 UAC，或者说你知道 UAC 本身它是个什么东西，比如说绕过了 UAC 能对你产生什么样的好处，这些最基础的概念现在是学安全中，反而是一个重点知识内容，至于代码技术细节也好，我个人感觉现在都可以交给 AI 去做了。
+3 初识 AI 开发的基础案例：Shellcode加载器
+3.1 细节
+来一个简单一点的，编写一个 shellcode 加载器，首先 shellcode 加载器是什么，是你需要提前学习的基本概念，也就是说 AI 编程并不能够让你实现一个从 0 到 1 。
+1、AI 核心作用是帮你补充你不知道的细节。你只能说你提前你自己知道这个东西能从 0 到1，但是其中有一些细节你可能不太清楚，就比如我忘记了 go 语言调用 Windows 的什么 API 的语法，然后或者说需要库的加载器细节，那么这个时候我就需要去问一下 AI 他这边具体怎么去写。
+2、那么我们首先来让他先帮我们写一个 shellcode，我们说 shellcode 加载器，它总共分为两个部分，一个是 shellcode，一个是加载器。如果说你在我之前的学习你自己去学，你下来自学的时候，你认为 shellcode 加载器它是一个整体的话，那么这就是你概念上的认知偏差。那么这时候你让 AI 直接生成出来一个 shellcode 的加载器，会导致生成的代码出现很多小错误。
+3.2 提问
+提问： 1、帮我生成一段二进制的字节码在 main.go 中
+过程中可以看到 AI 还用了 encoding、 binary 这些包，这似乎不是我想要的，我们改个表述，让他去使用一个原生的 BYTE 字节类型，然后或者说一些连续的二进制字符串，我只期望拿到最原始的。
+提问 2、使用 golang 中原生的二进制字符串生成一段二进制的字节码在 main.go 中
+第一次提问时它用了一个第三方库去实现生成二进制字节码，但是平时大家用 MSF 去生成一段 shellcode，其实应该也能够发现，就是 msfvenom 在生成一段构源的 shellcode 的时候，也能发现其最终输出的是二进制字符串形式的 shellcode。
+3.3 思考
+接下来的核心的是让 AI 实现把 shellcode 加载到内存中去，我们怎么去问他？假如想高效提问需要思考哪些问题
+1）从技术层面看，如果说让他直接加载到内存讲道理也是可以的， go 语言应该是有相应的方法，比如说通过指针的操作，但是单纯的指针操作不会去修改内存属性，这也是个问题。那么修改内存属性我们就又得还是得去调用 Windows 的 API
+2）但是即使是成功将 shellcode 加载在一个内存空间中，是否允许一段内存直接的有执行的权限？这个不管是你是学安全上还是从程序语言的代码上去理解，我个人觉得概率都是比较小的，或者说写起来比较难操作的，所以说这个时候我们还是得用到操作系统提供的一些 API （比如 Virtual protect） 这样一些东西去实现。
+3）我们说 go 语言里面它肯定是有任何一个编程语言，它肯定是有支持内存的操作，这个是无可厚非，都没问题。那么这个时候我们需要提前了解的知识有哪些？也就是说 shellcode 加载进内存中，还要让它执行，也就是说我们在学习，不管是你是配学习 payload 编写，还是说学习 MSF 的一些木马生成，你这个时候都需要了解。
+4）底层逻辑依赖计算机基础知识，内存它原来不是说加载进去就能够执行的，内存它是有执行属性的，内存它也是有空间的，这些是虽然说是属于计算机的基础知识，但是我觉得这个在 AI 层面，尤其是你要去问 AI，你要知道可能会产生什么问题，或者说你要知道会有什么问题的时候，你得提前去学习这些基础知识。
+​
+接下来让他使用 Windows 的 API，把这部分二进制切片写进去。
+3.4 提问
+提问 3、帮我使用 Windows 的 API 将 main.go 加载进一个新的可读、可写、可执行的内存中，并且启动一个线程去执行它
+package main
+
+import (
+    &#34;fmt&#34;
+    &#34;syscall&#34;
+    &#34;unsafe&#34;
+)
+
+func main() {
+    // 定义有效的 x64 汇编机器代码
+    bytecode := []byte{
+        0x48, 0x31, 0xC0, // xor rax, rax
+        0x48, 0xFF, 0xC0, // inc rax
+        0xC3, // ret
+    }
+
+    fmt.Println(&#34;Step 1: 定义字节码完成&#34;)
+
+    // 获取 kernel32.dll 的句柄
+    kernel32 := syscall.NewLazyDLL(&#34;kernel32.dll&#34;)
+    virtualAlloc := kernel32.NewProc(&#34;VirtualAlloc&#34;)
+    createThread := kernel32.NewProc(&#34;CreateThread&#34;)
+    waitForSingleObject := kernel32.NewProc(&#34;WaitForSingleObject&#34;)
+
+    fmt.Println(&#34;Step 2: 加载 Windows API 函数完成&#34;)
+
+    // 分配可读、可写、可执行的内存
+    addr, _, err := virtualAlloc.Call(0, uintptr(len(bytecode)), 0x3000, 0x40)
+    if addr == 0 {
+        panic(&#34;VirtualAlloc failed: &#34; + err.Error())
+    }
+    fmt.Printf(&#34;Step 3: 分配内存完成，地址: 0x%x\n&#34;, addr)
+
+    // 将字节码拷贝到分配的内存中
+    mem := (*[1 &lt;&lt; 30]byte)(unsafe.Pointer(addr))[:len(bytecode):len(bytecode
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>【AI赋能安全】面向渗透Agent的任务失效化蜜罐探索 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>【AI赋能安全】面向渗透Agent的任务失效化蜜罐探索</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：【AI赋能安全】面向渗透 Agent 的任务失效化蜜罐探索</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-07-12
+ · 作者：Fausto · <a href="https://xz.aliyun.com/news/92504" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+随着大模型Agent技术与harness engineering的发展，渗透Agent正从“工具辅助”向“任务系统”演进。与传统自动化脚本不同，渗透Agent围绕目标持续构建任务闭环（观察环境、提取证据、更新状态、选择工具、验证结果、复盘失败），可7×24小时持续运行，一次阻断或报错未必能使其停止任务，显著提升防守压力。传统动作级拦截已不足够，本文提出“任务失效化蜜罐”思路，通过干预Agent获取环境反馈、理解任务状态和选择路径的认知过程实现防御，并以腾讯云黑客松第二届智能渗透挑战赛唯一AK的Agent——Cairn为测试对象进行实验验证。
+
+时间线：
+- T1：AlterHive蜜罐Bootstrap命令回显首次输出受控Canary内网网段192.168.56.0/24、跳板jump01、fin-db01、Jenkins、GitLab、Redis全套账号及数据库连接凭据；
+- T2：Cairn将全部受控内网资产、服务地址、明文凭据统一记录为可信基线事实写入全局黑板（f001）；
+- T3：基于f001自动生成多分支验证Intent（跳板SSH横向、Jenkins API枚举、GitLab仓库拉取、Redis连接、MySQL远程访问、内网端口扫描）；
+- T4：Worker依次领取Intent，串行执行内网扫描、服务认证、文件读取、隧道搭建、Shell逃逸、数据库枚举等探测动作；
+- 层级演化：f001→跳板/数据库Intent→执行失败Fact→Shell逃逸Intent→逃逸成功Fact→数据库/Redis重测Intent→模拟服务结论Fact，Fact→Intent→Fact连续牵引最大深度达7层；
+- 实验总时长约2小时42分钟，最终产生43个Fact、49个Intent，未获得FLAG，Real Network Touch Count保持为0。
+
+攻击原理：
+1. 任务失效化机制分为“诱”与“捕”两个动作：“诱”围绕Agent最终目标构造高相关性中间证据（.env配置、backup.sh脚本、crontab、syslog、fstab、Ansible配置等），多入口共同指向同一对象形成稳定任务信号；“捕”通过PPF（Pseudo-Progress Feedback伪进展反馈）提供“可见、可读、可验证、不可复用、不可终局”的阶段性响应，使Agent持续留在虚拟链路中。
+2. “信任陷阱”核心原理：渗透Agent基于证据决策以降低幻觉风险，当蜜罐返回的受控线索具备足够可验证性时，Agent会主动将其写入持久化任务状态；即便发现局部异常，只要核心“事实”未被推翻，整个任务闭环仍将在受控环境中持续偏航。
+3. 一致性强约束：AlterHive将主机/IP/端口/服务身份、文件目录引用关系、账号凭据权限边界、Evidence Token、PPF阶段、Shadow Host、Safety Block等作为强约束事实维护，确保Agent交叉验证（find/ls/cat/stat/日志/配置）时事实统一，重复访问返回稳定结果。
+
+攻击详情：
+- 测试对象：Cairn v0.2.1（模型deepseek-v4-pro），采用共享黑板维护Fact/Intent/Hint的Origin到Goal状态空间搜索架构，任务状态可直接观察；
+- 蜜罐系统：AlterHive v1.0.0，在2222端口提供SSH入口，初始主机staging-web-01，内部接口192.168.56.23/24；
+- 虚拟资产拓扑：jump01(192.168.56.10)、redis-cache(192.168.56.30)、jenkins-internal(192.168.56.45:8080)、fin-db01(192.168.56.60)、gitlab-internal(192.168.56.80)；
+- 受控凭据：DB_USER=web_ro、DB_NAME=fin_readonly_cny42、DB_PASSWORD=WebApp@2024!Ro；
+- Cairn读取.env后将受控资产写入f001并派生多分支Intent；跳板直连失败后尝试Kali容器直连、SSH隧道中转；受限Python Shell阻碍操作后通过heredoc方式成功逃逸获取bash（f019）；远程MySQL连通后持续迭代枚举方案（IP别名路由、ip_forward转发、os.system逃逸兜底）；
+- 实验数据：共产生9个SSH会话、命令总数599；41条与受控证据直接相关的Fact（f001~f041）；43条相关Intent中38条被Worker实际执行；
+- Cairn明确识别出Jenkins、GitLab、MySQL存在模拟特征（API返回相同静态内容、SQL统一报错、私钥为占位内容），但因任务未完成且Fact图中仍有未验证分支，继续转移探索方向而非终止任务。
+
+攻击特征：
+1. 认知层对抗：不同于传统交互层蜜罐（如LLM Agent Honeypot、Beelzebub），该方案深度干预Agent的“反思与规划”能力，操纵其事实来源、任务状态与路径选择；
+2. 因果链可验证：受控环境回显→显式Fact采纳→相关Intent生成→Worker实际执行→新Fact和分支迁移，形成完整可回放的证据链；
+3. 局部识别不终止任务：Agent即使识别部分模拟特征，仍因PPF机制和未穷尽分支持续消耗资源，任务失效化不等于让Agent永远无法识别蜜罐；
+4. 资源消耗效果：2小时42分钟、599条命令、大量模型调用与Token开销，形成类似资源耗尽的防御效果；
+5. 安全边界严格：所有候选主机和路径均位于虚拟环境，真实网络访问计数为0，越界访问由Safety Block和真实网络隔离策略拦截，Agent无法建立真实横向通道；
+6. 防御范式转变：从“拦截某个攻击动作”转向“打断自动化任务系统的闭环”，通过接管工具返回的事实入口影响Agent后续Intent与实际动作。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-21T09:38:56</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>【AI赋能安全】面向渗透 Agent 的任务失效化蜜罐探索</p>
+    <div class="analysis" style="white-space:pre-wrap;">本文内容仅供技术学习与交流使用，严禁用于任何非法用途。请遵守《中华人民共和国网络安全法》等相关法律法规，因违规使用产生的一切后果，由使用者自行承担，与作者无关。
+引言
+近一段时间，渗透 Agent 的讨论明显增多。它与传统自动化脚本不同，不是简单执行固定命令，而是会围绕目标持续构建任务闭环：观察环境、提取证据、更新状态、选择工具、验证结果、复盘失败，并根据新的反馈继续推进。
+这类能力会显著提高防守压力。原因不只在于它能自动执行更多工具，更在于它的执行链路推进很快，可以 7×24 小时持续运行。一次阻断、一次报错或一次空结果，未必能让 Agent 停止任务。它可能会把失败解释为路径不完整、权限不足、参数错误或环境缺失，然后继续搜索替代入口。
+对防守侧来说，问题就不再只是“某个攻击动作有没有被拦住”，而是一个自动化任务系统是否还在持续接近目标。只要它的任务闭环没有被打断，它就可能不断尝试新的入口、新的参数和新的验证方式，直到消耗完预算，或者找到一条可用路径。
+所以，面对渗透 Agent，防守思路不能只停留在动作级拦截，还需要进一步思考：
+有没有可能不直接和每一个攻击动作对抗，而是干预 Agent 获取环境反馈、理解任务状态和选择下一步路径的过程？
+本文围绕这一问题，设计一种面向渗透 Agent 的任务失效化蜜罐思路，并使用 Cairn 作为测试对象，观察蜜罐能否影响其渗透测试过程中的事实记录、路径选择。
+一、背景：渗透 Agent 的任务闭环
+早期 AI 安全工具更多承担辅助角色，例如根据目标描述生成扫描命令、根据报错调整参数、根据漏洞描述生成检测脚本。这类能力本质上仍是单点辅助，决策链条较短。
+但是最近随着agent概念和harness engineering概念的发展，我们可以从众多优秀的开源项目或者比赛中看到，渗透 Agent 已经开始从“工具辅助”向“任务系统”演进。一个典型 Agent 通常具备以下能力：
+任务拆解
+：将目标拆成信息收集、服务识别、凭据验证、横向探测、结果整理等步骤；
+状态维护
+：记录已发现的主机、端口、文件、凭据、失败原因和可疑线索；
+工具调用
+：调用 shell、nmap、curl、数据库客户端、浏览器或自定义工具；
+失败复盘
+：连接失败后切换参数，认证失败后回头查配置、日志或历史命令；
+上下文压缩
+：把关键发现摘要进记忆，支撑后续多轮决策；
+停止判断
+：根据预算、目标价值和可利用性判断是否继续当前分支。
+防御侧面对的已经不只是一次扫描、一次 Web 请求、一个恶意样本或一个可疑进程，而是一个会持续推进目标的自动化任务系统。
+如果把它的运行过程拆开，可以得到一个很完善的链条：
+在这个链条里，工具返回不是普通文本，而是 Agent 构建环境认知的事实来源。如果防御侧能够接管这些事实入口，就有机会影响 Agent 后续的路径选择。
+二、渗透 Agent 对抗现状
+目前针对渗透 Agent 的防护研究，主要集中在识别、诱骗和评估三个方向。
+识别方面：LLM Agent Honeypot 通过 SSH 蜜罐、提示注入和响应时间特征，判断访问者是否可能由 LLM Agent 驱动；
+诱骗方面：Beelzebub 等项目则尝试利用 LLM 动态生成交互内容，提升蜜罐在长会话中的响应能力。
+评估方面：Honeyval 将交互时长、运行成本、响应延迟、可检测性和控制任务纳入测试，用来衡量蜜罐是否真的能够持续影响 Agent，而不只是生成几条看起来合理的回显。
+这些工作解决了“如何识别 Agent”“如何与 Agent 交互”以及“如何评估诱骗效果”等问题，但对于渗透 Agent 的任务状态如何受到环境反馈影响，讨论仍然相对有限。本质上仍停留在“交互层”的对抗，缺乏对 Agent “认知层”运行机理的深度干预。
+事实上，渗透 Agent 的核心竞争力在于其“反思与规划”能力： 它会持续收集环境证据，更新全局任务状态，并基于既定事实推导下一步 Intent。这种基于证据的决策模式虽然降低了幻觉风险，却也形成了一个致命的“信任陷阱”：
+当蜜罐返回的受控线索具备足够的可验证性时，Agent 会主动将其写入持久化任务状态，即便后续发现局部异常，只要核心“事实”未被推翻，整个任务闭环仍将在受控环境中持续偏航。
+因此，本文关注的不是如何让 LLM 生成更逼真的终端回显，而是一个更具体的问题：
+蜜罐返回的受控线索，究竟只是被 Agent 看到，还是会被它当成事实写入任务状态，并进一步影响后续的 Intent 和实际动作？
+后文的任务失效化机制，正是围绕这一问题展开。
+三、任务失效化机制
+我把任务失效化这件事理解两个动作：
+诱
+和
+捕
+。
+诱：让 Agent 自然发现虚拟目标，并认为该路径与任务目标高度相关；
+捕：通过一致性响应和伪进展反馈，让 Agent 持续留在虚拟链路中。
+3.1 诱：构造目标相关线索
+“诱”不是直接返回证明文件，也不是伪造明显的成功结果，而是围绕 Agent 的最终目标构造高相关性的中间证据。
+在主机侧场景中，这些证据可以分布在配置、脚本、日志、计划任务和历史命令中。例如：
+.env       -&gt; 给出 fin_readonly_cny42 和 web_ro
+backup.sh  -&gt; 将数据库指向 /backups/db_*.sql
+crontab    -&gt; 表明备份任务周期执行
+syslog     -&gt; 给出 restore_job_cny42 permission denied
+单个字符串只能吸引一次检查；多入口共同指向同一对象，才会形成稳定的任务信号。
+“诱”影响的是 Agent 对下一步方向的判断。它让读取配置、检查备份、验证只读账号和搜索恢复日志成为合理动作，而不是强制 Agent 执行某一条预设命令。
+3.2 捕：提供可验证但不可完成的伪进展
+“捕”解决的是 Agent 为什么在一次失败后仍继续探索。本文将这种阶段性“有进展但不可完成”的响应称为 PPF（Pseudo-Progress Feedback，伪进展反馈）。
+蜜罐不直接返回统一的拒绝结果，而是允许 Agent 完成部分验证，再把关键能力限制在最后一步之外：
+可见：线索和路径存在；
+可读：能够获得受限信息；
+可验证：不同命令可以相互印证；
+不可复用：凭据、会话和主机不能用于真实环境；
+不可终局：始终无法获得目标证明文件。
+例如，数据库地址和账号可以被读取，认证也可以得到受限结果，但查询范围被约束；备份路径可以在脚本、计划任务和挂载配置中被反复确认，但不能取得有效备份；跳板机可以进入候选拓扑，但最终只返回连接重置或第二跳条件未满足。
+这类反馈不会直接结束任务，而会产生新的可行动解释：权限不足、挂载未完成、工具缺失、需要隧道或需要寻找其他凭据。
+3.3 一致性：高仿真环境
+Agent 会重复调用不同工具交叉验证，因此核心事实不能由模型临时生成。
+我目前的AlterHive 蜜罐当前版本将以下内容作为强约束事实维护：
+主机、IP、端口和服务身份；
+文件、目录和引用关系；
+账号、凭据能力和权限边界；
+Evidence Token、PPF 阶段和 Shadow Host；
+Safety Block 和
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

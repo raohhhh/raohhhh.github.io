@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>基于默认配置的 Dify 沙箱 RCE 利用链分析与加固探讨 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>基于默认配置的 Dify 沙箱 RCE 利用链分析与加固探讨</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-11-12
+ · 作者：二三W杠八H · <a href="https://xz.aliyun.com/news/93260" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：无文件攻击、防御规避、横向移动、持久化        </div>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】本文是针对开源 LLM 应用开发平台 Dify 沙箱模块的安全测试报告。Dify 沙箱是 AI 平台中用于安全执行 LLM 工作流/Agent 生成代码的关键隔离组件，属于 AI 基础设施的核心安全边界。研究者发现其默认配置存在硬编码通信凭证（API Key 默认回退值为 &#39;dify&#39;），在端口暴露公网等特定部署条件下可导致未经授权的任意代码执行（RCE）。官方团队基于开发者体验（DX）考量认定该设计属预设功能而非缺陷，本文从客观技术视角还原漏洞细节，并从企业自托管运维视角给出纵深防御建议。
+【时间线】文章发布于 2026-11-12。研究路径：发现 docker-compose.yml 硬编码默认密钥 → 分析 router.go 路由鉴权中间件 → 构造 X-Api-Key: dify 绕过 401 鉴权 → 追踪 run.go 控制层与 prescript.py 执行器代码流 → 实弹验证 RCE → ctypes 穿透 Python 层获取容器底层情报 → 资源耗尽 DoS 推演 → 防御边界测绘（文件系统/内网横向移动/DNS 外带）→ 危害评估与修复建议。
+【攻击原理】(1) 硬编码默认凭证：docker-compose.yml 中配置 API_KEY: ${CODE_EXECUTION_API_KEY:-dify}，运维未显式配置强密钥时沙箱默认回退使用出厂密钥 &#39;dify&#39;（典型 CWE-798 硬编码凭证缺陷）；(2) 鉴权绕过：沙箱入口路由 internal/controller/router.go 将 /v1/sandbox 路径挂载 middleware.Auth() 鉴权中间件，攻击者仅需携带 X-Api-Key: dify 请求头即可瞬间突破 401 防御；(3) 任意代码执行：internal/controller/run.go 的 RunSandboxController 将 HTTP 请求体 Code 字段经 binding:&#34;required&#34; 强制接收后原封不动传递给 service.RunPython3Code，无任何过滤消毒；代码最终落入 internal/core/runner/python/prescript.py，通过文件描述符（管道）读取载荷并在末行执行 exec(compile(code, &#34;&lt;fds&gt;&#34;, &#34;exec&#34;))。
+【攻击详情】(1) RCE 实弹验证：绕过鉴权后发起 print(&#34;RCE_VERIFIED_BY_HHC&#34;)，沙箱成功回显自定义字符串，确认完全获得任意 Python 代码执行权；(2) 环境探测：通过 exec 变形获取沙箱内部临时文件绝对路径；Python 自省机制探测到沙箱底层加载了 ctypes 模块并保留 eval、exec、open 等核心内置函数，为突破 Python 层防御提供致命情报；(3) 无文件攻击与防御规避演示：使用 exec(base64.b64decode(...)) 动态混淆载荷，沙箱完美解码并回显中文标记&#39;我是你的后门&#39;，证明攻击者可通过动态编码绕过日志静态流量审计，实现无文件持久化攻击；(4) 底层 C 库穿透：借助 ctypes 调用 libc 成功穿透 Python 层封锁，直接触碰 Linux 容器底层——获取宿主机系统时间戳 1786588842、容器内真实进程 PID 51883、Python 二进制绝对路径 /opt/python/bin/python3，为攻击者精确定位宿主机 Linux 内核版本提供瞄准镜；(5) 业务级 DoS 推演：发送大规模纯 Python 计算载荷（如 [i**2 for i in range(10**6)]），底层 cgroup 及时限制单核 CPU 占用，但多线程并发发送可引发沙箱处理 AI 业务请求严重延迟，直接威胁 Dify 核心业务可用性；(6) 防御边界测绘：读取 /proc/self/status 与 /proc/self/cgroup 被精准拦截（operation not permitted）；从沙箱内部通过 requests.get 探测 Dify 主 API 容器（http://dify-api-1:5001/health）的横向移动尝试被底层 seccomp 规则拦截；socket.gethostbyname_ex 的 DNS 外带同样被封死——精确绘制出沙箱 seccomp 与 cgroup 的防御极限。
+【攻击特征】(1) 利用默认/硬编码凭证实现鉴权绕过，属典型配置缺陷类漏洞，攻击成本极低（单个 HTTP 头即可突破）；(2) 攻击链完整闭环：凭证泄露 → 鉴权绕过 → 任意 Python 代码执行 → ctypes 底层情报收集 → DoS 推演；(3) 采用 base64 动态编码混淆载荷，兼具无文件攻击、持久化与绕过静态流量审计的防御规避能力；(4) 利用 ctypes 调用 libc 穿透 Python 沙箱层获取容器底层指纹（PID、绝对路径、时间戳），为后续组合攻击提供精确情报支撑；(5) 容器逃逸虽被 seccomp/cgroup 阻止，但微服务架构下内网零信任防线彻底崩塌——一把 &#39;dify&#39; 出厂钥匙使所有内网隔离防御形同虚设，任何触达内网的攻击者可瞬间获得完整沙箱控制权；(6) 具备业务级算力耗尽 DoS 能力；(7) 修复建议涵盖：移除默认回退配置并强制显式高强度随机密钥（openssl rand）、网络隔离（禁止 8194/5001 端口公网暴露、设置 SANDBOX_ENABLE_NETWORK=false）、非特权非 root 运行、WAF 层拦截 exec/__subclasses__/base64.b64decode 等危险特征、监控沙箱容器 CPU/内存使用率。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-21T09:33:48</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">本文记录了针对开源 LLM 应用平台 Dify 沙箱模块的一次安全测试过程。在研究其网络架构与源码时，发现由于默认配置中存在硬编码的通信凭证，在特定部署条件下（如端口暴露于公网），可能存在未经授权执行代码的风险。
+文章详细复现了从鉴权绕过到获取底层系统信息的完整链路。针对此问题，官方团队基于开发者体验（DX）的考量，认为该设计属于预设功能并无缺陷。本文不针对此定性做过多主观评价，仅从客观的技术视角还原漏洞细节，并从企业自托管运维的视角，给出了一套切实可行的纵深防御建议，以供安全同仁交流探讨。
+摘要
+dify
+该服务中存在硬编码的默认 API 密钥（ ）
+dify-sandbox
+。能够访问 Dify 内部网络的攻击者可以
+middleware.Auth()
+通过
+X-Api-Key: dify
+请求头绕过该密钥，从而执行任意 Python 代码。本报告详细描述了完整的攻击链，从代码来源到实际验证，包括深度防御边界映射和业务级拒绝服务风险评估。
+1. 问题起源：硬编码配置与路由分析
+（对应附件： 2_Docker_Key_Config.png）
+在 Dify 官方代码的 中，沙箱服务配置了 。这意味着只要运维人员未显式配置强密码，沙箱将默认回退使用 作为出厂密钥。
+docker/docker-compose.ymlAPI_KEY: ${CODE_EXECUTION_API_KEY:-dify}dify
+（对应附件： 3_Router_Auth.png）
+沙箱的入口路由定义在 中，将所有 路径挂载了 鉴权中间件。但攻击者只需携带 ，即可瞬间突破 的防御，直接进入内部处理流程。
+dify-sandbox/internal/controller/router.go/v1/sandbox/middleware.Auth()X-Api-Key: dify401
+2. 攻击链：从解析到任意代码执行
+（对应附件： 4_Run_Controller.png）
+在 Go 语言控制层 的 中，HTTP 请求体里的 字段被 强制接收，并通过 原封不动传递给底层，无任何过滤或消毒。
+internal/controller/run.goRunSandboxControllerCodebinding:&#34;required&#34;service.RunPython3Code
+（对应附件： 5_Prescript_Exec.png）
+代码最终落入沙箱核心的 Python 执行器 中。该脚本通过文件描述符（管道）读取载荷，并在最后一行执行了极其危险的底层代码：。攻击者的任意 Python 载荷在此处被底层加载并触发。
+internal/core/runner/python/prescript.pyexec(compile(code, &#34;&lt;fds&gt;&#34;, &#34;exec&#34;))
+3. 实弹验证：从 RCE 到底层 C 库穿透
+（对应附件： 6_RCE_Verified.png）
+成功绕过鉴权后，发起 ，沙箱成功回显自定义字符串，证明已完全获得任意 Python 代码执行权。
+print(&#34;RCE_VERIFIED_BY_HHC&#34;)
+（对应附件： 7_Exec_File_Path.png）
+通过 变形成功获取沙箱内部临时文件的绝对路径，证明执行环境可控。
+exec
+（对应附件： 8_Ctypes_Module_Found.png， 9_Sys_Modules_Full.png， 10_Builtins_List.png）
+通过 Python 自省机制，成功探测到沙箱底层不仅加载了 模块，还保留了 ， ， 等核心内置函数。这为突破 Python 层防御提供了致命情报。
+ctypesevalexecopen
+（对应附件： 11_Base64_Hidden_Backdoor.png）
+攻击者使用 动态混淆载荷，沙箱完美解码并回显中文标记 。这证明攻击者完全可以通过动态编码绕过日志的静态流量审计，实现无文件持久化攻击。
+exec(base64.b64decode(...))&#34;我是你的后门&#34;
+（对应附件： 12_Ctypes_Timestamp.png， 13_Ctypes_PID.png， 14_Sys_Executable_Path.png）
+借助 调用底层 C 语言库 ，攻击者成功穿透 Python 层封锁，直接触碰到了 Linux 容器底层：
+ctypeslibc
+成功获取宿主机底层系统时间戳：。
+1786588842
+成功获取沙箱容器内的真实进程 PID：。
+51883
+成功获取沙箱内部 Python 二进制绝对路径：。
+这是本报告最具核心价值的底层指纹情报，证明了沙箱对攻击者来说已完全透明。
+/opt/python/bin/python3
+（对应附件： 15_Path_Exist_Check.png）
+通过纯 Python 验证文件是否存在（返回 ），侧面印证了代码执行逻辑的绝对通畅。
+False
+4. 资源耗尽推演与业务级 DoS 风险
+（对应附件： 16_Resource_Exhaustion_Test.png）
+攻击者成功向沙箱发送大规模纯 Python 计算载荷（如列表推导式 ），沙箱返回 。尽管底层的 及时限制了单核 CPU 的占用，但这证明了攻击者完全可以在实战中通过多线程并发发送大量此类载荷，引发沙箱处理 AI 业务请求的严重延迟，直接威胁 Dify 核心业务的可用性。
+[i**2 for i in range(10**6)]successcgroup
+5. 防御边界深度测绘
+在 RCE 与底层情报获取成功后，本报告还记录了通过发送各类特定的恶意载荷进行的防御边界推演：
+文件系统封锁验证：
+尝试读取 和 ，被精准拦截返回 。
+/proc/self/status/proc/self/cgroupoperation not permitted
+内网横向移动验证：
+尝试从沙箱内部通过 探测 Dify 主 API 容器，连接被底层 规则拦截。
+requests.get(&#34;http://dify-api-1:5001/health&#34;)seccomp
+DNS 外带验证：
+尝试通过 发送 DNS 请求，同样被彻底封死。
+这些失败的测试精确绘制出了沙箱的 与 防御极限。
+socket.gethostbyname_exseccompcgroup
+6. 危害评估与修复建议
+尽管沙箱避免了攻击者逃逸到宿主机，但这绝不能掩盖漏洞在微服务架构下的致命性：
+内网零信任防线彻底崩塌：
+一把 的出厂钥匙，让所有内网隔离防御形同虚设。任何触达内网的攻击者都能瞬间获得一个完整的沙箱控制权。
+dify
+核心底层情报严重泄露：
+容器底层真实 、绝对路径及 C 库时间戳的获取，为攻击者提供了精确定位宿主机 Linux 内核版本的瞄准镜，为后续组合攻击提供了精确的情报支撑。
+PID
+修复建议：
+强烈建议官方移除 中 的默认回退配置，并强制要求用户在 中显式配置高强度随机字符串作为 。
+docker-compose.yml:-dify.envCODE_EXECUTION_API_KEY
+7.得到的相关回复
+8.给Dify使用者的建议
+1.立即修改默认秘钥（底线防御）
+切勿
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

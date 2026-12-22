@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CVE-2026-22687：WeKnora数据库查询工具存在SQL注入漏洞 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>CVE-2026-22687：WeKnora数据库查询工具存在SQL注入漏洞</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：CVE-2026-22687：WeKnora数据库查询工具存在sql注入漏洞</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-13
+ · 作者：Wakaka · <a href="https://xz.aliyun.com/news/91180" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、提示词注入、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+CVE-2026-22687是开源知识库/RAG系统WeKnora的Agent服务中存在的SQL注入漏洞（CVE编号）。WeKnora的Agent服务内置数据库查询工具（DatabaseQueryTool），允许大模型根据用户对话生成并执行SQL查询。由于后端对用户输入的SQL语句校验不严，攻击者可通过精心构造的提示词（Prompt）绕过安全限制，诱导Agent执行任意SQL查询，进而获取数据库服务器中的敏感信息。影响范围为版本&lt;0.2.4以及所有启用Agent服务的WeKnora实例。
+
+时间线：
+- 漏洞影响版本：WeKnora &lt; 0.2.4（0.2.4为修复版本）
+- 漏洞分析文章发布日期：2026-01-13
+
+攻击原理：
+该漏洞本质上是&#39;提示词注入 → AI Agent工具滥用 → SQL注入&#39;的多层攻击链：
+1. 提示词注入层：攻击者通过Agent对话API端点（POST /api/v1/agent-chat/{session_id}）提交精心构造的提示词，绕过应用层安全限制，使Agent生成并调用数据库查询工具执行恶意SQL。
+2. SQL校验绕过层：后端validateAndSecureSQL()函数（位于/internal/agent/tools/database_query.go第249-373行）存在两处关键绕过点：
+   - 绕过点一：仅校验FROM/JOIN子句中的表名是否在白名单（tenants、knowledge_bases、knowledges、sessions、messages、chunks、embeddings、models）内，完全未校验PostgreSQL内置危险函数，攻击者可利用pg_ls_dir、pg_read_file等函数进行文件系统操作；
+   - 绕过点二：正则表达式使用\s+匹配空白字符，攻击者可用/**/等SQL注释代替空格绕过表名检测，例如&#39;SELECT/**/pg_ls_dir(&#39;/etc&#39;)&#39;可绕过原本会拦截&#39;SELECT pg_ls_dir(&#39;/etc&#39;)&#39;的检测逻辑。
+
+攻击详情：
+- 漏洞位置：/internal/agent/tools/database_query.go中的validateAndSecureSQL()函数（第249-373行）及Execute()方法（第158行直接执行原始SQL：t.db.WithContext(ctx).Raw(securedSQL).Rows()）。
+- 根因缺陷包括四点：缺少参数化查询（直接拼接执行用户输入的SQL）、函数名白名单缺失（未限制可执行的数据库函数）、SQL解析不完整（依赖简单正则而非完整SQL解析器/AST分析）、多层转义缺失（未对用户输入做适当转义处理）。
+- 攻击后果：攻击者可读取白名单外的任意表数据，并通过PostgreSQL内置函数实现任意文件读取（pg_read_file）和目录遍历（pg_ls_dir），造成敏感信息泄露，甚至为进一步攻击（如读取配置文件、密钥）创造条件。
+
+攻击特征：
+1. 攻击链特征：典型的AI Agent安全事件——LLM Agent被赋予数据库查询能力（工具调用），但工具输入校验存在缺陷，提示词注入成为触发SQL注入的入口，体现了&#39;AI攻击面与传统Web漏洞融合&#39;的新趋势。
+2. 绕过手法特征：利用SQL注释（/**/）替代空白字符绕过基于正则表达式的检测，属于经典的正则校验绕过技术；同时利用数据库内置函数绕过仅针对表名的白名单机制。
+3. 攻击入口特征：攻击入口为自然语言对话接口而非传统SQL注入点，攻击者无需直接访问数据库接口，仅需与Agent对话即可发起攻击，降低了攻击门槛。
+4. 防御启示：对AI Agent的数据库查询工具应采用参数化查询、完整SQL解析器（AST级校验）、函数黑名单/白名单双重校验，并对Agent生成的SQL实施最小权限数据库账户隔离。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-21T09:49:36</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>CVE-2026-22687：WeKnora数据库查询工具存在sql注入漏洞</p>
+    <div class="analysis" style="white-space:pre-wrap;">漏洞概述
+CVE-2026-22687是一个存在于WeKnora Agent服务中的SQL注入漏洞。该漏洞由于后端代码对用户输入的SQL语句校验不严，导致攻击者可以通过精心构造的提示词绕过安全限制，执行任意SQL查询，从而获取数据库服务器中的敏感信息。
+​
+影响范围： &lt;0.2.4
+所有启用Agent服务的WeKnora实例
+漏洞详情
+漏洞位置
+文件
+: /internal/agent/tools/database_query.go
+函数
+: validateAndSecureSQL() (第249-373行)
+API端点
+: POST /api/v1/agent-chat/{session_id}
+漏洞根因
+1.后端 安全校验逻辑缺陷
+在validateAndSecureSQL函数中，开发者试图通过正则表达式检查SQL语句中涉及的表名，只允许访问预定义的白名单表：
+allowedTables := []string{
+    &#34;tenants&#34;, &#34;knowledge_bases&#34;, &#34;knowledges&#34;, &#34;sessions&#34;,
+    &#34;messages&#34;, &#34;chunks&#34;, &#34;embeddings&#34;, &#34;models&#34;,
+}
+
+// 提取FROM和JOIN子句中的表名
+tablePattern := regexp.MustCompile(`(?i)\b(?:from|join)\s+([a-z_]+)(?:\s+as\s+[a-z_]+|\s+[a-z_]+)?`)
+matches := tablePattern.FindAllStringSubmatch(lowerSQL, -1)
+2. 两处关键绕过点
+第一处漏洞：未校验PostgreSQL内置危险函数
+代码仅检查表名是否在白名单中，但完全忽略了对数据库函数的校验。攻击者可以利用PostgreSQL内置函数（如pg_ls_dir、pg_read_file等）进行文件系统操作。
+第二处漏洞：未考虑SQL注释绕过
+正则表达式使用\s+匹配空白字符，但攻击者可以使用/**/等SQL注释代替空格，从而绕过表名检测：
+-- 原始查询（会被拦截）
+SELECT pg_ls_dir(&#39;/etc&#39;)
+
+-- 绕过后的查询（使用注释代替空格）
+SELECT/**/pg_ls_dir(&#39;/etc&#39;)
+代码分析
+代码执行流
+// 漏洞点1：原始SQL执行，无参数化查询
+func (t *DatabaseQueryTool) Execute() {
+    // line 158: 直接执行原始SQL
+    t.db.WithContext(ctx).Raw(securedSQL).Rows()
+}
+
+// 漏洞点2：校验函数存在缺陷
+func validateAndSecureSQL(sql string) error {
+    // 仅检查表名，不检查函数和存储过程
+    // 使用简单正则，易被注释绕过
+}
+缺少参数化查询
+：直接拼接用户输入执行SQL
+函数名白名单缺失
+：未限制可执行的数据函数
+SQL解析不完整
+：依赖简单正则而非完整SQL解析器
+多层转义缺失
+：未对用户输入进行适当的转义处理
+漏洞复现</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AGFlow 三洞审计：补丁追着漏洞跑，有个版本掉队了 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>AGFlow 三洞审计：补丁追着漏洞跑，有个版本掉队了</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-08-11
+ · 作者：zhousir · <a href="https://xz.aliyun.com/news/92668" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+本文是对国产开源 RAG 引擎 RAGFlow（文中化名 AGFlow）的一次完整安全审计。RAGFlow 是 GitHub star 数很高的国产 RAG 引擎，但中文社区此前没有任何安全分析文章。2026 年上半年该系统连续爆出三个 CVE，官方修复时间线参差不齐，导致 v0.24.0 版本恰好卡在 SSTI 修复合入之前发布，形成约两个半月的&#39;修复迟到&#39;裸奔窗口期。作者在自建环境中完整复现了三个漏洞的攻击链。
+
+时间线：
+- CVE-2025-69286（API key 推导，9.8 分）：v0.22.0 修复
+- CVE-2026-24770（MinerU 解析器 Zip Slip，9.8 分）：v0.23.1 修复
+- CVE-2026-28797（SSTI，8.8 分）：2026-03-02 合入修复 commit（7fc97da610，PR #13305，采用 Jinja2 SandboxedEnvironment），v0.25.0 发布
+- v0.24.0 于 2026-02-10 发布，早于 SSTI 修复合入时间，该版本用户处于无补丁暴露状态
+
+攻击原理：
+1. SSTI（CVE-2026-28797）：RAGFlow Agent 编排画布中 StringTransform 组件的 script 参数和 Message 组件的 content 参数，用户可通过 canvas DSL 完全控制，服务端直接将其传入非沙箱的 Jinja2Template 进行渲染，无任何转义或白名单。攻击者注册普通账号后，通过 POST /v1/canvas/set 写入恶意 DSL，再 POST /v1/canvas/completion 触发执行，利用 Jinja2 内置 cycler 类的 __init__.__globals__ 命名空间访问 os 模块实现 RCE，容器以 root 运行，直接获得 root 权限，可读取 service_conf.yaml 中的 MySQL 连接串、MinIO access key 等全部明文凭证。
+2. Zip Slip（CVE-2026-24770）：MinerU 文档解析流程中，主服务对解析返回的 zip 包解压时（_extract_zip_no_root 函数），zip 条目名直接拼接到解压目录，无路径检查。攻击者构造恶意 zip（条目名含 ../ 穿越），诱导目标解析恶意 PDF 即可向服务器任意位置写文件。将恶意代码写入 .venv/lib/python3.12/site-packages/sitecustomize.py，利用 Python 解释器启动时自动 import 该文件的机制实现 RCE 闭环（持久化）。
+3. API key 推导（CVE-2025-69286）：generate_confirmation_token 使用 URLSafeTimedSerializer，密钥为可预测的 tenant_id，载荷为基于时间戳和 MAC 地址的 uuid1()。公开分享链接的 beta token 与 API key token 是相邻两次 uuid1() 调用生成，间隔微秒级。攻击者从公开分享链接提取 beta，通过 base64 A 填充对齐恢复 uuid 主体（time_mid、version、clock_seq 全暴露，node 可从自己账号的 user_id 获取），仅需枚举 time_low 首字符 16 种可能 × 相邻时间戳 delta 范围，实测 98 万次即可推导出受害者 API key，进而以受害者身份调用 API。
+
+攻击详情：
+- 认证绕过细节：注册需 RSA 加密密码（PKCS1_v1_5，公钥在 /ragflow/conf/public.pem）；登录凭证在响应头 Authorization 中（itsdangerous 签名 token），body 中的 access_token 仅为 UUID 无效。
+- SSTI 检测绕过：Message 组件 stream=False 时不调用 _is_jinjia2 检测，内容直接进渲染，无条件执行；_is_jinjia2 正则无 DOTALL 标志，换行 payload 可绕过检测。
+- Zip Slip 构造：zip 第一个条目写 doc.pdf/ 骈过 MinerU root hint 逻辑，第二个条目 doc.pdf/../../evil.txt 实现穿越；0.24.0 增加绝对路径检查、.. 检查、realpath 逃逸检查三层防护。
+- API key 修复后代码改用 secrets.token_urlsafe(32)，密码学安全随机，彻底切断推导路径。
+
+攻击特征：
+- 三个漏洞共同模式：用户可控输入未经边界检查直接进入危险函数（模板渲染、路径拼接、随机数生成），属于典型的输入信任缺失。
+- 攻击链完整度高：注册普通账号 → SSTI → root RCE → 读取全系统凭证；或上传恶意文档 → Zip Slip → sitecustomize.py 持久化 → RCE；或获取公开分享链接 → uuid1 推导 → API key 窃取。
+- 修复困境：SSTI 根因是&#39;用户可控字符串被当模板渲染&#39;的设计问题，黑名单检测（正则）可被换行绕过且组件间不统一（StringTransform 有检测、Message 没有），最终官方采用 Jinja2 SandboxedEnvironment 沙箱方案，但沙箱本身也存在已知绕过手法。
+- 版本掉队问题：v0.24.0 发布于修复合入前三周，该版本用户在补丁发布前完全暴露，体现了开源项目补丁发布节奏与版本发布节奏错位带来的安全风险。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-21T09:37:44</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">复现环境：2核4G 的 Ubuntu 22.04，加了 2G swap 兜底，Docker 部署 RAGFlow v0.24.0。Web 端口 9380，API 端口 9390，容器是 ragflow、mysql、redis、minio 加一个 infinity 向量库。
+前置条件：目标实例开着默认的注册入口，注册一个普通账号就能开始。文中所有漏洞验证的输出都是我在服务器上实际跑出来的，没改过。
+写在前面
+写这篇的起因有点简单：RAGFlow 是国产开源 RAG 引擎里热度最高的一个，GitHub 的 star 数很能打，但我在中文社区翻了一圈，全是部署教程和功能介绍，一篇安全分析都没有。加上 2026 年上半年它连着出了三个 CVE，官方打了两个补丁，还有一个到现在没打。我决定把源码拉下来看看。
+三个洞分别是：
+CVE-2026-28797：SSTI，8.8 分，v0.24.0 及之前受影响（v0.25.0 起修复）
+CVE-2026-24770：MinerU 解析器 Zip Slip，9.8 分，0.23.1 修复
+CVE-2025-69286：API key 与分享 token 可互推，9.8 分，0.22.0 修复
+三个洞官方其实都修了，只是时间线差得很远：API key 在 0.22.0 就修了，Zip Slip 在 0.23.1 修了，SSTI 的修复 2026-03 才合入、v0.25.0 才发布。我部署的 v0.24.0 正好卡在修复前——它 2 月 10 日发布，沙箱修复 3 月 2 日才合入，等于这个版本从发布那天起就注定赶不上修复。掉队的版本，用户只能裸奔。这个&#34;修复迟到&#34;的窗口期和绕过细节，放到第五节说。
+三个洞的杀伤力也不一样。Zip Slip 要等用户上传恶意文档触发，API key 推导要拿到公开分享链接，只有 SSTI 是注册个普通账号就能直接打，直接 root。
+读代码的顺序我按漏洞影响排的：先追最严重的 SSTI，因为它没补丁；再回头看 Zip Slip 和 API key 的补丁 diff，验证旧版本是不是真能打。几份源码看下来有个共同点：这三个洞都不是什么复杂的逻辑漏洞，全是&#34;用户可控的输入没有经过边界检查就直接进了危险函数&#34;——模板渲染、路径拼接、随机数生成，都是常见的坑。但组合在 RAGFlow 这种系统里，就是一条完整的攻击链。
+一、RAGFlow 是什么
+组件化编排的 RAG 引擎
+RAGFlow 和常见的 RAG 框架不太一样。它不是给开发者 import 的一个库，而是一整套带界面的系统：知识库、文档解析、检索、Agent 编排全都有。编排这部分叫 canvas，一张可视化流程图，节点就是各种组件：Begin、StringTransform、Message、Retrieval、Answer 等等。
+画布在后台存成一段 DSL 结构，就是嵌套 JSON。组件之间用 downstream 和 upstream 串起来，跑的时候从 begin 开始往后执行。一个最简画布长这样：
+{
+  &#34;components&#34;: {
+    &#34;begin&#34;: {&#34;obj&#34;: {&#34;component_name&#34;: &#34;Begin&#34;, &#34;params&#34;: {}},
+              &#34;downstream&#34;: [&#34;c0&#34;], &#34;upstream&#34;: []},
+    &#34;c0&#34;: {&#34;obj&#34;: {&#34;component_name&#34;: &#34;StringTransform&#34;,
+                   &#34;params&#34;: {&#34;method&#34;: &#34;merge&#34;, &#34;script&#34;: &#34;{{7*7}}&#34;, &#34;delimiters&#34;: [&#34;,&#34;]}},
+           &#34;downstream&#34;: [], &#34;upstream&#34;: [&#34;begin&#34;]}
+  },
+  &#34;history&#34;: [], &#34;path&#34;: [&#34;begin&#34;], &#34;retrieval&#34;: [], &#34;answer&#34;: [&#34;c0&#34;]
+}
+每个组件节点有 obj（组件名和参数）、downstream（下游节点）、upstream（上游节点）。跑起来就是一条链。这个设计本身没什么问题，毛病在组件参数的渲染方式上。
+我部署的版本
+环境是 2核4G 的轻量服务器，这个配置跑 RAGFlow 有点勉强。默认的 docker-compose 用 Elasticsearch，内存限制写死 8G，我 4G 的机器一启动就 OOM，直接卡死，SSH 都连不上，只能去控制台强制重启。
+改了几个地方才跑起来：向量库换成 RAGFlow 自家的 infinity（.env 里 DOC_ENGINE=infinity），内存限制压到 2147483648，再加 2G swap 兜底。这里有个坑：infinity 是 docker compose 里独立的 profile，只启 cpu profile 的话 ragflow 容器会一直等向量库，日志里反复报连接失败。必须显式指定两个 profile：
+docker compose --profile cpu --profile infinity up -d
+另外 entrypoint.sh 从 GitHub 下载下来没有执行权限，得手动 chmod +x，不然容器起不来。这套环境折腾了大概一个下午，中间还遇到一次 docker daemon 端口分配残留，9381 报 already allocated 但 ss 里看不到，重启 docker 服务才解决。
+retrieval 和 answer 的隐藏要求
+跑 canvas 的时候有个隐藏要求：DSL 里的 retrieval 字段必须是数组，空数组也行。我一开始填了 null，completion 直接报错，前端画布能保存但后端跑不起来。answer 字段要指组件的 id，执行结果才会被收集进 SSE 响应里。这两个字段在官方文档里提都没提，我是对着源码和报错一点点试出来的。
+另外触发路径别搞混：/v1/canvas/debug 是调试接口，它创建的画布不落库，而且 params 覆盖不了组件配置里固化的参数，没法拿来注入。要打就是 set + completion 两步，set 把恶意 DSL 存进去，completion 正常触发。
+从组件参数下手
+审计这类系统的思路其实很直接：找出所有用户输入能流到的地方，看它们经过什么处理。RAGFlow 里用户输入最密集的就是 canvas DSL——组件名、参数、脚本全是我们自己填的。如果这些参数被当成代码执行，问题就大了。SSTI 就是这一类。
+具体做法是从数据流入口开始：注册、登录、画布创建、文档上传、分享链接，每个入口进去的用户输入都标出来，然后追到执行点。追的时候重点搜 render、eval、exec、os.path.join、subprocess 这类危险调用，看用户输入有没有可能流进去。RAGFlow 的三个洞正好覆盖三类：模板渲染、路径拼接、随机数生成。
+二、SSTI：官方修了，版本没跟上
+追源码：script 参数直接进 Jinja2
+先看 Strin
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>docker cp 逃逸三部曲：从符号链接竞态到内核 openat2 包含 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>docker cp 逃逸三部曲：从符号链接竞态到内核 openat2 包含</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-08-15
+ · 作者：1186649295337158 · <a href="https://xz.aliyun.com/news/92699" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">漏洞分析</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：权限提升        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【匹配依据】文章核心主题为容器逃逸类权限提升攻击：三个 CVE 的最终影响均为权限提升——CVE-2018-15664 实现容器→宿主机文件系统任意读写（daemon 以 root 运行）、CVE-2019-14271 实现容器→宿主机 root 代码执行、CVE-2026-17106 在 sudo docker cp 场景下可由普通用户提权为 root。容器逃逸对应 ATT&amp;CK 权限提升战术下的 Escape to Host 技术（T1611），文章详细给出了从容器内攻击者到宿主机 root 的完整攻击链与 PoC，与标签库“主机安全：权限提升”高度吻合。
+
+【攻击事件背景】
+docker cp 是容器与宿主机之间复制文件的核心命令，广泛用于 CI/CD、调试与取证场景。2019-2026 年间其归档管线先后暴露三个高危漏洞，三者并非孤立，而是源于同一设计缺陷：docker cp 的打包与解包跨越容器与宿主机两个安全域，安全边界在用户态无法被可靠维持。容器文件系统隔离具有单向性——只约束“容器→主机”方向，不约束“主机→容器”方向，凡主机进程（daemon、CLI、辅助进程）为交互（copy、volume、export）而访问容器文件系统的场景，都必须由容器工具在用户态自行保证安全。历次修复只是把边界逐层迁移：无边界 → chroot 辅助进程 → 进程内视图切换 + 客户端字符串检查 → 内核 openat2 包含。
+
+【时间线】
+- 2019-05-28：cyphar 在 oss-security 公开 CVE-2018-15664（TOCTOU 路径解析竞态），披露时无已发布修复版本；
+- 2019-06-04：chroot 修复方案合入（PR #39292）；修复随 docker-ce 18.09.7（2019-06-27）与 19.03.0（2019-07-22）发布；
+- 2019-07：CVE-2019-14271（chroot 辅助进程 NSS 动态库注入）暴露，受影响版本为 Docker 19.03.0；
+- 2019-07-26：19.03.1 发布第一层修复（chroot 前预加载 NSS 库）；
+- 2020-03-11：19.03.8 发布第二层修复（fork Go 标准库 archive/tar，删除 user.LookupId 调用）；
+- 2022-01-24：提交 e9bbc41dd1 删除 fork，改用 nosysFileInfo（随 Docker 23.0.0 发布）；
+- 2022-11-11：PR #44210 合入，修复挂载表爆炸，转向私有挂载命名空间（unshare(CLONE_NEWNS)）完成归档；
+- 2023-02-01：Docker 23.0.0 正式放弃 chroot 辅助进程架构；
+- 2024-12-20：nosysFileInfo 实现 Go 1.23 FileInfoNames 接口（随 Docker 28.0.0 发布）；
+- 2026-08：CVE-2026-17106（CopyEscape）披露，同时击穿打包端归档一致性与解包端包含性。
+
+【攻击原理】
+1. CVE-2018-15664（TOCTOU 竞态）：daemon 在宿主机命名空间中解析容器路径，FollowSymlinkInScope 的“安全解析”与真正打开路径打包之间隔着 stat、rebase 计算等步骤构成的时间窗口；容器内进程在窗口内以 renameat2(RENAME_EXCHANGE) 将指向根目录的符号链接与空目录反复交换，命中窗口时 daemon 在宿主机视角下跟随符号链接，以 root 身份读写宿主机任意文件。
+2. CVE-2019-14271（NSS 动态库注入）：修复引入的 docker-tar 辅助进程 chroot 到容器 rootfs，但运行在主机命名空间、具备全部 root 能力且不受 cgroup/seccomp 限制；Go 标准库 tar.FileInfoHeader 构造归档头时经 os/user（cgo）调用 getpwuid_r，glibc 按 nsswitch.conf 通过 NSS 机制 dlopen libnss_*.so——该调用发生在 chroot 之后，路径解析落在容器文件系统内，攻击者替换容器内 libnss_*.so 即可以宿主机 root 身份执行任意代码。
+3. CVE-2026-17106（CopyEscape）：同时击穿两条安全性质——打包端一致性（归档中符号链接与其子项描述两个不同时刻的文件系统）与解包端包含性（条目及符号链接跟随结果逃出用户指定的目标目录），以运行 CLI 的用户权限在宿主机任意位置写入文件，sudo docker cp 场景可提权为 root。
+
+【攻击详情】
+- CVE-2018-15664 PoC：读方向单次命中率低于 1%，数十次尝试即可读取宿主机文件；写方向因当时 chrootarchive.Untar 将进程 chroot 到攻击者控制的归档目标父目录，只需极少数次迭代即必然逃逸。
+- CVE-2019-14271 完整触发链：containerArchivePath → archivePath → chrootarchive.Tar → invokePack → reexec docker-tar → realChroot → TarWithOptions → tarAppender.addTarFile → FileInfoHeader → tar.FileInfoHeader → sysStat → user.LookupId → getpwuid_r → glibc NSS → dlopen(libnss_files.so.2) → 恶意库 constructor 以 host root 执行。
+- CVE-2019-14271 PoC 载荷：恶意 libnss_files.so 中以 __attribute__((constructor)) 修饰的 run_at_link()，通过能否打开 /proc/self/exe 判断是否运行在 docker-tar 上下文，先换回原库避免影响后续进程，再 fork+execve 执行容器内预置的 /breakout 逃逸程序（挂载宿主机文件系统、写任意文件）。
+- 架构层面：Docker 23.0 放弃 chroot 辅助进程的三重原因——挂载命名空间污染（DinD 场景挂载表爆炸）、性能开销（CCS&#39;23 基准测试显示额外开销 98.25%-216.13%）、chroot 模式本身是持续攻击面（主机 root 进程进入攻击者控制的目录树，任何 chroot 后的按需加载都交给容器控制）。
+
+【攻击特征】
+- 权限提升路径明确：容器内攻击者（控制恶意镜像或已入侵容器）→ 宿主机 root 代码执行/任意文件读写；CVE-2026-17106 在 sudo docker cp 场景下由普通用户直接提权为 root。
+- 攻击面统一：凡主机进程为交互而访问容器文件系统的场景均受影响，属 CCS&#39;23 论文定义的 Pamir（路径误解析）类威胁，用户态修复本质上无法根除。
+- 利用前提：攻击者需控制容器内文件系统内容（符号链接、动态库、归档条目）；容器文件系统作为并发可变输入是 TOCTOU 竞态攻击的根基。
+- 防御启示：chroot 只改变文件视图、不改变进程权限与能力，不是沙箱；符号链接解析含义取决于解析时进程的根目录视角，攻击核心是让宿主机进程在错误视角下解析容器内符号链接；最终需依赖内核原语（openat2 包含语义）将安全边界下沉至内核。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-21T09:36:51</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">0. 概述
+docker cp
+用于在容器与宿主机之间复制文件，是 CI/CD、调试与取证场景中的常用命令。
+2019 年至 2026 年间，
+docker cp
+的归档管线先后暴露三个高危漏洞：
+CVE
+漏洞位置
+影响
+CVE-2018-15664
+daemon 打包前的路径解析（TOCTOU）
+容器 → 宿主机文件系统任意读写
+CVE-2019-14271
+chroot 辅助进程
+docker-tar
+的动态库加载
+容器 → 宿主机 root 代码执行
+CVE-2026-17106（CopyEscape）
+打包端的归档一致性与解包端的包含性
+以运行 CLI 的用户权限在宿主机任意位置写入文件（
+sudo docker cp
+场景可提权为 root）
+这三个漏洞并非相互独立：它们源于同一设计缺陷——
+docker cp
+的打包与解包跨越容器与宿主机两个安全域，
+而安全边界在用户态无法被可靠地维持。历次修复只是把边界逐层迁移：无边界 → chroot 辅助进程 →
+进程内视图切换 + 客户端字符串检查 → 内核 openat2 包含。本文基于 moby/moby 源码分析三个漏洞的成因
+与完整触发链路（从输入到触发所经过的函数），并在第 4 章讨论 Docker 放弃 chroot 方案的原因。
+文中所有文件与提交引用均给出 GitHub 链接，可对照源码核实。
+阅读说明
+：第 1 章为背景知识（不熟悉容器与文件系统基础的读者建议阅读）；第 2、3、5 章分别分析三个漏洞；
+第 4 章介绍 Docker 23.0 的架构变更及放弃 chroot 方案的原因；第 6–8 章为相关漏洞、时间线与总结。
+1. 背景知识
+1.1 容器文件系统隔离的单向性
+容器通过 Linux 内核的以下机制实现文件系统隔离：mount namespace 提供独立的挂载视图；
+pivot_root / chroot 将进程根目录切换到容器 rootfs。这套机制能阻止
+容器内进程
+访问宿主机文件系统，
+但存在一个方向性问题：
+宿主机上运行的进程（包括 Docker daemon、CLI 及其调用的第三方组件）在访问容器文件系统时不受任何约束。
+即隔离只约束了&#34;容器 → 主机&#34;方向，没有约束&#34;主机 → 容器&#34;方向。因此，凡是主机进程为了某种交互
+（copy、volume、export 等）而访问容器文件系统的场景，都必须由容器工具在用户态自行保证安全：
+路径解析不能逃出容器、不能加载容器内控制的执行内容。本文分析的三个漏洞均属于这一范畴。
+在论文CCS &#39;23，
+《Lost along the Way: Understanding and Mitigating Path-Misresolution Threats to Container Isolation》
+中
+将这类问题统称为
+Pamir（路径误解析）
+，并指出用户态修复本质上无法根除该类风险（详见 4.5 节）。
+1.2 docker cp 的归档管线与两条安全性质
+docker cp
+并非文件系统到文件系统的直接复制，其数据通路为：
+容器内路径 ──daemon 遍历容器活跃文件系统──&gt; tar 流 ──&gt; CLI（或 API 调用方）在客户端解包
+容器 → 主机：
+GET /containers/{id}/archive
+，daemon 打包、客户端解包；
+主机 → 容器：
+PUT /containers/{id}/archive
+，客户端打包、daemon 在容器文件系统视图内解包；
+早期
+POST /containers/{id}/copy
+已在 API v1.23 后移除（
+提交 b3a0ff9944
+）。
+打包与解包发生在不同的进程、不同的安全域中：容器控制归档的内容，解包方以运行
+docker cp
+的用户的权限
+执行文件系统操作。因此安全模型必须同时维持两条性质：
+一致性
+：daemon 必须从容器文件系统产出一个自洽的归档（归档中的符号链接与其子项不能描述两个不同时刻的文件系统）；
+包含性
+：解包端必须把每个条目（以及符号链接跟随的结果）限制在用户指定的目标目录内。
+三个漏洞分别击穿这两条性质的不同环节：CVE-2018-15664 击穿打包前的路径解析；
+CVE-2026-17106 同时击穿打包端的归档一致性与解包端的包含性。
+1.3 符号链接解析的命名空间问题
+符号链接（symlink）存储的是一个路径字符串，其含义取决于
+解析时进程的根目录视角
+：
+进程根目录为
+/
+（宿主机视角）时，
+escape -&gt; /usr/bin
+指向宿主机
+/usr/bin
+；
+进程被 chroot 到容器 rootfs 后，同样的链接指向容器内
+/usr/bin
+。
+攻击者要做的，就是让宿主机进程在错误的视角下解析容器内的符号链接。
+1.4 chroot 的作用与局限
+chroot
+将进程根目录切换到新目录，进程此后只能看到新根之下的文件。但需要注意两点：
+chroot 只改变文件视图，不改变进程的权限与能力——以 root 运行的进程 chroot 后仍然是 root；
+chroot 之后，进程按需加载的动态库、可执行文件都会从新根中解析——新根的属主可以决定进程加载什么。
+因此 chroot 不是沙箱。这一局限直接导致 CVE-2019-14271（第 3 章）。
+1.5 TOCTOU（检查-使用竞态）
+TOCTOU（Time-of-Check to Time-of-Use）指&#34;先检查、后使用&#34;的模式中，检查与使用之间存在时间窗口，
+攻击者可在此窗口内改变检查对象的状态，使检查结果与使用时的实际情况不一致。容器文件系统是
+并发可变的输入：容器内进程可以在 daemon 的任意两次文件系统操作之间修改路径、替换目录、创建符号链接。
+CVE-2018-15664 与 CVE-2026-17106 的生产端竞态均属于 TOCTOU。
+2. CVE-2018-15664：路径解析与使用的 TOCTOU
+2.1 机制
+修复前（Docker ≤ 18.06.x），daemon 直接在宿主机的命名空间中对容器 rootfs（
+/var/lib/docker/...
+）执行 tar。
+daemon.ContainerArchivePath
+的处理流程（
+daemon/archive.go，v20.10.10
+）：
+用户输入:  docker cp mycontainer:/var/logs /some/host/path
+   │
+   ▼ CLI  ——— GET /containers/{id}/archive?path=/var/logs ———▶ daemon
+   ▼ daemon: daemon.ContainerArchivePath(name, path)
+   │    └─ containerArchivePath(ctr, path)
+   │         ├─ container.Lock()
+   │         ├─ container.ResolvePath(path)                     // ① &#34;
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

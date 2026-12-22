@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CVE-2026-145654：把用户名改成 anonymous，Obot 就把别人的 MCP 工具交了出来 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>CVE-2026-145654：把用户名改成 anonymous，Obot 就把别人的 MCP 工具交了出来</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-12-08
+ · 作者：VoidTrace · <a href="https://xz.aliyun.com/news/93626" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">- 攻击事件背景
+Obot 是一个开源的 MCP（Model Context Protocol）网关平台，负责将外部 MCP server 接入，并按用户和组分配 AI Agent 的工具访问权限（包括 vMCP 虚拟 server、vMCP instance、带 mcpServerIDs 范围的 API key 三层对象）。CVE-2026-145654 是该平台的高危授权绕过漏洞（GHSA 评分 9.6）：任何已认证的 basic 角色用户只需通过 PATCH /api/me 把自己的用户名改成保留字 &#34;anonymous&#34;，其持有的 API key 就会命中 MCP 授权器的&#34;未认证&#34;早退分支，跳过 ownership、vMCP profile 和 key scope 检查，直接调用同租户其他用户的 MCP 工具。由于 MCP 是 AI Agent 连接外部工具的标准协议，该漏洞直接击穿了 AI Agent 工具访问控制的核心边界，属于典型的 AI Agent 基础设施安全漏洞。
+
+- 时间线
+受影响版本：0.21.1 至 0.28.1；修复提交：2026-11-19（6002b2d3dacf6354eaf3715cae82fd52b2736d31），提交信息明确指出&#34;用户可以自己设置用户名，因此任何授权决策都不能依赖它&#34;；NVD 收录：2026-12-06（状态 Received）；GHSA 发布：2026-12-06（评分 9.6）；修复版本：0.28.2；文章发布：2026-12-08。
+
+- 攻击原理
+漏洞根源是&#34;可变用户名被当作身份标识&#34;的设计缺陷，三个环节叠加成完整攻击链：
+（1）API key 认证器在每次请求时从 users.username 现取主体名，而用户名可由用户通过 PATCH /api/me 自行修改，UpdateUser 只检查重名和 SCIM 托管，不校验保留字；
+（2）MCP 授权器 pkg/api/authz/mcpid.go 的 checkMCPID 用 user.GetName() == &#34;anonymous&#34; 作为&#34;未认证&#34;哨兵值，原意是让未认证浏览器访问 /mcp-connect/... 时放行到 handler 以触发 WWW-Authenticate 登录流程；
+（3）攻击者改名后，其 API key 请求命中早退分支直接返回 true，resolveMCPConnection 和 userCanConnectToResolvedMCP 的全部授权检查被整体跳过，handler 直接代理到目标 MCP server。
+
+- 攻击详情
+触发条件极低：basic 角色普通账号、可调用 PATCH /api/me（无需管理员权限）、持有任意 API key（无需重新签发，认证器每次请求重读用户名）、知道目标 MCP ID。被绕过的检查包括：MCP server 的 owner 判断、catalog 级 access control rule、vMCP profile 的 allowAllComponents/allowedComponents、API key 的 authorized_mcp_ids 范围。攻击效果：普通用户 A 的 API key 只签给 vMCP A，改名后同一把 key 请求 vMCP B，initialize 返回 200，tools/list 返回 B 的工具列表，tools/call 返回 B 的执行结果；若目标为真实工具，则可实现读文件、查数据库、发消息、调内部 API 等动作。文章搭建了 0.28.1（漏洞版）与 0.28.2（修复版）双实例对照实验环境，用 mock MCP server（echo 工具）完整复现了越权调用（返回 echo:scopeB），并准备了用户名变体矩阵（variants.py）验证边界。
+
+- 攻击特征
+（1）已认证低权限水平越权：这不是未认证漏洞（无 cookie、无 API key 的请求仍在 handler 层得到 401），而是已认证 basic 用户对同租户其他 MCP server 的越权，属于水平越权而非垂直提权；（2）哨兵值混淆：用可变的用户名字符串作为&#34;未认证&#34;判断依据，是典型的身份标识与显示名混用缺陷，修复版将判断改为 UnauthenticatedGroup 组判断（该组只由匿名认证器赋值，普通登录用户和 API key 均不在其中），同一次提交还一并修复了 bootstrap、nobody、CLI token 中同类&#34;可变用户名当身份&#34;的判断；（3）攻击成本极低：仅需两段 HTTP 输入（PATCH /api/me 的 {&#34;username&#34;:&#34;anonymous&#34;} 与 /mcp-connect/{id} 的 MCP JSON-RPC 序列），无需特殊工具或高权限；（4）影响面广：受影响版本跨度达 0.21.1–0.28.1，且 API key 是长期凭据，改名后无需重新签发即可持续越权访问他人 MCP 工具。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-21T09:28:49</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">输入是
+PATCH /api/me
+里的一个
+username
+字段，机制是 API key 认证器在每次请求里从
+users.username
+现取主体名，而 MCP 授权器把
+name == &#34;anonymous&#34;
+当成“未认证”的哨兵，后果是一个只有基础角色的用户把自己的名字改成
+anonymous
+后，手里的 API key 就能跳过 MCP server 的 ownership、vMCP profile 和 key scope 检查，直接调用别人 vMCP 上的工具；0.28.2 把名字判断换成了
+UnauthenticatedGroup
+组判断，同一次提交还把 bootstrap、nobody、CLI token 里同一类“可变用户名当身份”的判断一起改了。
+一、漏洞说明
+1、漏洞本身
+Obot 是一个把 MCP server 接进来、按用户和组分配工具的网关。外部客户端通过
+/mcp-connect/{mcp_id}
+连到一个 MCP ID，授权判断在
+pkg/api/authz/mcpid.go
+的
+checkMCPID
+里：
+func (a *Authorizer) checkMCPID(req *http.Request, resources *Resources, user User) (bool, error) {
+    if resources.MCPID == &#34;&#34; || user.GetName() == &#34;anonymous&#34; &amp;&amp; strings.HasPrefix(req.URL.Path, &#34;/mcp-connect&#34;) {
+        // If this is an MCP connect URL and the user is anonymous, then allow access.
+        // The handler will catch this and support the WWW-Authenticate header to trigger the login flow.
+        return true, nil
+    }
+    connection, err := resolveMCPConnection(req.Context(), a.uncached, resources.MCPID, user.GetUID())
+    ...
+    return userCanConnectToResolvedMCP(req.Context(), a.uncached, a.acrHelper, user.Info, connection, resources)
+}
+这段代码的意图是：未认证的浏览器访问
+/mcp-connect/...
+时不要直接 403，而是放行到 handler，由 handler 发
+WWW-Authenticate
+触发登录。问题在于它用
+user.GetName()
+判断“未认证”，而 Obot 的用户名是用户可以自己改的。
+PATCH /api/me
+直接落到
+UpdateUser
+，只检查重名和 SCIM 托管，不检查名字是不是保留字：
+// pkg/gateway/client/user.go
+if len(updatedUser.Username) != 0 &amp;&amp; updatedUser.Username != existingUser.Username {
+    if err := refuseSCIMProvisionedUserTx(tx, existingUser.ID, &#34;this user&#39;s profile is managed by the identity provider through SCIM&#34;); err != nil {
+        return err
+    }
+    if err := tx.Model(updatedUser).Where(&#34;username = ? AND deleted_at IS NULL&#34;, updatedUser.Username).First(new(types.User)).Error; err == nil {
+        return &amp;AlreadyExistsError{name: fmt.Sprintf(&#34;user with username %q&#34;, updatedUser.Username)}
+    } else if !errors.Is(err, gorm.ErrRecordNotFound) {
+        return err
+    }
+    existingUser.Username = updatedUser.Username
+}
+只要
+anonymous
+没有被别人占用，这个 PATCH 就会成功。接下来要看的，是哪一个凭据会把
+users.username
+带进授权器。
+2、受影响的版本与修复状态
+CVE：CVE-2026-145654。
+披露：NVD 条目 2026-12-06 收录，状态
+Received
+；GHSA 条目 2026-12-06 发布，评 9.6。
+受影响版本：0.21.1 到 0.28.1（GHSA 版本范围）。
+修复版本：0.28.2。
+修复提交：
+6002b2d3dacf6354eaf3715cae82fd52b2736d31
+，2026-11-19，提交信息第一段直接点明“Users can set their own username, so no authorization decision may depend on it”。
+修复后的那一行：
+if resources.MCPID == &#34;&#34; || slices.Contains(user.GetGroups(), UnauthenticatedGroup) &amp;&amp; strings.HasPrefix(req.URL.Path, &#34;/mcp-connect&#34;) {
+    // If this is an MCP connect URL and the user is unauthenticated, then allow access.
+UnauthenticatedGroup
+只由匿名认证器赋值，普通登录用户和 API key 都不在那个组里，所以改名字不再影响判断。
+二、影响组件与攻击面
+1、组件定位
+Obot 的 MCP 网关有三层对象：
+MCP server / vMCP：真正承载工具的服务。vMCP 把多个 catalog entry 组合成一个虚拟 server。
+vMCP instance：某个用户连接到某个 vMCP 时产生的实例，保存该用户的工具选择和配置。
+API key：用户的长期凭据，带
+mcpServerIDs
+范围，用来让 MCP 客户端免登录连接。
+授权判断
+checkMCPID
+同时服务
+/mcp-connect/{mcp_id}
+和
+/mcp-connect-composite/{mcp_id}
+。
+resources.MCPID
+不为空
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

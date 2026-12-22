@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vshell逐渐成为威胁分子的常用工具，被当作Cobalt Strike替代方案 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>Vshell逐渐成为威胁分子的常用工具，被当作Cobalt Strike替代方案</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">anquanke</span>
+        发布日期：2026-03-03
+ · 作者：安全客 · <a href="https://www.anquanke.com/post/id/314951" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">安全资讯</span>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">网络攻击</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：主机威胁检测、APT攻击、防御规避、横向移动        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+Vshell是一款基于Go语言开发的命令与控制（C2）框架，最初在中文攻防安全社区推广，定位为Cobalt Strike等昂贵商业攻击工具的低成本、灵活替代方案。该工具已从早期基础远程访问工具（RAT）演化为功能完整的后渗透平台，被多个威胁组织在真实攻击活动中使用，已跻身主流滥用攻击框架之列，成为全球企业防御方必须正视的安全威胁。
+
+【时间线】
+- 2021年：Vshell首次出现，定位为轻量级C2平台，通过AntSword（蚁剑）网页后门框架进行控制；
+- 第三版：以&#34;Cobalt Strike难用？试试Vshell！&#34;为标语，直接瞄准商业攻击模拟工具用户；
+- 2024年后：疑似转为私密开发，开发者持续投入提升工具的生存能力与规避检测能力；
+- 2025年：出现在多起公开披露的攻击行动中，包括DRAGONCLONE行动、UNC5174组织的SNOWLIGHT行动，以及2025年8月曝光的以Vshell为主要后渗透框架的钓鱼攻击活动；
+- 当前：Censys通过扫描监测到超过850个活跃的Vshell监听器，某管理面板同时在线客户端多达286个。
+
+【攻击原理】
+Vshell采用直接对标Cobalt Strike的架构：由中央团队服务端管理多个木马植入程序，为攻击者提供完整的会话控制、数据传输与隧道功能。其核心是高度灵活的多协议监听器系统，支持TCP、KCP/UDP、WebSocket、DNS、DNS-over-HTTPS（DoH）、DNS-over-TLS（DoT）乃至S3对象存储（OSS）等多种通信信道。多数监听器默认使用TCP/8084端口，但可灵活切换至DNS类信道，导致网络边界极难封堵。该工具基于内网穿透工具NPS构建，每个客户端均可作为流量中继，用于隧道穿透与内网横向移动。
+
+【攻击详情】
+- 目标平台：已攻陷的Windows和Linux主机；
+- 后渗透能力：强力支持内网穿透、横向移动等后渗透操作；
+- 使用者：UNC5174（APT组织，SNOWLIGHT行动）、DRAGONCLONE行动参与者、2025年8月钓鱼攻击活动运营者等多个威胁组织，表明该工具已在黑产攻击生态中成熟普及；
+- 部署规模：Censys扫描发现多个公开Web目录中存在配置了数百个在线客户端代理的Vshell管理面板。
+
+【攻击特征】
+1. 防御规避手段多样：第4版新增授权控制并重新设计界面，通过伪装成Nginx流量混入正常业务流量；新版面板采用摘要认证，消除了防御方此前依赖的检测指纹，识别难度持续上升；
+2. 加密DNS信道隐蔽性强：DoH与DoT信道将C2流量隐藏在加密DNS查询中，而多数网络监控工具默认不检测此类流量，尤其难以防御；
+3. 多协议C2通信：可在TCP/8084、DNS类信道、WebSocket等多种通信方式间灵活切换，难以封堵；
+4. 基于NPS构建：其流量特征可复用针对NPS的检测规则进行识别。
+
+【检测与防御要点】
+- 监控所有对外暴露的基础设施（尤其是Web服务器与防火墙），排查Vshell部署痕迹；
+- 网络团队重点检查DoH与DoT流量中的异常行为，此类信道常被用于C2通信；
+- 复用针对NPS流量的检测规则；
+- 安全团队定期执行威胁狩猎查询，对匹配Vshell监听器特征的外连通信建立告警机制。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-21T10:06:03</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">一款基于
+Go 语言
+开发的
+命令与控制（C2）框架
+，最初在中文攻防安全社区推广，如今正悄然扩大影响力，受到越来越多威胁行为者的关注。他们希望以此作为灵活、低成本的替代方案，取代昂贵的商业攻击工具。
+这款工具名为
+Vshell
+，早已从早期的基础远程访问工具（RAT）进化升级，现已成为全球企业防御方必须正视的安全威胁。
+Vshell 最早出现于
+2021 年
+，最初定位为一款轻量级 C2 平台，通过
+AntSword（蚁剑）
+网页后门框架进行控制。
+其核心设计目标是对已攻陷的
+Windows 和 Linux 主机
+进行管理，并强力支持
+内网穿透、横向移动
+等后渗透操作。
+该工具的第三版用一句标语直接瞄准 Cobalt Strike 用户，清晰表明其定位：
+“Cobalt Strike 难用？试试 Vshell！”
+这对那些觉得商业攻击模拟工具
+过于昂贵或操作复杂
+的威胁分子构成了直接吸引力。
+Censys 分析师通过持续扫描识别出了暴露在公网的 Vshell 部署实例，发现多个公开的 Web 目录中存在配置了
+数百个在线客户端代理
+的 Vshell 管理面板。
+其中一个恢复的面板显示，同时在线的客户端多达
+286 个
+，每个客户端都可作为流量中继，用于
+隧道穿透与内网横向移动
+。
+这些发现表明，Vshell 已跻身主流滥用攻击框架之列，在真实网络攻击活动中的地位日益重要。
+这款工具的使用者并不只是零散攻击者。
+2025 年
+期间，Vshell 出现在多起已公开披露的攻击行动中，包括：
+DRAGONCLONE 行动
+归属于 UNC5174 组织的 SNOWLIGHT 行动
+2025 年 8 月曝光的一起钓鱼攻击活动（Vshell 为主要后渗透框架）
+不同威胁组织均在使用这一趋势表明：
+Vshell 已
+不再是小众工具
+，而是在整个黑产攻击生态中成熟普及、广受信赖的核心能力。
+到
+第 4 版
+时，Vshell 新增了
+授权控制
+、界面重新设计，并通过
+伪装成 Nginx
+流量混入正常业务流量中。
+2024 年之后，该工具疑似转为
+私密开发
+，表明开发者仍在持续投入，提升其
+生存能力与规避检测能力
+。
+截至此时，Censys 通过扫描已监测到
+超过 850 个活跃的 Vshell 监听器
+，足见该框架在公网基础设施中的部署规模之大。
+Vshell 的多协议 C2 架构
+Vshell 区别于普通远控木马的核心特点，是其
+高度灵活的监听器系统
+，可为攻击者提供丰富的通信信道，维持对被控主机的控制。
+在其中文标注为「监听管理」
+的界面中，攻击者可在中央控制面板统一配置
+多协议入站连接处理器。
+Vshell 支持的通信方式包括：
+TCP
+KCP/UDP
+WebSocket
+DNS
+DNS-over-HTTPS（DoH）
+DNS-over-TLS（DoT）
+甚至可通过 S3 存储桶实现对象存储服务（OSS）连接
+多数监听器默认使用
+TCP/8084 端口
+，但因其可灵活切换至
+DNS 类信道
+，导致 Vshell 在网络边界极难被封堵。
+其中
+DoH 与 DoT 信道
+尤其难以防御，因为它们将 C2 流量隐藏在加密 DNS 查询中，而多数网络监控工具
+默认不会检测这类流量
+。
+这种设计理念
+直接对标 Cobalt Strike 架构
+：
+由中央团队服务端（teamserver）管理多个木马植入程序，同时为攻击者提供完整的会话控制、数据传输与隧道功能。
+新版 Vshell 面板已采用
+摘要认证（digest authentication）
+，减少了防御方此前用于检测的特征指纹，使其
+识别难度持续上升
+。
+防御建议
+防御方应监控所有
+对外暴露的基础设施
+，尤其是 Web 服务器与防火墙，排查 Vshell 部署痕迹。
+网络团队应重点检查
+DoH 与 DoT 流量
+中的异常行为，这类信道常被用于 C2 通信。
+由于 Vshell 基于 NPS 构建，可复用针对 NPS 流量的检测规则。
+安全团队应定期在环境中执行
+威胁狩猎查询
+，并对匹配 Vshell 监听器特征的
+外连通信
+建立告警机制。</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：anquanke    </footer>
+</body>
+</html>

@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>保镖成了内鬼：微软Defender再曝零日漏洞，普通账户一键提权SYSTEM，补丁还没用 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>保镖成了内鬼：微软Defender再曝零日漏洞，普通账户一键提权SYSTEM，补丁还没用</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">anquanke</span>
+        发布日期：2026-08-21
+ · 作者：安全客 · <a href="https://www.anquanke.com/post/id/316003" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">安全漏洞</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：防御规避、权限提升        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】
+安全研究员Nightmare Eclipse于2026年8月13日公开披露微软Defender零日漏洞ShieldBreak：任意普通权限Windows账户可利用该漏洞绕过权限限制，直接获得SYSTEM级最高控制权。该漏洞与2026年6月曝光的Defender提权漏洞Rogue Planet（CVE-2026-50656）相关，属同一攻击面上的新变种，但实现机制不同。更严重的是，微软7月补丁日宣称已修复Rogue Planet，但实测表明补丁未彻底生效——原PoC稍作调整后仍可在已打补丁的设备上运行。截至披露时微软尚未官方回应，无补丁可用，零日窗口期完全敞开。
+
+【时间线】
+- 2026年6月：Defender提权漏洞Rogue Planet（CVE-2026-50656）被曝光；
+- 2026年7月：微软补丁日发布修复并宣称已修复；
+- 2026年8月13日：研究员Nightmare Eclipse公开披露ShieldBreak零日漏洞，实测证明7月补丁未彻底生效，调整后的PoC在已更新设备上仍可运行；
+- 2026年8月21日（文章发布时）：微软尚未发表官方回应，无官方补丁可用。
+
+【攻击原理】
+ShieldBreak本质是TOCTOU（Time-of-Check to Time-of-Use，检查时与使用时竞争条件）漏洞，利用Defender扫描文件时API回调的时间窗口：当Defender读取某文件进行扫描时，攻击者在该极短时间差内动态替换文件实际被读取的内容。类比：保安（Defender）拿起包裹安检，在其低头看单据的瞬间包裹内容被掉包——保安检查的是良性内容A，实际放行的却是恶意内容B。由于Defender本身以SYSTEM最高权限运行，骗过它即等于借其之手以最高权限执行任意操作，实现从普通用户到SYSTEM的权限提升。TOCTOU手法本身不算新鲜，但能被稳定利用在Defender这类核心防护组件上，性质完全不同。
+
+【攻击详情】
+1. 影响面：Windows 10/11自带Defender，企业装机率极高，大量中小企业将其作为唯一终端防线；
+2. 杀伤力来源三点：一是权限高——杀软需监控全系统，天然运行在最高权限层级，漏洞一爆即SYSTEM，中间无任何缓冲；二是信任盲区——许多EDR与审计策略默认信任杀软进程行为，攻击者借Defender之手执行的操作在日志中看起来『很正常』，形成检测盲点；三是心态麻痹——『我们装了杀软』是甲方常见心理支柱，一旦塌陷，整个终端防御体系可信度需重估；
+3. 补丁失效分析：攻击面公开后，若修复方案未覆盖所有变体，补丁diff一对比，绕过思路即浮现，等于同时给研究员和攻击者发了『寻宝图』；
+4. 披露方式：研究员选择公开披露而非私下报告，业内存在争议（倒逼厂商加快修复 vs. PoC细节被攻击者抢先武器化），防守方应按『攻击者已在用』的假设布防。
+
+【攻击特征】
+- 利用过程伴随高频文件句柄操作；
+- Defender主进程MsMpEng.exe出现异常API调用；
+- MsMpEng.exe发起非常规子进程创建；
+- 普通用户会话中突然出现SYSTEM权限进程；
+- 短时间内同一文件被反复打开替换（竞争条件替换的典型痕迹）。
+
+【防御建议（蓝队）】
+1. 收紧本地权限：普通办公账户绝不给本地管理员权限，抬高利用链起点；
+2. 盯异常行为而非漏洞特征：SOC重点监控上述攻击特征；
+3. 分层防御补位：主机层加应用白名单或独立EDR，网络层做好终端间横向隔离，避免单机沦陷扩散为整层失守；
+4. 跟进MSRC官方公告，补丁发布后测试并尽快全网推送，同时对关键服务器做权限基线核查。
+
+【标签匹配说明】
+该文核心主题为Windows本地权限提升漏洞（普通账户→SYSTEM），直接匹配『权限提升』标签；同时其TOCTOU文件内容替换手法用于绕过Defender的扫描检测，且攻击借受信任的杀软进程之手执行、在EDR/审计日志中伪装为『正常』行为，具备明显的防御规避属性，故同时匹配『防御规避』标签。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-21T10:01:17</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">安全研究员披露Defender零日漏洞ShieldBreak，任意Windows账户可提权至SYSTEM；实测7月补丁未彻底生效，PoC在已更新设备上仍可运行。
+做安全的最怕什么场景？不是黑客多高明，而是你花大价钱部署的防护软件，自己成了攻击者的跳板。
+8月13日，安全研究员Nightmare Eclipse公开披露：微软Defender存在一个新的零日漏洞，命名为ShieldBreak。任何普通权限的Windows账户，都能利用它绕过权限限制，直接拿到SYSTEM级控制权。更让人心里一沉的是——这个漏洞和6月曝光的Rogue Planet漏洞（CVE-2026-50656）相关，微软7月宣称已修复Rogue Planet，但实测表明补丁没堵严实，调整后的PoC在打过补丁的设备上照样能跑。
+一、这个漏洞到底是怎么玩的
+先用人话解释一下原理。ShieldBreak利用的是Defender扫描文件时API回调的时间窗口：当Defender去读取某个文件进行扫描时，攻击者在这个极短的时间差里，动态替换掉文件实际被读取的内容。
+打个比方：保安（Defender）拿起一个包裹准备安检，就在他低头看单子的那一瞬间，有人把包裹里的东西掉了包。保安检查的是A，实际放行的却是B。而Defender本身是以SYSTEM最高权限运行的——骗过了它，就等于借它的手以最高权限执行操作。
+这类手法在技术上叫TOCTOU（检查时与使用时竞争条件），本身不算新鲜，但能被稳定利用在Defender这种核心防护组件上，性质就完全不一样了。
+二、和6月的Rogue Planet是什么关系
+今年6月，Defender就被曝光过一个提权漏洞Rogue Planet（CVE-2026-50656），当时微软在7月补丁日发布了修复。但这次ShieldBreak的披露说明两件事：
+第一，ShieldBreak与Rogue Planet相关，但实现机制不同，是同一攻击面上的新变种。第二，也是最关键的——研究员实测发现，微软7月的补丁并未彻底生效，原来的PoC稍作调整后，依然可以在已更新的设备上运行。
+“补丁打了个寂寞”这种事，在漏洞响应圈不算新鲜。攻击面一旦被公开，修复方案要是没覆盖所有变体，就等于给研究员和攻击者同时发了”寻宝图”：补丁diff一对比，绕过思路就有了。
+三、为什么终端防护类漏洞杀伤面特别大
+企业环境里，Defender的装机率不用多说——Windows 10/11自带，无数中小企业就把它当作唯一的终端防线。这类”防护软件自身漏洞”的可怕之处在于三点：
+一是权限高。杀软要监控全系统，天然运行在最高权限层级，漏洞一爆就是SYSTEM，中间没有任何缓冲。
+二是信任盲区。很多EDR和审计策略默认信任杀软进程的行为，攻击者借Defender之手执行的操作，在日志里看起来可能”很正常”。
+三是心态麻痹。”我们装了杀软的”是甲方最常说的一句话。一旦这个心理支柱塌了，整个终端防御体系的可信度都要重估。
+还有个细节值得琢磨：披露这个漏洞的研究员选择的是公开披露而非私下报告。这种披露方式在业内一直有争议——支持者认为能倒逼厂商加快修复，反对者担心PoC细节公开后会被攻击者抢先武器化。不管立场如何，对防守方来说结果是一样的：从披露那一刻起，就得按”攻击者已经在用”的假设来布防。
+截至披露时，微软尚未对ShieldBreak发表官方回应，这意味着目前没有官方补丁可用，窗口期敞开着。
+四、补丁没来之前，蓝队能做什么
+零日窗口期不代表只能干等。结合漏洞的利用特征，防守方可以做的事不少：
+第一，收紧本地权限。普通办公账户绝不给本地管理员权限，这是对抗一切提权漏洞的通用底座。漏洞让你从普通用户到SYSTEM，但如果你日常账户连标准用户权限都被限制死了，利用链的起点就高得多。
+第二，盯异常行为而不是盯漏洞特征。ShieldBreak的本质是竞争条件替换，利用过程会伴随高频的文件句柄操作和Defender进程的异常API调用。SOC可以关注：MsMpEng.exe（Defender主进程）发起的非常规子进程创建、普通用户会话中突然出现的SYSTEM权限进程、短时间内同一文件的反复打开替换。
+第三，分层防御补位。Defender不是唯一防线。主机层加一层应用白名单或独立EDR，网络层做好终端间的横向隔离——就算终端被提权，也别让攻击者一台机器拿下整层楼。
+第四，跟进微软官方渠道。关注微软安全响应中心（MSRC）的后续公告，补丁一旦发布，测试后尽快全网推送。同时建议对关键服务器做一次权限基线核查。
+五、结语：信任是要验证的，哪怕对保镖
+ShieldBreak事件给所有安全从业者提了个醒：我们部署的每一个防护组件，本身也是攻击面。杀软、EDR、VPN网关、堡垒机——这些”安全基础设施”一旦出漏洞，比业务系统漏洞更要命，因为我们对它们几乎不设防。
+老话说得好，信任但要验证。对保镖，也一样。
+接下来就看微软的补丁什么时候到、能不能一次堵严。在那之前，上面四件事，今晚就可以安排。
+（信息来源：安全研究员Nightmare Eclipse公开披露，DoNews报道，2026年8月13日）</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：anquanke    </footer>
+</body>
+</html>

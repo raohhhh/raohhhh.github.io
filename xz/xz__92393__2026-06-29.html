@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Java Attach Socket 在共享 /tmp 容器场景下的跨进程注入 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>Java Attach Socket 在共享 /tmp 容器场景下的跨进程注入</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-06-29
+ · 作者：野指针 · <a href="https://xz.aliyun.com/news/92393" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">WEB安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：LotL攻击、横向移动        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：本文属于主机安全/容器安全领域的攻击技术研究，而非针对某次真实事件的报道。Java HotSpot JVM 的 Attach 机制是内建的可维护性通道，jstack/jcmd/jmap 等诊断工具均通过 /tmp/.java_pid&lt;pid&gt; 这个 Unix Domain Socket（UDS）与运行中的 JVM 通信，并可动态加载 Agent。文章系统分析了该机制在容器化部署（Docker 以 -v /tmp:/tmp 共享宿主目录、Kubernetes 中 emptyDir/HostPath 共享 /tmp、sidecar 共享卷等场景）下的多层鉴权失效问题，证明攻击者容器可对共享 /tmp 的相邻容器 JVM 实施跨进程/跨容器代码注入。原始标签&#39;WEB安全&#39;不准确，实际主题为主机层面的攻击技术分析。
+
+时间线：
+- 技术演进线：JEP 451（准备禁止动态加载 Agent）随 JDK 21 落地，但仅向 stderr 打印警告、不做任何阻断；文章发布于 2026-06-29，在 JDK 21（eclipse-temurin:21-jdk）上验证攻击路径完全可行，并指出默认禁止要到未来版本才会生效。
+- 攻击执行时序：创建 /tmp/.attach_pid&lt;pid&gt; 触发文件 → 向目标进程发送 SIGQUIT → HotSpot 信号处理函数校验触发文件 owner uid → AttachListener 线程 bind/listen /tmp/.java_pid&lt;pid&gt; 并 unlink 触发文件 → 攻击者 connect → 按协议写入版本号&#39;1&#39;+命令+3个参数（均以 NUL 分隔）→ HotSpot 调度 load 命令 → 装载 libinstrument.so → 解析 jar 的 MANIFEST 中 Agent-Class → 回调 agentmain → 注入代码在目标 JVM 内执行。
+
+攻击原理：
+1. 冷启动触发：HotSpot 不预建 socket，靠&#39;特定文件名+SIGQUIT&#39;组合按需启动，触发文件 owner uid 必须等于 JVM uid，构成第一道鉴权。
+2. 文件系统防线失效：socket 路径写死为 /tmp/.java_pid&lt;pid&gt;、mode 0600、仅同 uid 可 connect；但生产中常见的共享 uid 部署（tomcat:tomcat、app:app、清一色 root 容器）使该防线形同虚设，root 更可 connect 任意 uid 的 socket。
+3. SO_PEERCRED 鉴权被命名空间语义绕过：HotSpot 在 accept 后校验对端 uid 等于自身 euid 或为 0；但 SO_PEERCRED 返回的是对端在其 user namespace 内的 uid，两个各自以容器内 root（uid 0）运行、宿主机映射到不同 user namespace 的容器互见 uid 均为 0，鉴权直接通过——这是跨容器注入能够成立的根本原因。
+4. 协议层无安全设计：纯 NUL 分隔文本流，无 framing、无完整性校验；load 命令 arg1 为字面量&#39;instrument&#39;时走 Java Agent 通道，arg3 携带 jar 路径与选项，由 libinstrument 解析 MANIFEST 的 Agent-Class 并回调 agentmain，实现任意代码在目标 JVM 进程内执行。
+5. 共享 /tmp 的来源：Docker bind mount；K8s Pod 内多容器将同一 emptyDir 挂到 /tmp（日志采集/profiler sidecar 的常见模式，sidecar 天然拥有 attach 权限）；HostPath 挂宿主 /tmp。路径无法通过 -Djava.io.tmpdir 或 -XX:+PerfDisableSharedMem 更改。
+6. JEP 451 防线缺位：JDK 21 上仅警告不阻断，且不区分 attach 发起方是否为外部进程；唯一硬性开关是 -XX:-EnableDynamicAgentLoading。
+
+攻击详情：文章给出完整可复现实验：victim 容器运行 JDK 21 HTTP 服务，attacker 容器通过 docker volume（tmpfs）与其共享 /tmp，并以 --pid=container:victim 共享 PID namespace 以便发送 SIGQUIT。注入器 RawAttach.java 直接实现 UDS 原始协议：检测 socket 是否存在，不存在则创建 .attach_pid1 并 kill -3 1 触发 AttachListener 启动；随后 connect 并依次写出版本&#39;1&#39;、命令&#39;load&#39;、参数&#39;instrument&#39;/&#39;false&#39;/&#39;/tmp/agent.jar=hello&#39;（均以 NUL 结尾），读取返回码与 payload。Agent 的 agentmain 在 victim JVM 内写出 /tmp/pwned_by_1 文件证明注入成功，并通过 ps 输出验证两容器确已共享 PID namespace。另给出不共享 PID namespace 的变体：只要 victim 曾被任何方式触发过 attach（自检 jcmd、运维 jstack 一次），socket 即常驻，attacker 枚举 /tmp/.java_pid* 文件直接 connect 即可，HotSpot 不会因对端跨 PID namespace 而拒绝（SO_PEERCRED 只看 uid）。
+
+攻击特征：
+1. LotL（就地取材）特征显著：全程复用 JVM 内建合法可维护性机制（信号、UDS、attach 协议、Java Agent/Instrumentation 接口），无需内存破坏类漏洞利用；攻击流量与 jcmd/jstack 等合法诊断行为在协议层无法区分，天然具备低可检测性。
+2. 横向移动特征：从攻击者控制的容器出发，穿透容器隔离边界，在共享 /tmp 的相邻容器、业务主容器或 sidecar 部署的 JVM 中获得代码执行，是容器/K8s 环境下典型的跨负载横向移动路径。
+3. 前置条件明确：共享 /tmp（同一 inode 空间）+ uid 匹配或双方为容器内 root + 冷启动场景需同 PID namespace 或 socket 已常驻。
+4. 影响严重：注入的 agentmain 拥有完整 Instrumentation 能力（Can-Redefine-Classes/Can-Retransform-Classes），可重定义/重转换类、窃取内存中的凭据、dump 堆与线程栈、篡改业务逻辑。
+5. 防御要点：JVM 侧唯一硬阻断为 -XX:-EnableDynamicAgentLoading；JEP 451 的 stderr 警告是主要可见信号；架构侧应避免共享 /tmp、避免统一 uid 与全 root 运行。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-21T09:39:54</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">一、AttachListener 的冷启动：信号触发与触发文件
+HotSpot 启动时不会预先创建
+/tmp/.java_pid&lt;pid&gt;
+。AttachListener 线程按需启动，触发条件在 Linux 下是一组特定信号与一个特定文件名的组合：
+在目标 JVM 的当前工作目录或
+/tmp
+下创建
+.attach_pid&lt;pid&gt;
+这个空文件（pid 是目标 JVM 在自己命名空间内看到的 pid）。
+向目标进程发送
+SIGQUIT
+（信号号 3）。
+HotSpot 的信号处理函数捕获到
+SIGQUIT
+后，并不会立刻打印线程堆栈，而是先检查
+/proc/self/cwd/.attach_pid&lt;pid&gt;
+与
+/tmp/.attach_pid&lt;pid&gt;
+是否存在；任一存在即认定这是一次合法的 attach 请求。
+HotSpot 内部置位
+AttachListener::is_init_trigger()
+，由
+AttachListener
+线程在
+LinuxAttachListener::init()
+中以
+bind(2)
+绑定
+/tmp/.java_pid&lt;pid&gt;
+，并
+listen(5)
+。
+触发文件
+.attach_pid&lt;pid&gt;
+在 listener 初始化完成后由 HotSpot 自行
+unlink()
+。
+触发文件的 owner 必须满足
+uid == JVM uid
+，否则 HotSpot 直接忽略信号，不创建 socket。这是第一道鉴权，源码位于
+attachListener_linux.cpp
+的
+init_trigger()
+中对
+stat()
+结果的
+st_uid
+校验。
+如果
+/tmp
+是 noexec、ro 或被
+tmpfs size=0
+限制，触发会失败但不会产生任何错误日志。
+AttachListener 一旦起来就常驻，后续不需要再发信号，直接
+connect()
+即可。
+二、UDS 的命名与文件系统层防护
+socket 的路径形式固定为
+/tmp/.java_pid&lt;pid&gt;
+，文件 mode 为
+srw-------
+（0600，HotSpot 在
+attachListener_posix.cpp
+里以
+chmod(path, S_IREAD|S_IWRITE)
+设置），owner 为 JVM 所属的 uid/gid。文件系统层只允许同 uid 的进程
+connect()
+。
+这条防线在两类场景下容易失效：
+共享 uid
+：同一宿主机上以同一 uid 跑多个 JVM 时，任一 JVM 的 uid 拥有者都能连接其余 JVM 的 socket。生产中常见的
+tomcat:tomcat
+、
+app:app
+、以及清一色
+root
+运行的容器，互相之间没有任何 fs 层隔离。
+uid 0
+：root 可以 connect 任何 uid 的 socket，且无须改 mode。这是宿主机
+root
+用户与容器内
+root
+的天然能力。
+容器场景下还要叠加
+/tmp
+的可见性问题，下一节单独展开。
+三、AttachListener 的协议字节布局
+socket 建立 TCP 风格的双工流后，协议没有任何 framing header，全部以
+\0
+作分隔符。客户端在一次
+connect()
+中按以下顺序串行写出：
+&#34;1\0&#34;                       # 协议版本号，固定字面量 &#39;1&#39; + NUL
+&#34;&lt;command&gt;\0&#34;               # 命令名，例如 &#34;load&#34;
+&#34;&lt;arg1&gt;\0&#34;
+&#34;&lt;arg2&gt;\0&#34;
+&#34;&lt;arg3&gt;\0&#34;
+三个 arg 槽位
+必须全部写出
+：即便命令只需要 1 个参数，arg2 和 arg3 也必须以纯
+\0
+占位。HotSpot 在
+LinuxAttachOperation::read_request()
+中以
+read_string()
+循环固定读取
+AttachOperation::arg_count_max == 3
+次，任何缺位都会让 read 阻塞直到客户端
+shutdown(SHUT_WR)
+才走错误分支。
+服务端在执行完命令后写回：
+&#34;&lt;decimal_return_code&gt;\n&#34;   # ASCII 十进制数字 + LF
+&#34;&lt;payload bytes...&gt;&#34;        # 命令输出，长度未声明
+&lt;EOF, server closes&gt;
+返回码语义：
+0
+表示命令调度成功；非零是 HotSpot 内部的
+AttachOperation::result
+值，常见的
+101
+（命令未识别）、
+-1
+（无法解析）等。payload 长度只能靠
+read()
+读到
+EOF
+才知道边界，没有 Content-Length 类字段，客户端不能用
+available()
+判断结束。
+HotSpot 21 支持的命令名（来自
+AttachListener::pd_find_operation()
+，按 case-sensitive 匹配）：
+命令
+用途
+properties
+返回
+System.getProperties()
+全量 dump
+agentProperties
+Attach Agent 自身的属性
+datadump
+等价于 SIGQUIT 后正常输出的 thread + deadlock dump
+threaddump
+仅线程栈
+dumpheap
+写出 hprof 到指定路径，由 JVM uid 写盘
+inspectheap
+等价于
+jmap -histo
+setflag
+设置 manageable 类别的 JVM flag
+printflag
+读取 JVM flag
+load
+装载 native agent 或 Java agent
+jcmd
+路由到
+DCmd
+体系（Thread.dump_to_file 等都走这里）
+本文关心的是
+load
+。
+四、load 命令的三个参数
+load
+命令的三个 arg 槽位语义：
+arg1
+：要加载的库名。若为字面量
+&#34;instrument&#34;
+，HotSpot 走 Java Agent 通道（即
+Instrumentation
+接口）；其他值一律按 native 库名传给
+dlopen()
+。
+arg2
+：字符串
+&#34;true&#34;
+或
+&#34;false&#34;
+，表示
+arg1
+是否是绝对路径。
+&#34;true&#34;
+时 HotSpot 直接把
+arg1
+当 path 给
+dlopen
+，
+&#34;false&#34;
+时按
+LD_LIBRARY_PATH
++ JDK 默认路径解析。
+arg3
+：选项串，原样透传给 agent。
+Java Agent 的入口由
+arg3
+表达。
+arg3
+的格式是
+&lt;jar绝对路径&gt;=&lt;options&gt;
+，其中
+=
+之前是 jar 路径，之后是给
+agentmain(String args, Instrumentation inst)
+的字符串。
+arg3
+不带
+=
+时整串作为 jar 路径、
+agentmain
+收到
+null
+。
+所以一次 Java Agent 注入的协议字节流形如：
+1\0 load\0 instrument\
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

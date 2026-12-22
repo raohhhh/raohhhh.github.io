@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ComfyUI-Manager 远程代码执行（QVD-2026-2759）漏洞复现 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>ComfyUI-Manager 远程代码执行（QVD-2026-2759）漏洞复现</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：ComfyUI-Manager 远程代码执行 (QVD-2026-2759) 漏洞复现</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-10
+ · 作者：Arcueid · <a href="https://xz.aliyun.com/news/91093" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：
+ComfyUI 是当前广泛使用的开源 AI 图像生成（扩散模型）节点式工作流平台，ComfyUI-Manager 是其最流行的管理扩展组件，提供自定义节点（Custom Nodes）的一键安装、卸载、启用与禁用功能。QVD-2026-2759 是影响 v3.39.2 之前版本的远程代码执行（RCE）漏洞，攻击者可绕过该组件的安全等级机制，诱导服务端安装恶意自定义节点仓库并执行其中的 install.py，从而在运行 ComfyUI 的主机上实现任意代码执行。对于大量暴露在公网的 AI 绘图/推理服务器而言，该漏洞意味着服务器可被完全接管。
+
+时间线：
+- 漏洞影响版本：ComfyUI-Manager &lt; v3.39.2
+- 修复版本：v3.39.2，补丁对 manager_core.py 的 write_config 增加了 CRLF 检查，并对 snapshot/remove 与 snapshot/restore 接口增加了路径穿越限制
+- 文章发布于 2026-01-10，属于漏洞修复后的复现分析
+
+攻击原理：
+1. CRLF 注入降级安全等级：修复前 write_config 写入配置时未过滤 CRLF 字符，攻击者可通过 /manager/share_option 等多个接口，在配置写入过程中注入换行符，覆盖 security_level 配置项为 weak，绕过 ComfyUI-Manager 对自定义节点安装的安全限制；
+2. 重启加载恶意配置：调用 /api/manager/reboot 重启服务，使被篡改的配置生效；
+3. 安装恶意仓库触发 RCE：在 weak 安全等级下，通过 POST /api/customnode/install/git_url 安装攻击者构造的恶意 Git 仓库，其 install.py 在安装过程中被执行，实现远程代码执行；
+4. 备选利用路径（路径穿越）：修复前 snapshot/remove 与 snapshot/restore 接口存在路径穿越缺陷（路径 join 拼接未做校验），可结合 userdata 等可落地文件的接口，将恶意 JSON 写入 startup-scripts/restore-snapshot.json；重启后快照恢复流程读取该恶意文件并安装远程仓库，同样执行 install.py 完成 RCE。
+
+攻击详情：
+- 补丁 diff 关键修复点：write_config 增加 CRLF 防护；使用 strict=False 允许重复配置被覆盖而非忽略（配合 CRLF 检查阻断注入）；snapshot 相关接口增加路径穿越限制；
+- 攻击前提为能够访问目标 ComfyUI 实例的 HTTP API（常见于公网暴露部署场景）；
+- 完整利用链组合了 CRLF 注入、配置篡改、安全机制绕过、恶意组件安装与重启自恢复执行等多种手段。
+
+攻击特征：
+- 目标为 AI 基础设施：攻击对象是 ComfyUI 这一主流 AI 图像生成平台的管理组件，属于针对 AI 系统的攻击；
+- 供应链攻击向量：通过恶意自定义节点仓库（install.py）投毒实现代码执行，与 AI 生态中恶意节点、恶意模型包投毒的攻击趋势一致；
+- 组合式漏洞利用：CRLF 注入 + 安全等级降级 + 恶意仓库安装，或路径穿越 + 任意文件写 + 启动脚本执行两条路径；
+- 持久化执行能力：利用 startup-scripts/restore-snapshot.json 在重启后自动触发快照恢复流程，具备开机自启动执行特征；
+- 防御建议：及时升级至 v3.39.2 及以上版本，避免将 ComfyUI 服务直接暴露于公网，并对自定义节点的安装来源进行审计。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-21T09:52:16</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>ComfyUI-Manager 远程代码执行 (QVD-2026-2759) 漏洞复现</p>
+    <div class="analysis" style="white-space:pre-wrap;">组件简介
+ComfyUI-Manager 是一个用于提升 ComfyUI 使用体验的扩展组件。该组件提供了完善的管理功能，支持对 ComfyUI 各类自定义节点（Custom Nodes） 进行一键安装、卸载、启用和禁用，显著降低了插件管理和环境维护的复杂度。
+影响版本
+&lt;
+v3.39.2
+分析过程
+先看 diff
+manager_core.py#write_config 加了 CRLF 的防护
+使用了strict=False 允许重复配置被覆盖而非忽略
+找下调用的接口
+其中/manager/share_option
+CRLF 注入去覆盖掉security_level 为 weak
+这几个接口都行的
+后面的利用方式和之前相同
+重启以加载配置
+api/manager/reboot
+构造恶意 repo
+触发
+POST /api/customnode/install/git_url
+后续
+patch 中还对
+snapshot/remove
+与
+snapshot/restore
+进行了路径穿越的限制
+这块是除外 install/git_url 的另一种利用方式
+在之前版本中可以通过此处 join 路径穿越从任意路径写到
+restore-snapshot.json
+只要有接口给我们落地.json 文件就行了 比如说
+userdata
+但是实际上 userdata 能直接写到 snapshot
+写恶意 json 到startup-scripts/restore-snapshot.json 在重启之后会走恢复快照
+最终安装远程 repo 执行 install.py
+修复方案
+加了 CRLF 的检查
+参考
+https://mp.weixin.qq.com/s/h2G0STVzVlsv43n_Nw1s7w
+https://github.com/Comfy-Org/ComfyUI-Manager/compare/3.39.1...3.39.2</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

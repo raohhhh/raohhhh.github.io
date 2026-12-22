@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ComfyUI 9.3分反序列化RCE实测：官方没当漏洞修的&#34;唯一漏网之鱼&#34; - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>ComfyUI 9.3分反序列化RCE实测：官方没当漏洞修的&#34;唯一漏网之鱼&#34;</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：ComfyUI 9.3 分反序列化 RCE 实测：官方没当漏洞修的&#34;唯一漏网之鱼&#34;</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-09-14
+ · 作者：kawaii · <a href="https://xz.aliyun.com/news/92827" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+ComfyUI是本地AI绘图领域的事实标配工具（节点式Stable Diffusion前端，GitHub star数万级别）。文章起因于Cloud Security Alliance报告：Censys观测到超过1000个暴露公网的ComfyUI实例被挖矿僵尸网络批量攻陷，实例上线到被植入挖矿任务仅需极短时间，说明ComfyUI攻击面已被真实攻击者规模化收割。文章核心分析CVE-2026-68771（CVSS 9.3，CWE-502反序列化不可信数据），ComfyUI自带LoadTrainingDataset节点存在反序列化任意代码执行漏洞，无认证条件下两个HTTP请求即可拿下服务器。
+
+二、时间线
+- 2025-12-18：PR #11117合入LoadTrainingDataset节点（漏洞代码引入主干）
+- 2026-05-20：v0.22.0发布（首个受影响正式版本）
+- 2026-06-01/03/16：v0.23.0、v0.24.0、v0.25.0相继发布，均带洞
+- 2026-06-18：修复commit 94ee49b（补加weights_only=True）
+- 2026-06-23：v0.26.0发布（正式修复）
+- 2026-07月底：VulnCheck披露CVE-2026-68771
+- 2026-08-01：GHSA-6p72-9j26-4rmx发布（Unreviewed级别）
+漏洞代码在主干存在整半年，用户实际暴露窗口为五周、横跨四个正式release。文章特别澄清：中文社区广泛流传的&#34;官方已在0.23.1修复&#34;系以讹传讹，该版本根本不存在。
+
+三、攻击原理
+1. 反序列化点：comfy_extras/nodes_dataset.py中LoadTrainingDataset节点对output目录下shard_*.pkl分片文件进行裸调torch.load(f)（无weights_only参数）。torch.load底层为pickle，反序列化时__reduce__返回的(callable, args)会被直接调用，是Python反序列化武器化的经典路径。
+2. 上传面：/upload/image接口的type参数支持output目录直写；无扩展名白名单，.pkl原样落盘；文件名完全可控（可命名为shard_0000.pkl）；仅有的一道目录穿越防护不影响正常上传。
+3. 触发面：/prompt接口提交包含LoadTrainingDataset节点的工作流，folder_name传空字符串即枚举output根目录并加载恶意分片。
+4. 根因本质：信任边界错位——文件位于服务器自身output目录不代表内容可信；且这是整个代码库唯一一处未传weights_only=True的torch.load调用，训练数据集作为2025年底新增的实验功能（is_experimental=True）逃过了既有审计。
+
+四、攻击详情
+- 利用链仅两步：POST /upload/image上传恶意分片（type=output）→ POST /prompt触发LoadTrainingDataset加载。
+- Payload构造：__reduce__返回(os.system, (cmd,))的类，外层套与正常输出一致的dict结构（latents/conditioning键），用torch.save打包为标准PyTorch zip格式。
+- 绕过图校验：/prompt接口要求工作流含输出节点，将LoadTrainingDataset的输出接PreviewAny节点即可满足校验，RCE在节点执行瞬间完成。
+- 环境前提：必须pin torch 2.5.1（PyTorch 2.6+默认weights_only=True会拦截payload），这反映了大量生态用户因自定义节点兼容性而停留在旧版torch的现实。
+- 实测结果：两个请求均返回200，执行状态success，无任何报错或异常痕迹；命令以ComfyUI进程用户身份执行，且该用户常带docker组等高权限，距宿主机控制权仅一步之遥。
+- 冗余攻击面：写入侧type支持input/temp/output三目录，读取侧folder_name无路径清洗可穿越（如../input），形成备用攻击路线。
+
+五、攻击特征
+1. 无认证远程代码执行：默认8188端口开放且API无认证，攻击零前置条件。
+2. 高隐蔽性：命令执行副作用完全发生在HTTP响应之外，执行历史仅显示&#34;正常的数据集加载&#34;，受害者事后查看界面与历史无任何异常；无文件落地payload（如反弹shell）在此场景更隐蔽。
+3. 针对AI基础设施的规模化威胁：与CSA报告的千级实例挖矿僵尸网络收割形成呼应，暴露&#34;默认信任设计+暴露面管理缺位&#34;的AI应用部署现状。
+4. 官方态度异常：修复commit以harden/defense-in-depth措辞处理，未走安全漏洞流程（无reviewed级advisory、无CVE官方关联），隐含假设用户运行新版torch，而现实生态存在大量旧版torch用户，形成修复认知与实际风险的错位。
+5. 防御要点：weights_only=True可彻底拦截（UnpicklingError）；纵深防御需结合网络层隔离（不--listen对外）、运行时降权（剥离docker组等）、沙箱化部署（Docker容器）。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-21T09:31:52</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>ComfyUI 9.3 分反序列化 RCE 实测：官方没当漏洞修的&#34;唯一漏网之鱼&#34;</p>
+    <div class="analysis" style="white-space:pre-wrap;">ComfyUI 9.3 分反序列化 RCE 实测：官方没当漏洞修的&#34;唯一漏网之鱼&#34;
+本文首发实验环境与全部结论均为本人实测。漏洞编号 CVE-2026-68771，影响 ComfyUI v0.22.0 ~ v0.25.0，v0.26.0 修复。所有测试均在本地隔离虚拟机内进行，请勿对未授权目标复现。
+一、为什么盯上这个洞
+玩过本地 AI 绘图的应该都认识 ComfyUI——节点式工作流 Stable Diffusion 前端，GitHub star 数万级别的那种，在本地 AI 绘图圈子里它几乎是标配。但真正让我起意写这篇文章的，是 Cloud Security Alliance 今年三月份的一份报告：Censys 观测到超过一千个暴露在公网的 ComfyUI 实例被挖矿僵尸网络批量打穿，利用的是 ComfyUI-Manager 的另一个洞。整个攻击过程完全自动化，实例上线到被植入挖矿任务只需要很短时间。
+也就是说，ComfyUI 的攻击面已经不是&#34;理论上值得关注&#34;，而是有真实的人在批量收割。顺着这个线索，我把 ComfyUI 主仓库最近的 commit 翻了一遍；2026 年 7 月底，VulnCheck 披露了 CVE-2026-68771：ComfyUI 自带的 LoadTrainingDataset 节点反序列化任意代码执行，CVSS 9.3（VulnCheck 评分），无认证利用，两个 HTTP 请求拿下服务器。
+两个请求拿下一个 9.3 分，这个描述足够抓眼球，但我更感兴趣的是另一件事：这个洞的修复 commit 官方压根没说这是安全修复，commit message 的措辞是 harden（加固），理由是&#34;新版本 PyTorch 默认已经是 weights_only 了，这里加上只是防御纵深&#34;。翻译一下就是：官方觉得这不是洞，是顺手补一刀。
+问题是，真的所有人都用新版 PyTorch 吗？我决定把整个利用链亲手打一遍，顺便把版本考古做扎实——因为搜中文资料的时候我发现，几乎所有转述文章都说&#34;官方已在 0.23.1 修复&#34;，而这句话本身就是错的。
+二、漏洞信息与版本考古
+先把公开信息摆出来。CVE-2026-68771，CWE-502（反序列化不可信数据），GitHub 上有一条自动生成的 advisory（GHSA-6p72-9j26-4rmx，Unreviewed 级别，2026 年 8 月 1 日发布），描述只覆盖 v0.23.0。Comfy-Org 官方自己没有发布过 reviewed 级别的安全公告，这一点后面讨论官方态度时会再提。
+要搞清楚影响范围，得从代码考古做起。
+LoadTrainingDataset 这个节点不是 ComfyUI 的老节点，它随 PR #11117（Resolution bucketing and Trainer implementation refactoring，训练器重构）在 2025 年 12 月 18 日合入主干。这次重构把训练数据集按&#34;分辨率分桶&#34;切成一个个分片文件保存，加载时再合并——反序列化就发生在加载这一步。
+我逐个版本拉了源码比对（方法很简单：用 GitHub API 查每个 tag 下
+comfy_extras/nodes_dataset.py
+的内容），结论如下：
+版本
+发布日期
+LoadTrainingDataset 状态
+v0.21.x
+2025 年 12 月前
+节点不存在，不受影响
+v0.22.0
+2026-05-20
+存在，
+torch.load(f)
+裸调，带洞
+v0.23.0
+2026-06-01
+存在，带洞（实测）
+v0.24.0
+2026-06-03
+存在，带洞
+v0.25.0
+2026-06-16
+存在，带洞（实测）
+修复 commit 94ee49b
+2026-06-18
+加
+weights_only=True
+v0.26.0
+2026-06-23
+已修复
+见下图，整个时间线一目了然。这里要把两个时间尺度分开说：漏洞代码从合入主干到被修复，存在了整整半年（2025-12-18 到 2026-06-18）；但普通用户真正暴露在攻击面下，是从 5 月 20 日 v0.22.0 发布到 6 月 23 日 v0.26.0 修复——五个星期，横跨四个正式 release。
+这里有个值得单独拎出来的事实：
+v0.23.1 这个版本根本不存在。
+ComfyUI 的版本序列是 v0.23.0 直接跳到 v0.24.0，所以中文社区大量转述的&#34;官方已在 0.23.1 修复&#34;是以讹传讹——写这些文章的人大概率没看过仓库，只是互相抄。而且实际受影响范围比&#34;v0.23.0 及更早&#34;宽得多，四个正式版本都中招，直到 v0.26.0 才真正修复。CVE 数据库的条目同样是模糊的（GHSA 描述只写了 v0.23.0），这类&#34;advisory 版本范围和实际代码状态对不上&#34;的情况，在追 AI 应用漏洞的时候得多留个心眼。
+三、根因分析：为什么会有一行裸调的 torch.load
+3.1 漏洞点
+漏洞代码在
+comfy_extras/nodes_dataset.py
+。先看数据是怎么来的：配套的 SaveTrainingDataset 节点会把训练数据集切成固定大小的分片，文件名形如
+shard_0000.pkl
+，用
+torch.save
+序列化后存进 output 目录（支持在
+folder_name
+参数里指定子文件夹，传空字符串就是根目录）。LoadTrainingDataset 则是逆操作——从 output 目录找到所有分片，加载、合并、返回给下游节点：
+class LoadTrainingDataset(io.ComfyNode):
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id=&#34;LoadTrainingDataset&#34;,
+            category=&#34;training&#34;,
+            is_experimental=True,
+            inputs=[
+                io.String.String(&#34;folder_name&#34;, default=&#34;&#34;),
+            ],
+            outputs=[io.Latent.Output(&#34;latents&#34;), io.Conditioning.Output(&#34;conditioning&#34;)],
+        )
+
+    @classmethod
+    def execute(cls, folder_name):
+        dataset_dir = os.path.join(folder_paths.get_output_directory(), folder_name)
+        # ...
+        shard_files = [f for f in os.listdir(dataset_dir)
+             
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

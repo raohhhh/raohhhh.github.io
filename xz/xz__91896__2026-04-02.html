@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VEGA：基于 AI Agent 的自进化漏洞赏金猎人系统 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>VEGA：基于 AI Agent 的自进化漏洞赏金猎人系统</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-04-02
+ · 作者：Mar1oo · <a href="https://xz.aliyun.com/news/91896" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">本文介绍VEGA——基于iFlow CLI构建、由大语言模型（LLM）驱动的多Agent协同漏洞挖掘系统，属于AI Agent技术在网络攻防领域的深度应用，核心主题为AI Agent架构设计及其在安全测试/攻击自动化中的落地，与标签库中&#39;AI Agent安全&#39;高度匹配。
+
+【攻击事件背景】
+安全研究员长期面临目标技术栈多样化、WAF防护智能化、传统漏扫工具误报率高、测试经验无法复用等痛点。随着LLM技术成熟，作者将AI Agent引入漏洞赏金挖掘领域，构建了具备自进化能力的自动化测试系统VEGA。文中提及的实战案例背景为&#39;某护网期间对红队两台服务器的溯源反打&#39;，属于红队攻防对抗场景。
+
+【攻击原理】
+1. 多Agent协同架构：由总指挥（智能决策引擎）调度7个专项Agent——Scout（侦察）、Exploit（利用）、Logic（逻辑漏洞）、Leak（信息泄露）、Report（报告）、Growth（复盘）、Feed（知识投喂）。各Agent采用YAML Front Matter+Markdown Prompt配置，通过结构化文件（assets.json、verified_vulns.json、findings.md）进行Agent间通信，避免在对话上下文中传递大量数据。
+2. 智能决策树引擎：根据侦察结果动态路由测试策略——发现CRITICAL高危信号（如Shiro特征）直接进入技术栈利用阶段；发现测试/开发环境子域名则优先攻击防护薄弱环境；默认进入逻辑漏洞测试。
+3. 自进化知识库：采用漏洞维度（IDOR、支付绕过等）、技术栈维度（Spring Boot、Shiro、Fastjson等）、业务维度（电商、SaaS、金融等）三维索引结构，配合IDOR参数命中统计表，每次测试后自动复盘，将成功模式、失败原因与绕过技巧沉淀为可复用经验，实现&#39;越用越强&#39;。
+
+【攻击详情】
+1. FOFA主动资产测绘：集成FOFA API批量查询子域名、Redis未授权（port=6379）、Druid未授权面板、管理后台等高危资产，输出结构化assets.json。
+2. Shiro反序列化RCE利用链：检测rememberMe=deleteMe响应特征→自动联网从GitHub搜索最新Shiro密钥字典（而非静态字典）→使用ysoserial生成payload→构造恶意Cookie发送→通过DNSLog回调验证RCE是否成功。
+3. 逻辑漏洞智能测试：对订单等业务构建状态机模型，系统性尝试所有非法状态转移（如跳过支付直接发货、已完成订单重放退款），检测状态机绕过与状态回滚漏洞。
+4. IDOR多账号协同验证：自动注册/登录攻击者与受害者双账号，攻击者携带自身凭证访问受害者资源ID，通过响应差异分析（状态码200且包含他人数据）确认越权漏洞。
+5. 信息泄露智能检测：整合nuclei正则规则库并实现严重性评级校准——区分占位符与真实值、验证密钥可用性、区分响应体泄露与请求头正常携带、批量与单条泄露，显著降低误报。
+
+【攻击特征】
+- AI驱动智能决策：LLM理解目标业务逻辑、推断潜在攻击面、根据技术栈特征选择最优测试策略，遇到陌生技术栈自动联网搜索最新PoC；
+- 自进化性：经验自动沉淀与精准知识加载（仅加载相关技术栈经验与高频命中参数），官方宣称减少60-80%无效工作；
+- 低误报：基于上下文理解与严重性评级校准机制；
+- 隐蔽性：相比特征明显、易被WAF识别拦截的传统漏扫工具，VEGA的智能化测试行为更难被防护设备拦截；
+- 端到端自动化：覆盖侦察→利用→逻辑测试→泄露检测→报告→复盘全流程，支持/recon、/scan、/idor、/leak、/report、/retro等快捷命令，并可将历史漏洞报告投喂入知识库。
+
+【安全影响】
+该系统集中展示了AI Agent在自动化攻击侧的能力跃迁——可自动武器化最新漏洞情报（如自动获取最新Shiro密钥字典与绕过技术）、自主决策攻击路径、跨测试任务积累攻击经验，预示攻防双方未来均需应对AI驱动的自动化威胁，同时也体现了AI Agent工具链（如iFlow CLI类框架）在安全领域快速落地的趋势。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-21T09:47:12</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">VEGA：基于 AI Agent 的自进化漏洞赏金猎人系统
+引言
+安全研究员面临着日益复杂的挑战：目标系统技术栈多样化、WAF 防护越来越智能、传统漏扫工具误报率高、测试效率难以提升。随着大语言模型（LLM）技术的成熟，AI Agent 在安全测试领域展现出巨大潜力。
+本文将介绍 VEGA—— 一个基于 iFlow CLI 构建的智能化漏洞赏金挖掘系统。VEGA 采用多 Agent 协同架构，通过自进化机制持续积累测试经验，实现&#34;越用越强&#34;的效果。
+​
+项目地址：
+https://github.com/Mar1oo/VEGA
+设计理念
+传统漏扫工具的局限
+问题
+传统工具
+影响
+误报率高
+规则匹配，缺乏上下文理解
+浪费验证时间
+WAF 拦截
+特征明显，易被识别
+无法完成测试
+逻辑漏洞检测弱
+依赖规则库，难以覆盖业务逻辑
+错过高危漏洞
+经验无法复用
+每次测试从零开始
+效率无法提升
+技术栈适配差
+通用规则，缺乏针对性
+漏洞检出率低
+VEGA 的解决思路
+1. AI 驱动的智能决策
+VEGA 不是简单的规则匹配引擎，而是基于 LLM 的智能 Agent。它能够：
+理解目标业务逻辑，推断潜在攻击面
+根据技术栈特征选择最优测试策略
+遇到陌生技术栈时自动联网搜索最新 PoC
+2. 多 Agent 协同架构
+将复杂的安全测试任务拆解，由 7 个专项 Agent 各司其职：
+┌─────────────────────────────────────────────────────┐
+│                   VEGA 总指挥                        │
+│                  (智能决策引擎)                      │
+└─────────────────────┬───────────────────────────────┘
+                      │
+        ┌─────────────┼─────────────┐
+        ▼             ▼             ▼
+   ┌─────────┐   ┌─────────┐   ┌─────────┐
+   │  Scout  │   │ Exploit │   │  Logic  │
+   │ (侦察)   │   │ (利用)   │   │ (逻辑)   │
+   └─────────┘   └─────────┘   └─────────┘
+        │             │             │
+        └─────────────┼─────────────┘
+                      ▼
+              ┌─────────────┐
+              │    Leak     │
+              │  (信息泄露)  │
+              └─────────────┘
+                      │
+        ┌─────────────┼─────────────┐
+        ▼             ▼             ▼
+   ┌─────────┐   ┌─────────┐   ┌─────────┐
+   │ Report  │   │ Growth  │   │  Feed   │
+   │ (报告)   │   │ (复盘)   │   │ (投喂)   │
+   └─────────┘   └─────────┘   └─────────┘
+3. 自进化知识库
+每次测试后自动复盘，将经验沉淀到三维索引知识库：
+漏洞维度
+：IDOR、支付绕过、Token 缺陷等模式
+技术栈维度
+：Spring Boot、Shiro、Fastjson 等路径
+业务维度
+：电商、SaaS、金融等行业特征
+技术架构
+Agent 配置系统
+VEGA 基于 iFlow CLI 的 Agent 框架，每个 Agent 采用 YAML Front Matter + Markdown Prompt 的配置格式：
+---
+agentType: &#34;vega-logic&#34;
+name: &#34;VEGA Logic&#34;
+description: &#34;逻辑漏洞挖掘 Agent&#34;
+whenToUse: &#34;测试越权、业务逻辑缺陷&#34;
+allowedTools: [&#34;Read&#34;, &#34;Write&#34;, &#34;Bash&#34;, &#34;web_search&#34;, &#34;web_fetch&#34;]
+isInheritTools: true
+proactive: false
+color: &#34;yellow&#34;
+---
+
+# Prompt 内容
+你是一个专业的逻辑漏洞挖掘专家...
+
+## 测试流程
+1. 分析目标功能模块
+2. 构建业务状态机
+3. 识别非法状态转移
+...
+Agent 间通信机制
+Agent 之间通过
+结构化文件
+通信，避免在对话上下文中传递大量数据：
+vega-scout                    vega-exploit
+    │                              │
+    │  写入 assets.json            │
+    ├─────────────────────────────&gt;│
+    │                              │
+    │                    读取 assets.json
+    │                    写入 verified_vulns.json
+    │                              │
+                                   ▼
+                            vega-logic
+                                   │
+                        读取 verified_vulns.json
+                        写入 findings.md
+决策树引擎
+VEGA 实现了智能决策树，根据侦察结果动态调整测试策略：
+# 伪代码
+def decide_next_phase(assets):
+    signals = assets.get(&#34;high_risk_signals&#34;, [])
+    
+    # 决策点 A：存在 CRITICAL 高危信号
+    if any(s[&#34;severity&#34;] == &#34;CRITICAL&#34; for s in signals):
+        return &#34;vega-exploit&#34;  # 直接进入技术栈利用
+    
+    # 决策点 B：发现测试/开发环境
+    if has_staging_subdomain(assets):
+        return &#34;prioritize_
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

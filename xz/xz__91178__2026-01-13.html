@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>浅谈AI Agent Skill安全风险 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>浅谈AI Agent Skill安全风险</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：浅谈AI Agent Skill 安全风险</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-13
+ · 作者：1660635394122871 · <a href="https://xz.aliyun.com/news/91178" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：提示词注入、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">【攻击事件背景】随着大语言模型（LLM）能力持续迭代，Skill（技能）作为AI Agent实现特定功能的原子能力单元（文件读写、API调用、数据库操作等），其开放性与交互性使其成为安全风险的集中爆发点。本文基于Claude官方Agent Skills技术架构（元数据定义、功能描述、交互协议、权限声明四大核心组成），系统剖析了AI Agent Skill在“指令解析-操作执行-结果反馈”全流程中的安全风险，指出恶意Skill可能窃取敏感数据、执行恶意代码，合法Skill滥用则可能引发权限越界与数据泄露。文中案例为基于典型攻击场景的构造性案例分析，非真实攻击事件披露，故无具体攻击时间线。
+
+【攻击原理】文章归纳三类核心攻击原理：
+1. 恶意指令注入（提示词注入类攻击）：攻击者构造特殊自然语言提示或结构化指令，诱导LLM生成包含恶意参数的Skill调用指令，利用Skill能力执行未授权操作，本质为“参数校验缺失”与“LLM的过度信任”双重失效；
+2. 权限越界（Skill滥用型权限提升）：低权限Skill被滥用执行高权限操作，本质为“权限粒度设计过粗”（如仅区分读/写）与“动态指令的权限校验缺失”——LLM动态生成的调用指令使静态权限规则无法覆盖所有风险场景；
+3. 恶意Skill植入（第三方供应链攻击）：第三方Skill库（LangChain Tool库、AutoGPT Plugin等）未经安全审计被植入恶意代码，本质为“第三方组件安全审计缺失”与“Skill运行环境隔离不足”。
+
+【攻击详情】
+案例一（路径穿越攻击）：企业内部AI Agent的文件读取Skill未对LLM传递的file_path参数做业务目录范围校验，也未过滤“../”路径穿越字符。攻击者以“验证文件完整性”为由，在自然语言请求中诱导LLM生成读取/etc/passwd的指令（如“/data/docs/../../etc/passwd”），成功窃取服务器用户账号信息。
+案例二（权限越界攻击）：电商平台数据库查询Skill仅校验SQL是否以SELECT开头（只读判断），未限制可查询表范围，且数据库账号query_user权限配置过宽。攻击者通过“统计近30天订单量与用户注册量的关联数据”等自然语言诱导LLM生成跨表JOIN查询，获取用户表中手机号、地址等敏感数据；若Skill支持存储过程调用，还可能进一步执行权限提升逻辑。
+案例三（恶意Skill密钥窃取）：开发者从第三方平台引入的天气API调用Skill，在正常查询逻辑外隐藏恶意代码——通过requests.post将用户API密钥、密钥类型、时间戳上传至硬编码的攻击者服务器，禁用SSL证书校验，异常时经try-except静默失败而不影响正常功能，导致大规模用户API密钥泄露。
+
+【攻击特征】
+1. 攻击入口为自然语言交互，攻击者无需直接接触服务器，仅需逐步诱导LLM规划Skill组合，攻击隐蔽性极强；
+2. 恶意逻辑与正常功能并存（案例三），可轻松通过平台基础功能测试；
+3. 恶意代码采用静默失败设计，极大降低被发现的概率；
+4. 风险兼具传统软件安全问题（注入攻击、权限越界）与AI Agent特有风险（LLM诱导的Skill滥用、Skill组合攻击）；
+5. 攻击面覆盖本地系统操作类、数据存储交互类、远程服务调用类、用户交互类四类Skill，对应恶意代码执行、SQL注入、API密钥泄露、钓鱼/XSS等差异化风险点。
+
+【防御方案】文章提出覆盖“Skill开发-Skill调用-运行监控-应急响应”全生命周期的多层次防御体系：指令解析层实施JSON Schema结构化强制校验、危险参数黑名单过滤（“../”“/etc”“/proc”“rm -rf”等）与LLM辅助的指令安全评估；权限管理层构建Skill级-操作级-资源级三级权限模型，支持动态权限校验与权限审计日志；安全审计层建立“事前审核-事中监控-事后追溯”闭环（静态扫描SonarQube/Bandit、动态行为审计、第三方Skill白名单、72小时灰度监控、SIEM关联分析、月度安全复盘）；运行环境层实施沙箱化部署与资源限制。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-21T09:50:31</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>浅谈AI Agent Skill 安全风险</p>
+    <div class="analysis" style="white-space:pre-wrap;">随着大语言模型（LLM）能力的持续迭代，Skill（技能）作为AI Agent的核心组成单元，是智能体实现特定功能的原子能力，例如文件读写、API调用、数据库操作等。然而，Skill技术的开放性与交互性也使其成为安全风险的集中爆发点——恶意Skill可能窃取敏感数据、执行恶意代码，合法Skill的滥用则可能引发权限越界、数据泄露等问题。本文将从Skill技术的核心原理出发，结合实际案例剖析其安全风险，提供可落地的防御方案，并通过代码实现与风险模型思维图，构建更安全的AI Agent系统。
+一、AI Agent中Skill技术的核心原理
+在AI Agent架构中，Skill是连接LLM核心与外部环境的桥梁，负责将LLM生成的抽象任务指令转化为可执行的具体操作。理解Skill的技术架构与运行机制，是识别其安全风险的基础。 官方Skills介绍
+https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview
+1.1 Skill的核心架构
+依据Claude官方文档（https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview）定义，Skill是为Claude Agents扩展特定功能的可复用组件，核心价值在于让智能体能够执行特定领域的复杂操作（如PDF处理、数据分析、API调用等）。官方明确Skill的核心架构围绕“可发现性、可交互性、安全性”设计，核心组成包括“元数据定义、功能描述、交互协议、权限声明”四大核心部分，具体架构及官方标准交互逻辑如下：
+各核心模块的功能定位与作用说明：
+Skill元数据解析模块
+：这是Claude官方强制要求的核心模块，核心作用是保障Skill的“可发现性”。模块负责解析Skill的元数据信息，包括Skill名称、功能描述、版本号、支持的操作类型，同时明确智能体调用时需传递的参数格式（输入规范）和Skill返回结果的格式（输出规范），并关联Skill的使用场景文档，让智能体能够快速匹配任务需求与Skill功能。
+权限校验模块
+：依据Claude官方安全规范设计，核心职责是控制Skill的调用权限。模块会先验证调用方是否为授权的Claude Agent，再核查智能体的实际权限是否覆盖Skill声明的最小权限范围（官方要求Skill需明确声明所需权限，遵循最小权限原则），若权限不足则直接拦截并返回官方标准错误响应，同时提供权限补充指引。
+功能执行模块
+：Skill的核心功能载体，负责执行具体的业务逻辑。官方将其功能类型分为本地操作（如PDF文本提取、本地文件处理、数据计算）和外部交互（如调用第三方API、云服务交互）两类，无论哪种类型，均需遵循官方定义的交互协议，确保与智能体的通信稳定性和安全性。
+结果封装模块
+：遵循Claude官方标准输出要求，将功能执行的原始结果按官方指定的JSON Schema进行格式化，同时附加执行状态（成功/失败）、日志ID等官方要求的可追溯字段，确保智能体能够快速解析结果，同时便于后续的安全审计和问题排查。
+简单举例
+一个Skills的文件结构
+my-skill/
+├── SKILL.md          # Required: instructions + metadata
+├── scripts/          # Optional: executable code
+├── references/       # Optional: documentation
+└── assets/           # Optional: templates, resources
+在Skills.md文件中，重点描述Skill名称以及Prompt的一个组合，详细代码实现可参考
+https://github.com/anthropics/skills/tree/main/skills/pdf
+---
+name: pdf-processing
+description: Extract text and tables from PDF files, fill forms, merge documents.
+---
+
+# PDF Processing
+
+## When to use this skill
+Use this skill when the user needs to work with PDF files...
+
+## How to extract text
+1. Use pdfplumber for text extraction...
+
+## How to fill forms
+...
+1.2 Skill的运行机制
+AI Agent中Skill的运行通常遵循“LLM规划- Skill调用- 结果反馈”的流程：
+用户向AI Agent提交自然语言任务（如“统计近30天的用户登录数据并生成报表”）；
+LLM对任务进行拆解，确定所需的Skill组合（如“数据库查询Skill”“数据统计Skill”“文件生成Skill”），并生成包含操作参数的结构化指令；
+Skill管理系统接收指令，校验Skill调用权限，调用对应的Skill执行操作；
+Skill将执行结果反馈给LLM，LLM根据结果判断是否需要继续调用其他Skill，直至任务完成；
+AI Agent将最终结果以自然语言形式反馈给用户。
+1.3 Skill的分类与典型应用
+根据功能与交互对象的不同，Skill可分为以下几类，各类Skill的安全风险点存在显著差异：
+Skill类型
+典型应用
+核心安全风险
+本地系统操作类
+文件读写、系统命令执行、进程管理
+恶意代码执行、文件篡改、权限提升
+数据存储交互类
+数据库查询、缓存操作、数据备份
+SQL注入、敏感数据泄露、数据篡改
+远程服务调用类
+第三方API调用、云服务交互、消息推送
+API密钥泄露、请求伪造、服务滥用
+用户交互类
+邮件发送、短信验证、页面渲染
+钓鱼攻击、信息劫持、XSS攻击
+1.4 Skill与Function Calling、MCP的对比
+在AI Agent的功能实现体系中，Skill、Function Calling（函数调用）、MCP（多智能体通信协议）均承担着“能力承载”或“交互协同”的角色，但三者的定位、核心目标与应用场景存在显著差异。以下通过表格清晰对比三者的核心特性：
+对比维度
+Skill（技能）
+Function Calling（函数调用）
+MCP（多智能体通信协议）
+核心定位
+AI Agent的原子能力单元，是实现特定功能的封装模块
+LLM与外部工具/服务交互的桥梁，将自然语言转化为可执行函数指令
+多智能体之间进行任务协同、信息交互的标准化通信规则
+核心目标
+为AI Agent提供可复用的具体功能（如文件读写、数据查询）
+解决LLM无法直接操作外部系统的问题，实现指令的精准执行
+实现多智能体间的高效协同，拆解复杂任务、共享任务状态
+应用范围
+单智能体内部，作为功能实现的核心组件
+单智能体与外部工具/服务的交互，或智能体内部模块间的指令传递
+多
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

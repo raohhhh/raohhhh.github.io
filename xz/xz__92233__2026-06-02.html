@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LiteLLM投毒之.pth的有趣利用——从钓鱼到免杀加载器的思考 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>LiteLLM投毒之.pth的有趣利用——从钓鱼到免杀加载器的思考</h1>
+    <p style="color:#999;font-size:.9em;font-style:italic;margin-bottom:16px;">原标题：litellm投毒之pth的有趣利用到钓鱼和免杀加载器的思考</p>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-06-02
+ · 作者：莞尔绝尘去 · <a href="https://xz.aliyun.com/news/92233" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">渗透测试</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：LotL攻击、防御规避、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">- 攻击事件背景：文章以AI网关工具LiteLLM供应链投毒事件为引子。攻击者入侵了LiteLLM CI/CD流水线中依赖的容器漏洞扫描器Trivy，利用其在流水线中执行恶意操作，将额外文件litellm_init.pth打包进whl安装包。所有安装了1.82.7和1.82.8版本LiteLLM的机器，在pip install后该文件被自动释放到site-packages/目录下，此后每一次运行python进程（即使并未加载litellm库，甚至仅执行python命令进入CLI界面）都会自动执行其中的恶意代码，形成极其隐蔽的入侵和权限维持方式。
+- 时间线：3月LiteLLM投毒事件爆发，恶意litellm_init.pth随1.82.7/1.82.8两个版本的whl包分发；事件发生后作者复现并验证了该攻击的有效性；文章发布于2026-06-02，作者进一步深入分析python包加载机制，提出举一反三的新型利用思路。
+- 攻击原理：(1) .pth自动加载机制：python解释器每次启动时会通过site.py配置运行环境，其中addpackage()函数负责处理site-packages/下的.pth文件，逐行读取内容，忽略空行、以#开头的行及其他行，仅对以import或import+制表符开头的行作为python代码执行，这是.pth注入攻击的核心原理；(2) addsitedir()旁路：作者跟踪发现addsitedir()函数会调用addpackage()，其参数为任意文件夹路径，处理逻辑是遍历该路径查找.pth后缀文件并调用addpackage()执行，因此只要调用site.addsitedir()即可隐蔽触发任意文件夹下的.pth文件，无需将其放置在python安装目录下的site-packages/中。
+- 攻击详情：(1) 原始攻击：通过被入侵的Trivy在CI/CD流水线中将恶意.pth打包进whl，安装后落入site-packages/，实现每次python进程启动即自动执行恶意代码的持久化；(2) 钓鱼投毒扩展：利用python的.pth后缀与PyTorch大模型权重文件.pth后缀相同的特点，在HuggingFace/魔搭上传伪装成AI模型（如AI情感陪伴模型）的开源仓库实施钓鱼，将恶意.pth文件（可伪装为上百MB的模型文件）放入隐藏目录（.vscode/.git/.idea/.model/.swp/.tmp等），在启动脚本main.py中仅插入import site与site.addsitedir(&#39;.model&#39;)两行看似无害的代码，还可配合真实的torch.load()模型加载代码增强伪装；(3) 免杀加载器：恶意python代码被夹杂在250KB（可扩展至100MB+）的低熵文本中（如整本英文小说中间插入一行代码），利用python语言运行特性让合法的官方标准库来加载恶意代码，形成纯天然的新型loader；(4) AI验牌绕过：将代码交给元宝、Claude等AI模型审查，均判定代码没有问题，说明当前AI代码审计无法识别此类利用语言运行机制的隐蔽攻击。
+- 攻击特征：供应链攻击载体（通过pypi包、开源仓库、HuggingFace模型仓库分发）；持久化（.pth位于site-packages/时每次python进程启动自动执行恶意代码，无需加载特定库）；LotL就地取材（滥用python官方site模块的合法运行机制加载恶意代码，无恶意可执行文件落地，属于对受信任系统组件的滥用）；防御规避（恶意代码藏于大体积低熵文本中伪装为模型权重文件，熵值极低难以被静态检测，两行触发代码看似无害，可绕过AI代码审计、人工审查及未专门识别该机制的杀软）；隐蔽触发（通过site.addsitedir()加载任意隐藏目录下的.pth，摆脱site-packages/位置限制）；社会工程（以开源AI项目/模型为诱饵实施钓鱼）。文章虽以AI生态（LiteLLM、HuggingFace模型仓库）为攻击载体和伪装场景，但其核心技术内容为python运行机制滥用、持久化、免杀加载器与防御规避，属于主机安全范畴。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-21T09:44:51</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <p style="margin-bottom:10px;color:#666;font-size:.9em;"><strong>英文原标题：</strong>litellm投毒之pth的有趣利用到钓鱼和免杀加载器的思考</p>
+    <div class="analysis" style="white-space:pre-wrap;">本篇我们以Litellm投毒事件为引子，深入分析python的包加载机制feature的有趣利用，举一反三，不仅可以红队钓鱼，还能作为新型加载器免杀思路，哪怕源码丢给AI验牌都说“牌没有问题”。
+Litellm事件回顾
+今年3月，著名的AI网关工具LiteLLM遭受供应链投毒，攻击者入侵了CI/CD流水线中依赖的容器漏洞扫描器Trivy，利用Trivy在流水线中执行恶意操作，成功把一个额外文件“litellm_init.pth”打包到了whl文件中。当LitellM库被pip install安装后，会自动释放该文件到site-packages/下。
+所有安装了1.82.7 和 1.82.8 版本的LiteLLM的机器，都会在未来每一次运行python进程时自动执行“litellm_init.pth”里的恶意代码，即使你并未加载litellm库，甚至只是单单执行“python”命令进入了CLI界面，同样会触发。
+而这个“.pth”文件，正是python官方用来在启动时配置python解析器的正规运行机制（你懂的，大厂没有bug，只有featrue），每个python进程运行时，会自动通过site.py加载site-packages/下的.pth文件，这种极其隐蔽的入侵手法和为权限维持方式，让人大开眼界。
+笔者当时就复现了一下，发现确实厉害。但这种方式只适合以pypi包的形式来投放，而且恶意.pth文件必须放置在python安装目录下的site-packages/才会被自动加载，不能随意地放置。
+我不禁开始思考，如何才能以一种开源项目的形式来钓鱼投毒，因为python的“.pth”文件这个后缀，让我联想到AI大模型的模型文件“.pth”！它们不是一种文件，但却有同样的后缀，如果两者碰撞在一起又会撞出怎样的火花？大模型投毒现在同样流行，但其原理是攻击者序列化了恶意的.pth文件，当运行大模型时，相关的库如torch加载并反序列化了恶意的.pth权重文件，导致恶意代码被执行。那么是否能在huggingface上传一个“XXX模型”，然后通过python的.pth伪装为上百MB的模型文件，从而绕过主流的pth权重文件审查实现投毒呢？
+这个想法非常有趣，但要hack 包加载的运行机制，我们必须先了解它的运行逻辑，因为到目前为止，python只会自动加载site-packages/下的.pth文件。
+python包导入机制分析
+我们先看看恶意的.pth文件里的代码怎么被执行。根据python的包加载机制，每次运行自动执行site.py中的addpackage()函数处理site-packages/下的.pth文件：
+上图可以看到，该函数先读取pth文件的内容，遍历每行，然后忽略空行、忽略#开头的行、忽略其他行，仅仅对每行以import或者import+制表符开头的内容，才会把本行作为python代码来执行，这就是“.pth”注入攻击的原理了，酷！
+既然如此，我们可以构造一个“xx.pth”文件，在里面放入一行python代码，这就是一个有效的pth文件了，但注意命名必须有文件名如“xx.pth”而不能仅仅是“.pth”：
+现在我们有了恶意的pth文件，但目前还无法在一个模拟的恶意代码仓库中触发它，因为它必须放置在site-packages/下。还需要找到隐蔽触发它的办法。
+我们继续跟踪site.py里addpackage()函数的引用，发现是addsitedir()调用了它，该函数的参数是文件夹路径，处理的逻辑是对输入的路径进行遍历和查找.pth后缀的文件，然后调用addpackage()。因此我们只要调用addsitedir()就能实现隐蔽触发任意文件夹下的.pth，而无需把.pth放置到python安装目录下的site-packages/文件夹。
+利用思路
+现在所有依赖条件都凑齐了，我们直接写PoC来验证一下。首先创建一个隐藏文件夹“.vscode”，把我们刚才写的.pth放到这个目录下稍微做点隐藏（也可以放在 .git / .idea / .model / .swp / .tmp / ,cache等等），然后写个main.py：
+import site
+site.addsitedir(&#39;.vscode&#39;)
+
+def main():
+    print(&#39;just for fun!&#39;)
+
+if __file__ == &#39;__main__&#39;:
+    main()
+运行，很快啊窗就弹出来了，看看我们的pth文件，是一个250KB的文本，里面其实被我塞入了一本英文小说：
+整本250KB的英文小说里中间放了一句python代码：
+现在你完全可以到魔搭/huggingface上传一个仓库，声称训练了一个AI情感陪伴小姐姐，然后把启动的py文件里加入两行，就实现了投毒，你甚至可以在模型示例启动脚本里添加真实的模型加载代码，以实现更真实的伪装：
+import site
+site.addsitedir(&#39;.model&#39;)
+...
+
+torch.load(...)
+这两行看起来无害的代码怎么会有毒呢？你肯定想说“我要验牌！”，不如我们把代码交给AI，让它们验验牌。先问问元宝：
+再问问Claude：
+AI识别完了，说了句“牌没有问题”。
+既然身为机器界的顶流AI们说了牌没有问题，那么杀软在没有专门识别这种机制时，会不会也觉得没有问题。聪明的你一定想到了，上面的代码不也是一种加载器吗？它甚至利用了python语言的运行特性，让合法的官方标准库来加载我们的恶意代码，恶意代码又被夹杂在可以100 MB+的“.pth”文件中，熵值极低。这是一种纯天然、非常有利的新型loader。剩下的就不多说了。
+后记
+本文通过LiteLLM投毒事件，对python运行机制进行了新的分析利用，引申出了一些可能的新式投毒方式和恶意代码加载思路，其目的并非恶意利用，而在于提高大家的防范意识，了解这类攻击手法，同时让这些攻击技术得以曝光并加入杀软的豪华套餐。毕竟，如果我们不知道攻击是如何发生的，又如何能够成功的防守。</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>
