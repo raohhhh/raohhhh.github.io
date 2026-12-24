@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CVE-2026-155920：llama.cpp ggml-rpc-server 未授权越界读写漏洞分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>CVE-2026-155920：llama.cpp ggml-rpc-server 未授权越界读写漏洞分析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-12-19
+ · 作者：野指针 · <a href="https://xz.aliyun.com/news/93717" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+llama.cpp 是广泛部署的开源大模型（LLM）推理框架，其 RPC 模式支持分布式多机推理：主节点（llama-server/llama-cli）通过 --rpc host:port 注册远端设备，将部分计算图下发给远端的 ggml-rpc-server 执行。CVE-2026-155920 是该 RPC 服务端存在的未授权越界读写漏洞（针对 b13467 版本），攻击者无需任何凭据即可通过网络触发服务进程的堆越界读写，属于针对 AI 推理基础设施的远程内存破坏攻击。
+
+二、时间线
+- 文章发布于 2026-12-19，分析对象为 llama.cpp b13467 版本的 ggml-rpc-server；
+- 作者先搭建服务端环境并梳理攻击面，随后编写最小化 RPC 线协议客户端（rpc_poc.py），先运行合法计算图（valid_control）作对照，再构造畸形张量描述符触发第一次越界（q80_zero_dup 场景），通过 ASAN 构建版本捕获崩溃并回溯源码定位根因。
+
+三、攻击原理
+1. 攻击面暴露：RPC 协议完全没有认证和加密。默认监听 127.0.0.1:50052，但多机推理场景必须以 -H 0.0.0.0 等可达地址启动，程序仅打印警告而不阻止。凡能路由到 50052 端口的主体——同网段主机、同一容器网络中的 pod、内网中任何已被攻陷的机器——均可直接发送 ALLOC_BUFFER、GRAPH_COMPUTE 等命令；默认本地监听也只能挡住跨机访问，本机进程和本地用户仍可连接。
+2. 协议格式：RPC 请求帧为 cmd(1B) | size(8B) | body；GRAPH_COMPUTE 的 body 由 16 字节头、节点 id 列表、张量数量及一串 296 字节的 #pragma pack(1) rpc_tensor 描述符构成，其中 ne 为各维元素数、nb 为各维步长、data 为数据指针。
+3. 漏洞根因（零步长绕过边界检查）：
+- rpc_tensor_nbytes() 仅按各维元素数与步长乘除累加计算张量字节数，不做下界检查。构造 Q8_0 类型、ne=[32,1,1,1]、nb=[0,0,0,0] 时，计算结果为 32*0/32=0；
+- deserialize_tensor() 中越界检查条件为 nbytes &gt; 0 才调用 rpc_in_buffer() 验证 data 是否落在 [base, base+size] 内，nbytes=0 时检查被完全跳过；
+- 随后第 2022 行用 wire 上传入的 nb 覆盖 ggml_new_tensor_4d() 计算出的合法步长，第 2030 行将 tensor-&gt;data 原样写入 result-&gt;data，攻击者指定的缓冲区外地址（如 base-0x40）直接通过校验进入计算图执行。
+
+四、攻击详情
+- 攻击者通过自研 Python 客户端按 wire 格式打包 620 字节的 GRAPH_COMPUTE 请求，构造 data=base-0x40 的畸形张量；
+- 服务端执行 DUP 算子时发生越界读，ASAN 报告 READ of size 34（恰为 Q8_0 单块字节数：32 个 8 位整数 + 2 字节 fp16 比例系数），越界地址 0x7d91473e01c0 早于缓冲区基址 base=0x7d91473e0200 共 0x40 字节；
+- 崩溃调用链为 rpc_server::graph_compute（ggml-rpc.cpp:2372）→ ggml_compute_forward_dup（ops.cpp:533）；
+- 服务端对计算图存在若干约束需绕过：节点 id 必须在张量列表中、张量 id 不可重复或为 0、列表须按拓扑序排列、自定义算子（op_params 含函数指针）会被 rpc_check_node() 拒绝、非空张量须挂接 ALLOC_BUFFER 返回的句柄——因此载荷全部使用 DUP、RMS_NORM、VIEW 等标准算子；
+- 攻击者还可先通过 BUFFER_GET_BASE 命令获取服务端进程真实基址，为精确构造越界偏移提供信息。
+
+五、攻击特征
+1. 未授权远程触发：无认证、无加密，网络可达即可攻击，天然适配内网横向场景（容器网络 pod、已失陷内网主机）；
+2. 目标为 AI 推理基础设施：攻击对象是大模型分布式推理的远端执行节点，属于针对 AI 系统的攻击；
+3. 内存破坏类漏洞：越界读写可进一步发展为敏感信息泄露（读取相邻堆内存）乃至远程代码执行；
+4. 载荷特征：精心构造的二进制 RPC 帧（620 字节），核心利用技巧是零步长（nb=0）使 nbytes 归零从而绕过 rpc_in_buffer 边界校验；
+5. 隐蔽性：使用标准算子构造合法拓扑图，规避了自定义算子函数指针检查等防御逻辑，且服务端仅打印警告不阻止危险监听配置。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-23T09:10:56</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">先把服务端跑起来
+ggml-rpc-server
+是 llama.cpp RPC 模式的远端执行端。主节点的
+llama-server
+/
+llama-cli
+通过
+--rpc host:port
+注册远端设备，把一部分计算图交给它执行。它的
+-H/--host
+和
+-p/--port
+默认是
+127.0.0.1
+和
+50052
+（
+rpc-server.cpp L79
+）：
+./bin/b13467-dbg/ggml-rpc-server --help 2&gt;&amp;1 | tail -9
+攻击面
+多机推理时主节点要在别的机器上连到
+rpc-server
+，启动参数会带上可达的监听地址，比如
+-H 0.0.0.0
+。程序只打印警告，不阻止启动，
+ss
+能看到监听：
+bash listen_show.sh
+协议没有认证和加密。只要网络能路由到 50052，同网段的其它主机、同一容器网络里的 pod、内网里任何一台被拿下的机器，都可以直接发
+ALLOC_BUFFER
+和
+GRAPH_COMPUTE
+。默认的
+127.0.0.1
+只挡住跨机访问，本机进程和本地用户仍然连得上。
+环境
+一个 620 字节的请求长什么样
+RPC（远程过程调用）请求帧是
+cmd(1B) | size(8B) | body
+，有回复的命令再跟
+size(8B) | body
+。实验用到六个命令：
+ALLOC_BUFFER(0)
+、
+BUFFER_GET_BASE(3)
+（返回服务端进程里的真实基址）、
+GET_TENSOR(8)
+、
+GRAPH_COMPUTE(10)
+、
+HELLO(14)
+、
+DEVICE_COUNT(15)
+。
+GRAPH_COMPUTE
+的 body 由 16 字节头、节点 id 列表、张量数量和一串 296 字节的
+rpc_tensor
+（张量描述符；tensor 就是多维数组）组成。
+rpc_tensor
+在源码里是
+#pragma pack(1)
+的，字段和顺序决定了客户端打包的格式：
+ggml-rpc.cpp（L34-55）
+// all RPC structures must be packed
+#pragma pack(push, 1)
+// ggml_tensor is serialized into rpc_tensor
+struct rpc_tensor {
+    uint64_t id;
+    uint32_t type;
+    uint64_t buffer;
+    uint32_t ne[GGML_MAX_DIMS];
+    uint32_t nb[GGML_MAX_DIMS];
+    uint32_t op;
+    int32_t  op_params[GGML_MAX_OP_PARAMS / sizeof(int32_t)];
+    int32_t  flags;
+    uint64_t src[GGML_MAX_SRC];
+    uint64_t view_src;
+    uint64_t view_offs;
+    uint64_t data;
+    char name[GGML_MAX_NAME];
+
+    int32_t use_count;
+};
+
+static_assert(sizeof(rpc_tensor) % 8 == 0, &#34;rpc_tensor size must be multiple of 8&#34;);
+编号来自
+ggml.h
+：
+F32=0
+、
+Q8_0=8
+；
+GGML_OP_NONE=0
+、
+GGML_OP_DUP=1
+、
+GGML_OP_RMS_NORM=24
+、
+GGML_OP_VIEW=36
+；
+GGML_TENSOR_FLAG_COMPUTE=16
+。Q8_0 每 32 个元素一个块，块里是 32 个 8 位整数加 2 字节 fp16（16 位半精度浮点）比例系数，所以
+blck_size=32
+、
+type_size=34
+；F32 的
+blck_size=1
+、
+type_size=4
+。
+ne
+是各维元素数，
+nb
+是各维步长（字节）。
+客户端
+rpc_poc.py
+用
+struct
+按上表打包，核心是 RPC 帧收发、
+HELLO
+/
+ALLOC_BUFFER
+/
+BUFFER_GET_BASE
+/
+GET_TENSOR
+/
+DEVICE_COUNT
+封装和
+pack_tensor()
+，后面的场景都在它上面改字段：
+rpc_poc.py（L1-105）
+#!/usr/bin/env python3
+&#34;&#34;&#34;Minimal ggml-rpc wire client for CVE-2026-155920 experiments (llama.cpp b13467).
+
+Wire format (ggml/src/ggml-rpc/ggml-rpc.cpp):
+  request : cmd(u8) | size(u64) | body(size bytes)
+  response: size(u64) | body(size bytes)      (only for commands that reply)
+&#34;&#34;&#34;
+import argparse
+import socket
+import struct
+import sys
+
+RPC_CMD_ALLOC_BUFFER = 0
+RPC_CMD_BUFFER_GET_BASE = 3
+RPC_CMD_GET_TENSOR = 8
+RPC_CMD_GRAPH_COMPUTE = 10
+RPC_CMD_HELLO = 14
+RPC_CMD_DEVICE_COUNT = 15
+
+GGML_TYPE_F32 = 0
+GGML_TYPE_Q8_0 = 8
+
+GGML_OP_NONE = 0
+GGML_OP_DUP = 1
+GGML_OP_RMS_NORM = 24
+GGML_OP_VIEW = 36
+
+GGML_TENSOR_FLAG_COMPUTE = 16
+
+# rpc_tensor is packed (#pragma pack(1)): 296 bytes
+TENSOR_FMT = &#39;&lt;QIQ4I4II16ii10QQQQ64si&#39;
+TENSOR_SIZE = struct.calcsize(TENSOR_FMT)
+assert TENSOR_SIZE == 296, TENSOR_SIZE
+
+
+class RpcError(Exception):
+    pass
+
+
+class Rpc:
+    def __init__(self, host, port, timeout=4.0):
+        self.sock = socket.create_connection((host, port), timeout=timeout)
+        self.sock.settimeout(timeout)
+
+    def _recv_exact(self, n):
+        buf = b&#39;&#39;
+        while len(buf) &lt; n
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

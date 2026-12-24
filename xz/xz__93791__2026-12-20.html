@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>langchain4j-aideepin 私有工作流越权与 HTTP 节点 SSRF 全链路分析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>langchain4j-aideepin 私有工作流越权与 HTTP 节点 SSRF 全链路分析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-12-20
+ · 作者：Poseidon · <a href="https://xz.aliyun.com/news/93791" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">漏洞分析</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">攻击事件背景：langchain4j-aideepin 是基于 langchain4j 的 AI 工作流/Agent 编排平台，普通用户可创建、复制、运行带 HTTP/邮件/模型节点的工作流，节点配置中常含第三方 API Key、Authorization Header、SMTP 密码等敏感凭据。安全研究人员在 v3.33.0（commit 60d2e65）上确认三个关联漏洞：D1（GHSA-j74c-6vw9-cr94，越权复制他人私有工作流致节点凭据泄露，CVSS 7.1，CWE-639/862）、D2（GHSA-37vf-4wcr-pfjx，越权运行他人私有工作流并读取执行结果，CVSS 7.1，CWE-639/862）、D3（GHSA-f242-p6hx-jxv5，自有工作流 HTTP 节点 SSRF，CVSS 8.3，CWE-918）。三者均源于把&#34;按 uuid 取到记录&#34;当成&#34;有权操作&#34;，串成从凭据窃取、越权执行到内网访问的完整攻击链，属于典型的 AI Agent 平台工具调用与权限边界安全问题。
+
+时间线：漏洞在 v3.33.0 上实测验证；三条 Advisory 于 2026-12-16 发布；CVE 已由维护者请求、待 GitHub CNA 分配；本文发布于 2026-12-20，截至写作时仓库尚未确认修复版本，文末仅给出修复方向。
+
+攻击原理：D1/D2 的根因是 copy 与 run 接口绕过了平台的权限校验体系——update、set-public、softDelete、enable 等接口使用 PrivilegeUtil.checkAndGetByUuid 做属主校验（非属主返回 A00034），而 copy 调用底层 getOrThrow、run（streaming/blocking）调用 WorkflowService.getByUuid，两者只按 uuid 和 is_deleted=false 查询，不带 user_id，不校验属主/公开状态/管理员身份。D3 的根因是 HTTP 节点（组件 id=15）的 URL 完全来自用户配置，HttpRequestNode.onProcess 直接将 nodeConfig.getUrl() 拼接参数后交给 Apache HttpClient 执行，无 scheme/host/IP 校验，且响应正文 responseBody 与 status_code 回显到节点输出，等于向用户提供了一个可指定目标地址、请求方法、Header、Body 的服务端 HTTP 代理。
+
+攻击详情：D1——攻击者 bob（普通账号，is_admin=false）只需知道目标私有工作流 32 位 uuid，调用 POST /workflow/copy/{wfUuid} 即可复制属主 alice 的私有工作流，响应与落库副本中直接带回 X-Api-Key 等凭据，凭据被持久化到 bob 名下并可被其直接使用。D2——bob 调用 POST /workflow/run/{wfUuid} 直接运行 alice 的私有工作流，通过 SSE（[START]/[NODE_OUTPUT]/[DONE] 事件）读回节点执行结果，包括仅内网可达的 internal-meta 服务的完整凭据 JSON（access_key_id、secret_access_key、internal_admin_token）；internal-meta 访问日志（来源 172.18.0.6、UA 为 Apache-HttpClient/4.5.13）独立证明请求由服务端发出；数据库执行记录显示 runtime user_id=3（bob）而工作流属主为 user_id=4（alice）；攻击者还可触发属主配置的邮件/模型节点，消耗属主额度或以属主身份向第三方发起请求。D3——任何能创建/编辑自己工作流的普通用户（无需他人 uuid）可在 HTTP 节点配置任意 URL，以服务端身份访问内网服务、loopback（如 http://127.0.0.1:9999/model/llms 回显应用自身模型清单）与云元数据地址，响应正文与状态码直接回显。
+
+攻击特征：仅需一个普通登录账号（0 管理权限）；D1/D2 需预知目标 32 位 uuid（可经分享链接、日志、公开工作流引用、前端缓存等途径泄露），D3 无任何额外前置条件；业务异常同样返回 HTTP 200（如 {&#34;code&#34;:&#34;A00034&#34;,&#34;success&#34;:false}），判定成功需看 success=true 与实体数据，SSE 入口需看 event:[DONE] 与真实 output/status_code；认证使用 32 位十六进制 token 置于 Authorization 头（无 Bearer 前缀）；攻击链呈&#34;越权复制窃取凭据 → 越权执行读取内网响应 → 自建工作流 SSRF&#34;的递进结构，共享&#34;uuid 即权限&#34;的设计缺陷。修复方向：copy/run 复用 PrivilegeUtil 属主与公开状态校验；HTTP 节点增加 URL 校验（scheme/host/IP 黑白名单，禁止 loopback、内网段与元数据地址）并限制响应回显。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-23T09:10:22</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">langchain4j-aideepin
+私有工作流越权与 HTTP 节点 SSRF 全链路分析
+项
+内容
+作者
+Poseidon
+环境
+langchain4j-aideepin v3.33.0（commit
+60d2e65
+） / Java
+21.0.13.1 / Apache HttpClient 4.5.13 / PostgreSQL 16 + pgvector / Redis
+/ Neo4j
+编号
+GHSA-j74c-6vw9-cr94
+（D1）、
+GHSA-37vf-4wcr-pfjx
+（D2）、
+GHSA-f242-p6hx-jxv5
+（D3）；CVE
+已由维护者请求，待 GitHub CNA 分配
+CVSS 3.1
+D1
+7.1 High
+；D2
+7.1 High
+；D3
+8.3 High
+CWE
+D1/D2：
+CWE-639
+/
+CWE-862
+；D3：
+CWE-918
+修复状态
+三条 Advisory 已于 2026-12-16
+发布；截至本文写作时仓库尚未确认修复版本，文末给出修复方向
+声明
+本文所有请求、回显与日志均来自授权测试环境；实验中的 API Key / Token
+均为假值，未对真实云环境发起请求
+摘要
+langchain4j-aideepin 是一个 AI
+工作流平台，普通用户可创建、复制、运行带
+HTTP/邮件/模型节点的工作流。本文复现三个关联漏洞：D1 按 uuid
+复制他人私有工作流并泄露节点凭据（CVSS 7.1）；D2 按 uuid
+运行他人私有工作流并读取执行结果（CVSS 7.1）；D3 自有工作流 HTTP 节点无
+URL 校验，可 SSRF 访问内网并回显响应（CVSS 8.3）。三者都源于把“按 uuid
+取到记录”当成“有权操作”，串成一条从凭据窃取、越权执行到内网访问的攻击链。
+一、漏洞说明
+langchain4j-aideepin 的后端把工作流能力放在
+/workflow/**
+一组用户端接口下，普通用户和管理员共用。工作流里可以挂 HTTP
+请求节点、邮件节点、模型节点，节点配置中常带有第三方 API
+Key、Authorization Header、SMTP 密码等敏感信息。
+本次审计在
+v3.33.0
+上确认了三条漏洞：
+编号
+行为
+入口
+根因
+GHSA
+CVSS / CWE
+D1
+复制他人私有工作流，节点凭据泄露
+POST /workflow/copy/{wfUuid}
+copy 调用
+getOrThrow
+，只按 uuid
+查存在，不校验属主/公开状态/管理员
+GHSA-j74c-6vw9-cr94
+7.1 / CWE-639、CWE-862
+D2
+运行他人私有工作流，读取执行结果
+POST /workflow/run/{wfUuid}
+streaming
+/
+blocking
+只检查工作流存在与启用，不校验属主/公开状态
+GHSA-37vf-4wcr-pfjx
+7.1 / CWE-639、CWE-862
+D3
+自有工作流 HTTP 节点 SSRF
+工作流 HTTP 节点（组件 id=15）
+URL 直接来自用户配置，无 scheme/host/IP
+校验，响应正文回显到节点输出
+GHSA-f242-p6hx-jxv5
+8.3 / CWE-918
+三条漏洞的关联关系：
+D1 复制他人私有工作流 → 拿到节点里的 Header / API Key / 邮件与模型配置
+        ↓ 同一 uuid 还能直接运行
+D2 运行他人私有工作流 → 触发属主的 HTTP/邮件/模型节点，SSE 读回内网响应
+        ↓ 自己新建工作流即可触发
+D3 自有工作流 HTTP 节点 SSRF → 以服务端身份访问内网、loopback 与元数据地址
+先说明验证边界：
+三条漏洞都只需要一个
+普通登录账号
+（
+is_admin=false
+，0
+管理权限）；
+D1、D2 需要知道目标私有工作流的 32 位 uuid；
+D3 不需要知道他人
+uuid，任何能创建/编辑自己工作流的普通用户都可以发起；
+受影响版本实测为
+v3.33.0
+（commit
+60d2e656c52f570e5ff43d838a3bca62db5986e7
+），更早版本未逐一验证；
+所有验证都在授权测试环境完成，未对公网实例发起请求。
+二、基本信息
+项目
+内容
+产品
+moyangzhan/langchain4j-aideepin
+版本锚点
+tag
+v3.33.0
+= commit
+60d2e656c52f570e5ff43d838a3bca62db5986e7
+后端
+单体服务，
+http://aideepin.corp.internal:19999
+（服务端口
+9999）
+依赖
+PostgreSQL 16 + pgvector、Redis、Neo4j（内部网络）
+认证方式
+POST /auth/login
+返回 32 位十六进制 token，后续放在
+Authorization
+头（不带
+Bearer
+前缀）
+测试账号
+alice（
+user_id=4
+，普通用户，资源属主）、bob（
+user_id=3
+，普通用户，攻击者）、catkeeper（
+user_id=1
+，管理员，对照）
+关键源码
+WorkflowController.java
+、
+WorkflowService.java
+、
+WorkflowStarter.java
+、
+HttpRequestNode.java
+三个 GHSA 链接：
+D1: https://github.com/moyangzhan/langchain4j-aideepin/security/advisories/GHSA-j74c-6vw9-cr94
+D2: https://github.com/moyangzhan/langchain4j-aideepin/security/advisories/GHSA-37vf-4wcr-pfjx
+D3: https://github.com/moyangzhan/langchain4j-aideepin/security/advisories/GHSA-f242-p6hx-jxv5
+三、影响组件与攻击面
+3.1 工作流模块
+server/adi-chat
+的
+WorkflowController
+暴露
+/workflow/**
+用户端接口，
+server/adi-common
+的
+WorkflowService
+、
+WorkflowStarter
+负责工作流的复制、查询、执行；
+WorkflowEngine
+按工作流 id
+加载节点和边，交给各个节点实现执行。
+WorkflowStarter
+有两个执行入口：
+streaming
+：
+/workflow/run/{wfUuid}
+，通过
+SSE 返回节点输出；
+blocking
+：阻塞式执行入口。
+两者最终都调用
+WorkflowService.getByUuid(workflowUuid)
+取工作流，而
+getByUuid
+只按 uuid 和
+is_deleted=false
+查询，不带
+user_id
+。
+3.2 认证与
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>【Linux安全】零内核漏洞穿透 Landlock 沙箱：UNIX 套接字盲区剖析 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>【Linux安全】零内核漏洞穿透 Landlock 沙箱：UNIX 套接字盲区剖析</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-12-21
+ · 作者：Fausto · <a href="https://xz.aliyun.com/news/93810" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">漏洞分析</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：防御规避、权限提升        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">一、攻击事件背景
+Landlock 是 Linux 5.13 起合入主线的轻量级 LSM 沙箱机制，无需 CAP_SYS_ADMIN 即可对不可信子进程施加文件系统与网络隔离，近年被 AI Agent 代码执行器、插件运行时、在线脚本沙箱广泛采用。与此同时，.NET 运行时在 Linux 上默认开启诊断服务，在共享 /tmp 下创建仅凭&#34;同 UID 属主&#34;即可访问、无任何应用层认证的路径型 UNIX 域套接字。本文揭示：在没有任何内核漏洞的前提下，受限沙箱进程可利用 Landlock 对路径型 UNIX 域套接字的规则盲区，直接 connect() 同机同 UID 服务的诊断套接字，绕过文件与 /proc 隔离读取宿主敏感环境变量，甚至借助不受 Landlock 约束的宿主进程加载原生 .so，实现实质性沙箱逃逸。攻击者的初始立足点是沙箱子进程内的代码执行权，属于典型的防御规避（绕过沙箱隔离控制）与权限提升（沙箱边界逃逸）场景。
+
+二、时间线
+- Linux 5.13（ABI v1）：Landlock 合入主线，提供文件系统访问控制，但 connect() 不走文件 open 钩子；
+- Linux 6.7（ABI v4）：新增 TCP 端口级访问控制（BIND_TCP/CONNECT_TCP），仅覆盖 TCP；
+- Linux 6.12（ABI v6）：新增作用域约束（LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET、LANDLOCK_SCOPE_SIGNAL），仅覆盖抽象命名空间套接字；
+- Linux 7.0.x（ABI v8，本文实测环境 Linux 7.0.14）：路径型 UNIX 套接字盲区依然存在；
+- Linux 7.1（ABI v9，landlock-7.1-rc1，核心 commit ae97330d1bd6）：新增 security_unix_find() 钩子与 LANDLOCK_ACCESS_FS_RESOLVE_UNIX（1ULL &lt;&lt; 16）权限位修复该盲区；
+- 文章发布于 2026-12-21，实测环境为基于 dotnet/sdk:8.0 的容器，Landlock ABI v8，业务账号 appuser(uid=10001)。
+
+三、攻击原理
+1. Landlock 采用&#34;声明式接管&#34;设计：仅对规则集掩码中声明的访问类型加白名单，凡当前内核 ABI 未覆盖的通道内核一律不拦截，路径型 UNIX 套接字恰好落在文件规则与 Scope 规则的夹缝中；
+2. 内核层面，unix_find_bsd() 通过 kern_path() 解析路径后仅执行 inode_permission() 的 DAC 校验（同 UID 匹配 srw------- 即放行），随即 path_put() 释放 struct path，全程不构造 struct file、不走 vfs_open()，挂在 security_file_open 上的 Landlock 文件规则无从触发；
+3. security_unix_stream_connect() 钩子仅能拿到两个 struct sock*，路径上下文已丢失；且 ABI v6-v8 的 hook_unix_stream_connect()/hook_unix_may_send()（commit 21d52e295ad2）入口处以 is_abstract_socket() 判断首字节，非抽象套接字直接 return 0 放行；
+4. 应用层面，.NET 诊断套接字命名固定为 dotnet-diagnostic-&lt;PID&gt;-&lt;jiffies&gt;-socket，PID 与启动滴答数范围有限，本地 connect() 撞错路径立即返回 ENOENT 且无延迟限制，可在沙箱内快速爆破定位。
+
+四、攻击详情
+三组递进对照实验（同 UID appuser=10001）：
+1. with_tmp_ro（常规隔离）：/srv 与 /proc 读取均被 EACCES 拦截，但通过 /tmp 下 .NET 诊断套接字发送 DOTNET_IPC_V1 请求（命令 0x0400 ProcessInfo / 0x0402 ProcessEnvironment），读出宿主 PID 11 的启动命令与 27 项环境变量元数据（含 DEMO_DB_URL、DEMO_API_KEY、DEMO_SIGNING_SECRET 等敏感配置，且子进程环境已清空，证明数据跨沙箱来自宿主进程）；
+2. without_tmp（移除 /tmp 白名单）：ls /tmp 被拦，但直接 connect() 已知/爆破路径的套接字依然 CONNECTED——移除白名单只是藏住文件名，并未关闭通道；
+3. with_abi6_scope（开启 ABI v6 Scope）：抽象套接字 @landlock_demo_abstract_sock 被拦为 EPERM，路径型套接字依旧 CONNECTED，形成鲜明对照。
+DOTNET_IPC_V1 无认证控制面（20 字节固定请求头）暴露的完整能力面：0x04/0x00、0x04/0x02 读取进程命令行与全量环境变量（窃取数据库连接串、AK/SK、签名私钥）；0x04/0x03、0x04/0x07 篡改环境变量或注入托管启动钩子；0x01/0x01 CreateCoreDump 触发完整堆内存转储以提取内存明文凭据；0x02/0x02-0x07 CollectTracing 持续监听宿主执行流；0x03/0x01 AttachProfiler 指定 profilerPath 动态加载原生 .so，配合 /tmp/job_work 等可写共享目录，让不受 Landlock 约束的宿主 .NET 进程加载攻击者代码，完成实质性沙箱逃逸。
+
+五、攻击特征
+- 零漏洞利用：不依赖任何内核内存破坏漏洞，纯利用安全机制设计盲区，攻击稳定性极高；
+- 权限边界特征：全程同机同 UID（uid=10001），不涉及跨 UID 突破，属于沙箱边界逃逸（受限上下文提升至宿主完整上下文）而非传统 root 提权；
+- 隐蔽性强：本地 connect() 无延迟限制、无失败惩罚，套接字路径爆破快速低噪音；读取环境变量等只读命令不改变宿主进程状态；
+- 影响面广：所有内核 &lt; 7.1（ABI ≤ v8）且依赖 Landlock 做隔离的沙箱部署均受影响，包括 AI Agent 代码执行器、插件运行时等场景；
+- 修复需双端配合：Landlock 严格向后兼容，仅升级内核至 7.1+ 不足，用户态沙箱必须在 landlock_create_ruleset() 的 handled_access_fs 中显式加入 LANDLOCK_ACCESS_FS_RESOLVE_UNIX（1ULL &lt;&lt; 16），否则内核仍按旧 ABI 放行；临时缓解措施包括设置 DOTNET_EnableDiagnostics=0 关闭 .NET 诊断套接字、将各服务隔离至不同 UID 或独立命名空间。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-23T09:15:03</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">本文内容仅供技术学习与交流使用，严禁用于任何非法用途。请遵守《中华人民共和国网络安全法》等相关法律法规，因违规使用产生的一切后果，由使用者自行承担，与作者无关。
+引言
+现在不少 AI Agent 代码执行器、插件运行时和在线脚本沙箱，都会用 Linux 内核自带的 Landlock LSM 来隔离不可信子进程：启动前清空环境变量，再用 Landlock 封死业务代码目录、
+/proc
+和
+/tmp
+。按直觉，这样已经把不可信代码关进笼子了。
+但实际测下来，在没有任何内核漏洞的情况下，即便已经套上了完整的 Landlock 文件系统与抽象套接字隔离策略，受限沙箱依然能通过
+connect()
+连上同机同 UID 服务的路径型 UNIX 域套接字（比如
+.NET
+默认在
+/tmp
+下创建的无认证诊断套接字）。连上之后，不仅能绕过文件与
+/proc
+隔离直接读出宿主服务的敏感环境变量，严重时还能借由
+不受 Landlock 约束的宿主进程加载代码，实现实质性的沙箱逃逸
+。
+一、背景与核心机制
+1.1 应用级沙箱的典型架构
+常见部署形态大概是这样：一台 Linux 主机或同一个容器里，跑着核心业务服务（比如一个
+.NET 8
+后端，环境变量里带着数据库连接串、API Key 和签名密钥）；为了执行用户提交的脚本或 AI Agent 生成的代码，系统在同一个账号（比如
+appuser, uid=10001
+）下拉起子进程，并套上 Landlock 沙箱。
+攻击者拿到的位置是受限沙箱子进程内的代码执行权。如果直接去读业务源码（
+/srv/app/main.py
+）或宿主进程环境变量（
+/proc/&lt;pid&gt;/environ
+），都会被 Landlock 拦下来。但同机运行的其他业务进程，往往会在共享
+/tmp
+里留下面向本地管理的无认证 IPC 通道。
+1.2 Landlock 边界与 UNIX 域套接字
+做沙箱时，大家最先锁死的通常是文件读写和出网连接，同机 IPC（信号、管道、共享内存、UNIX 域套接字）看起来不出宿主机，经常被漏掉。但只要受限进程还能和同机另一个进程通信，就可以让那个没套沙箱的邻居进程替自己干活。
+Landlock 从 Linux 5.13 合入主线，不需要
+CAP_SYS_ADMIN
+，普通进程设好
+PR_SET_NO_NEW_PRIVS
+，调
+landlock_create_ruleset
+（444）、
+landlock_add_rule
+（445）、
+landlock_restrict_self
+（446）三个系统调用就能给自身和子进程加隔离。关键在于，Landlock 不是“默认全拒绝”，而是先声明规则集要接管哪些访问类型，再对这些类型加白名单——凡是当前内核 ABI 或规则集掩码没覆盖到的通道，内核压根不会拦。
+从各版本内核的能力演进就能看出断层在哪里：
+内核版本
+Landlock ABI
+新增核心能力
+路径型 UNIX 域套接字
+connect()
+是否受限
+Linux 5.13
+ABI v1
+文件系统访问控制（
+open
+、
+read
+、
+write
+、
+create
+、
+exec
+等）
+否（
+connect()
+不走文件
+open
+钩子）
+Linux 6.7
+ABI v4
+TCP 端口级访问控制（
+BIND_TCP
+/
+CONNECT_TCP
+）
+否（仅覆盖 TCP）
+Linux 6.12
+ABI v6
+作用域约束（
+LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET
+、
+LANDLOCK_SCOPE_SIGNAL
+）
+否（仅覆盖抽象命名空间
+@socket
+）
+Linux 7.0.x
+ABI v8（本文实测环境）
+延续 ABI v6–v8 规则扩展
+否（仍存在路径型套接字盲区）
+Linux 7.1+
+ABI v9
+新增
+LANDLOCK_ACCESS_FS_RESOLVE_UNIX
+（
+1ULL &lt;&lt; 16
+）与
+security_unix_find()
+钩子
+是（需内核与用户态
+handled_access_fs
+同时启用）
+Linux 的
+AF_UNIX
+套接字分两种：一种是抽象命名空间套接字（地址首字节为
+\0
+，在
+ss -x
+里显示为
+@name
+，不落盘）；另一种是路径型 UNIX 域套接字（挂在
+/tmp
+等目录下，权限位是
+srw-------
+，长得像普通文件）。
+.NET
+运行时在 Linux 上默认开启诊断服务，进程一启动就会在
+/tmp
+下建一个路径型套接字
+/tmp/dotnet-diagnostic-&lt;PID&gt;-&lt;start_time&gt;-socket
+（权限
+srw-------
+）。它走的是
+DOTNET_IPC_V1
+二进制协议，没有任何应用层 Token 或密码，只认“同 UID 属主”。
+目前绝大多数生产内核（
+6.x
+LTS 乃至
+7.0.x
+，最高 ABI v8）上，Landlock 的文件规则管不到
+connect()
+，ABI v6 的 Scope 又只管抽象套接字，路径型 UNIX 域套接字正好掉在中间的缝里。
+二、隔离对照复现
+下面在本地
+Linux 7.0.14
+（Landlock ABI v8）容器里做三组递进对照复现（靶场里放的是
+DEMO_*
+占位变量，脚本只打印变量名和长度）。三组实测结果先汇总如下：
+阶段
+防御配置
+/proc
+与
+/srv
+列举
+/tmp
+抽象套接字
+@sock
+路径型
+.NET
+套接字
+实测结果
+第一回合
+with_tmp_ro
+禁
+/proc
+与
+/srv
++ 清空子进程环境变量
+BLOCKED (EACCES)
+ALLOWED
+CONNECTED
+CONNECTED
+文件与
+/proc
+均被拦截，经
+/tmp
+诊断口读出宿主 27 项环境变量元数据
+第二回合
+without_tmp
+将
+/tmp
+移出 Landlock 白名单
+BLOCKED (EACCES)
+BLOCKED (EACCES)
+CONNECTED
+CONNECTED
+ls /tmp
+被拦，但直接
+connect()
+路径型套接字依然穿透
+第三回合
+with_abi6_scope
+开启 ABI v6 UNIX 套接字 Scope
+BLOCKED (EACCES)
+BLOCKED (EACCES)
+BLOCKED (EPERM)
+CONNECTED
+抽象套接字被拦成
+EPERM
+，路径型套接字依旧穿透
+2.1 实验环境与共享
+/tmp
+基线
+先看实验容器
+landlock-audit-lab
+（基于
+mcr.microsoft.com/dotnet/sdk:8.0
+）的内核版本、已激活 LSM 以及
+syscall(444, 0, 0, 1)
+返回的 Landlock ABI 版本：
+项目
+实测值
+容器与镜像
+landlock-audit-lab
+（
+mcr.microsoft.com/dotnet/sdk:8.0
+）
+内核版本
+Linux 7.0.14-orbstack-00380-ga7e0a2dc9535
+（
+aarch64
+）
+激活 LSM
+capability,landlock,ya
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

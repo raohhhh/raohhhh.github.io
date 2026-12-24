@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>这大半年做 AI 渗透的苦涩教训：从 v1.0 到 v3.0 的三次 Agent 架构重构 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>这大半年做 AI 渗透的苦涩教训：从 v1.0 到 v3.0 的三次 Agent 架构重构</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-12-20
+ · 作者：熊乐乐 · <a href="https://xz.aliyun.com/news/93724" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击、AI Agent安全        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">- 攻击事件背景：文章以2026年AI渗透测试赛道爆发为背景，作者于2026年3月加入某传统网安厂商的AI渗透测试产品研发团队，完整复盘了大半年间三次Agent架构重构历程（v1.0 DAG动态工作流→v2.0 AI原生Harness框架→v3.0 状态驱动Agent架构）。行业背景包括：XBOW登顶HackerOne美国区榜单出圈后于3月中旬完成1.2亿美元C轮融资、估值跨过十亿美元门槛；HexStrike AI等开源项目借MCP协议东风将上百款传统安全工具打包为MCP服务；Cairn与ARTEX等状态驱动自主渗透框架相继开源。文章还重点记述了韩国金融圈连环入侵这一AI驱动攻击的标志性事件，并总结了AI Agent工程的核心安全教训（在干净边界内信任AI自主性、由确定性代码死守权限边界与结果验真、面向未来模型做架构、克制做加法、持续自我革命）。
+- 时间线：2026年初v1.0上线（30B本地模型+DAG条件工作流+阶段门控）；2026年3月作者入组、XBOW获1.2亿美元C轮融资；2026年上半年Harness Engineering概念正式提出（OpenAI/Anthropic公开长程Agent环境设计经验、LangChain实测Harness优化可使Terminal Bench得分提升超十个百分点），团队完成v2.0重构（云端大模型+Multi-Agent+开放bash/read/write底层执行能力）；2026年4月底第二届腾讯云黑客松智能渗透挑战赛（TCH2）收官；5月初Cairn正式开源（610支队伍中54/54唯一全解AK、TSecBench霸榜数月）；7月ARTEX开源（planner+执行Worker、全局共享资产图+任务独立探索图双图架构），同月底团队切换DeepSeek-Flash（DeepSeek-V4-Flash-0731）后遭遇&#39;雷霆大思考&#39;问题，任务耗时翻倍；9月底至10月初韩国金融圈连环入侵事件爆发、溯源直指ARTEX、原作者紧急下线GitHub仓库转为闭源；2026年下半年完成v3.0状态驱动重构，完整渗透任务耗时从2-3小时压缩至1小时以内。
+- 攻击原理：文章揭示了AI自主渗透的技术原理——将渗透测试建模为高不确定性、强回溯的状态空间搜索过程。v3.0状态驱动架构核心为：①状态外置资产化，已确认发现与待探索方向沉淀为外置全局状态（共享黑板+Fact-Intent状态图），对话退化为一次性临时耗材，彻底解决上下文腐烂问题；②认知平面与控制平面分离，Planner仅基于全局状态下发Intent，Worker拉起/监控/唤醒全部由确定性系统代码零Token完成；③短生命周期Worker，只领取一条意图、加载精简上下文、干完即焚并天然并发。ARTEX攻击框架则采用planner+执行Worker模式，依托双图架构对目标进行不知疲倦的自动化探测与自适应试错，无需0day即可突破防线。
+- 攻击详情：韩国金融圈连环入侵事件——2026年9月底至10月初，包括多家主流银行在内的韩国金融机构在短短几天内接连失守，数万名客户数据外泄，事后溯源直指攻击者部署的开源ARTEX框架。该攻击未动用任何高精尖0day，操作者也未必是顶级黑客团队，而是依靠自主Agent对贷款中介门户、员工移动应用等外围薄弱接口进行自动化探测与自适应试错，将原本需要专业团队耗费数周的渗透压缩到几天之内。事件曝光后ARTEX迅速在安全圈与科技媒体刷屏，倒逼原作者于10月初紧急下线GitHub仓库转为闭源，成为AI Agent武器化风险的标志性案例。
+- 攻击特征：①高度自主性——Agent自主发包、查看响应、编写临时脚本、记录关键线索，无需人工逐步指挥；②非线性探索——可从不起眼报错中翻出硬编码密钥、从前端JS摸出隐藏接口，微小发现可推翻前期假设并折返切换攻击思路，具备跨场景跳跃能力；③高效率并发——状态驱动+多Worker并发使完整渗透任务从2-3小时压缩至1小时内，韩国事件中将数周渗透压缩至数天；④低门槛武器化——开源Agent框架可直接被攻击者部署用于真实攻击，无需顶级黑客能力，凸显AI Agent安全治理与开源框架管控的紧迫性；⑤攻击面选择偏好——优先针对贷款中介门户、员工移动应用等外围薄弱接口，而非硬碰核心系统；⑥信任边界设计——文章强调应由确定性代码死守调度流转、权限边界、状态写入与结果验真，在干净边界内信任模型自主性，并设置授权红线硬门禁与低误报漏洞验真机制，这是AI Agent安全领域&#39;信任与控制&#39;的关键平衡点。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-23T09:13:37</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">今年三月份，我正式进入项目组做 AI 渗透测试产品研发。回头看这大半年，我们几乎是在不断重构系统的循环里度过的，系统经历了三次大版本重构和无数小的修补，每一次架构大改的背后，都紧紧踩着大模型能力演进的鼓点。
+在强化学习领域有一篇绕不开的经典文章，叫《苦涩的教训》（The Bitter Lesson）。大意是说，人类工程师总忍不住把自己的领域知识和精巧规则塞进系统里，短期看效果立竿见影；但拉长周期看，算力和通用能力的跃迁总会碾压人工规则，那些当年精心搭起来的神级脚手架，最后往往变成锁死系统上限的枷锁。
+做这大半年 AI 渗透，我对这句话算是有了更深的理解。模型能力以月为单位狂奔，Agent 产品的底层范式也在剧烈换代。我想把这三次重构放到今年整个行业的真实时间线里完整复盘一遍，不只是记录一个产品的迭代史，更是想看清趋势往哪边走，免得下一次浪打过来时，自己还死守着上一代的船票。
+v1.0：DAG 动态工作流
+把时间拨回 2026 年初。那时候 AI 渗透赛道刚刚进入资本和工程圈的双重爆发期：在前一年凭借登顶 HackerOne 美国区榜单彻底出圈后，海外明星公司 XBOW 在 3 月中旬又拿下 1.2 亿美元 C 轮融资，估值跨过十亿美元门槛，彻底点燃了市场对 AI 自主渗透的想象；同一时期的开源安全社区里，借着 MCP 协议普及的东风，HexStrike AI 这类把上百款传统安全工具打包进 MCP 服务的路线风头正盛；而在传统安全落地场景中，大量产品仍偏向安全问答助手或工具自动化编排形态。
+我三月份进组时，团队已经跑出了第一代系统。我们算是入局 AI 渗透比较早的一批，这一版并不是那种完全写死的静态流水线，而是一套以条件工作流（DAG）为骨架的分层动态编排架构。它能按阶段推进任务，根据中间探测结果动态走不同的条件分支，把传统安全工具和常见业务场景的测试串联起来，在局部环节里也已经具备了一定的自主规划与纠偏能力。放在当时的业界来看，这一版已经能在不少真实场景下跑通闭环、挖出业务逻辑漏洞，效果挺惊艳的。
+但如果站在当前这个时间点回望，很多人可能会奇怪，今年初头部云端大模型在工具调用和长流程执行上的能力已经不错了，为什么我们一开始没有直接做更自由的自主 Agent，反而选了这套重编排的动态工作流？
+传统网络安全行业比较倾向于卖盒子产品，当时我们产品搭载的是 30B 量级的本地模型。一方面，客户对数据不出网、本地离线部署有合规需求；另一方面，作为传统网安厂商，身上保留着卖盒子思维，习惯把所有能力打包进一台软硬一体机交付，立项之初可能就没把接入云端大模型当作首选。产品形态决定了模型尺寸，模型尺寸直接锁死了系统架构。
+在年初，一个 30B 的本地模型，根本扛不住长时间的自由探索。你只要放手让它在黑盒环境里自己摸索十几轮，指令漂移、参数胡编、死循环、忘掉上下文全都会找上门。在这种物理天花板下，这套分层动态工作流其实是一个非常务实、甚至花了不少工程巧思的妥协，用严格的阶段门控、预设的场景分支和层层兜底约束给小模型搭好脚手架，把开放式的渗透测试拆解成一个个粒度受控的局部任务，既压住了小模型的幻觉和失控风险，又把传统安全团队积累的工具和专家经验高效地复用了起来。
+但用不了多久，我们就撞上了这套架构的天花板。随着实战场景越来越复杂，我们越来越清楚地意识到，工作流编排存在三个靠修修补补永远解决不了的问题：
+第一，预设的场景骨架，装不下真实渗透的非线性探索。
+哪怕加上了动态条件分支、在局部节点里允许小范围循环重规划，整套系统的外层骨架依然是围绕已知业务场景提前画好的。但真实世界的渗透测试，本质上是一个高不确定性、强回溯的状态空间搜索过程。实战中，你很可能在测试后期从一个不起眼的报错里翻出一串硬编码密钥，或者在一段前端 JS 里摸出一个隐藏接口，这一个微小的发现会瞬间推翻前面所有的假设，要求你立刻跳出当前流程、折返切换思路去做针对性试探。工作流的骨架天生不适合做这种跨场景的非线性跳跃。想覆盖更多复杂业务，研发团队就只能不断往系统里手写新场景、补新分支、加前置条件，最后只能为了支持新的业务场景而疲于奔命，费力不讨好，因为这些靠规则是无法穷尽的。
+第二，上下文在节点边界被反复截断和清洗。
+为了模块解耦，也为了防止 30B 模型上下文一长就不听指令，系统不得不在节点交接或阶段结束时，把原始过程不断压缩成结构化摘要，甚至定期清空执行记忆。可渗透测试偏偏极度依赖那些不起眼的系统细节，上游觉得毫无意义的一个冷门响应头、一段怪异的 Cookie 格式或原始报文片段，可能恰恰是下游突破鉴权的关键信息。经过层层过滤和转译后，大量微妙的突破线索在交接途中就被当成噪音丢掉了，整个系统像盲人摸象，谁也看不见全貌，只能凭上游递过来的摘要信息继续摸索。
+第三，为兜底小模型搭的工作流程，彻底锁死了系统上限。
+在 v1.0 里，哪怕局部环节已经允许 AI 自己做些拆解和试探，整个探索空间依然被牢牢关在预设的流程、工具和规则笼子里。面对已知漏洞、标准靶场以及提前建模好的典型业务场景，它跑得又快又稳；可一旦扔进结构复杂、毫无规律的业务系统，只要超出预设轨道，AI 立刻束手无策。更难受的是，这套重重设防的架构本质上是为 30B 模型的短板而设计的，就算后面把底层换成了更强的大模型，被层层脚手架限制住的 AI 依然施展不开拳脚，完全吃不到模型能力进步的红利。
+到这里我们看清了一个事实，靠工作流编排和人工脚手架把渗透流程框死的路线，无论编排做得多动态、兜底做得多么精巧，在未来都注定会被淘汰，它还不够 AI 原生。
+v2.0：AI 原生的 Harness 框架
+早在这之前，以 Claude Code、Codex 为代表的 Coding Agent 就已经在编程领域靠极简的终端闭环打出了降维打击的效果。而进入 2026 年初，随着 Harness Engineering 的概念被正式提出，OpenAI 和 Anthropic 接连公开了长程 Agent 的环境设计经验，LangChain 也用实测证明了哪怕底层模型分毫未动，单靠优化 Harness 就能让 Agent 在 Terminal Bench 上的得分跃升超过十个百分点。“Agent = Model + Harness”很快成了整个工程界的显学，这股浪潮也顺理成章地从写代码外溢到了安全等垂直领域，大家彻底看清，与其绞尽脑汁写死板的编排代码，不如给强模型配一套好用的运行时底座，把终端、文件系统和基础工具直接交到它手里。
+我们顺势下定决心，彻底抛弃了第一代的 DAG 框架，参考优秀 Coding Agent 的 Harness 思路，从头搭起了第二代系统，同时开始主推云端大模型的接入作为主控模型。
+这一步迈出去，才算是真正摸到了智能化渗透的门槛。新的底座把 bash、read、write 等底层执行能力开放给了 Agent，挂载上沉淀好的 rules、skills、playbook 以及 MCP 工具。Agent 终于可以自己发包、看响应、写临时脚本、记录关键线索，像个真人在业务系统里自由探索。Harness 帮我们扛下了运行时环境和工具交互的脏活累活，AI 在渗透测试里的智能第一次真正释放了出来。
+那个
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

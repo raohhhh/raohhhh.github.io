@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MagicNul：消失的点与现身的 NUL - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>MagicNul：消失的点与现身的 NUL</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-12-20
+ · 作者：yawataa · <a href="https://xz.aliyun.com/news/93789" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">二进制安全</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">主机安全</span>：防御规避、持久化        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">- 攻击事件背景：本文为技术博客文章（非真实攻击事件报道），作者 yawataa 基于 SafeBreach Labs 研究人员在 BlackHat Asia 2024 展示的 MagicDot 技术（利用 Windows 文件系统特殊命名规则创建无法正常操作的文件/目录）以及 James Forshaw 2016 年 Project Zero 关于 Win32 到 NT 路径转换规范化的经典研究，进一步探索了 NUL/COM 等保留设备名的利用价值，核心落脚点在于安全产品规避与持久化对抗。
+
+- 时间线：2016年2月 James Forshaw 发表 Win32-to-NT 路径转换权威指南，阐明尾部点/空格移除等规范化规则；2024年 SafeBreach Labs 在 BlackHat Asia 2024 提出 MagicDot；2025年12月22日作者发布 MagicDot Ring3 层仿 rootkit 功能的前作；2026年12月20日本文发布，聚焦 NUL 设备名与 Root Local Device 绕过，并补充 Win10/Win11 行为差异。
+
+- 攻击原理：(1) Win32 API（如 CreateFile）调用底层 NtCreateFile 时，DOS 路径经 RtlpDosPathNameToRelativeNtPathName 转换为 NT 路径，过程中会移除任意路径元素的尾部点和最后元素的尾部空格；(2) NUL、COM1 等为 DOS 保留设备名，会映射到设备对象（\\.\COM1），常规方式无法作为普通文件创建；(3) Win11 允许创建带扩展名的设备名文件（如 COM1.exe），Win10 则创建失败，该版本差异可用于对抗仅部署 Win10 的沙箱环境；(4) 核心绕过手法：使用 \\?\ 或 \??\ 前缀（Root Local Device），路径不做任何规范化（不折叠相对路径、不移除尾部点空格、不转换设备名），改走 RtlpWin32NtNameToNtPathName，从而可任意创建 NUL/COM 设备名的文件和目录；(5) 本质思想为&#34;检查的和最后用的不是同一个东西&#34;——WAF、框架、文件系统等多层对同一字符串理解不一致即存在利用空间。
+
+- 攻击详情：(1) 防御规避层面——创建的特殊命名文件火绒无法识别；常规手段及火绒均无法删除；特殊文件夹内程序常规情况无法打开；重命名为 NUL 后无法上传微步沙箱；通过 Win32 API 启动 NUL 命名程序后动态扫描与火绒内存扫描均无法检出（测试样本为仅改名、未做任何免杀处理的 mimikatz）；(2) 持久化层面——此类特殊文件和路径可被 Run 注册表、计划任务、服务等持久化机制正确识别，形成&#34;木马所在目录删不掉、程序删不掉&#34;的顽固驻留场景；(3) Web 侧发散——文件上传黑名单绕过（shell.php. 尾部点、尾部空格、::$DATA ADS 流、分号截断、%00 截断）、WAF 归一化与后端不一致导致的路径鉴权绕过（/admin/./、//admin//、/admin/..;/admin/ 等）。
+
+- 攻击特征：(1) 纯粹利用操作系统路径规范化机制差异，无需修改恶意样本二进制本身，仅通过重命名即可实现免杀，隐蔽性强且实现门槛低；(2) 利用 Windows 版本间行为差异（Win10/Win11）对抗沙箱分析环境；(3) 与持久化机制（注册表 Run、计划任务、服务）天然兼容，构成难以清除的驻留威胁；(4) 属于典型的防御规避类攻击技术，直接针对杀毒引擎、沙箱、内存扫描等检测环节的盲区；(5) 技术思路可横向迁移至文件上传、WAF 绕过等 Web 场景，体现&#34;多层解析不一致&#34;这一通用攻击范式。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-23T09:10:10</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">碎碎念
+欧克啊哥几个，好久没写文章了。上了两天班也是耍不起了，当然 yawataa 也是想着，肯定要给哥几个整点好的文章啊，不然写一篇 slop 下来，把大家充钱买的 ai 污染了怎么办？
+当然呢，也是抱着“语不惊人死不休”的想法，那肯定还是要写点真东西出来嘛。但是又怕哥几个学不到东西，又怕哥几个学到了东西。真东西想了想能写出来的，好像我又舍不得，yawataa 属于是又在假装大方了。那还是写一点点真东西出来吧，不然让老资历看见了，还以为我们小资历只会 copy 呢。
+当然马上要圣诞节了，虽然我们不过洋节，但是我可以去打新宿之战，到时候你们就可以在 12.24 号那天，大喊“yawataa，你还要我等到什么时候！”，这样来催更。
+当然看到这了，大家肯定在想，这扎啤吧，写一堆废话干嘛，我们来不是看你吹 nb 的，哈哈。好的那就废话不多说，我们直接开始进入今天的文章。
+1. 引入
+Win32 API 在 Windows NT 上处理文件路径的方式，是一个充满向后兼容性 hack、怪异行为和美感的故事，他有许多怪癖。
+在很久之前呢，主播发过一篇文章：
+https://yawataa.github.io/2025/12/22/%E3%80%8Amagicdot-ring3%E5%B1%82%E7%9A%84%E4%BB%BFrootkit%E5%8A%9F%E8%83%BD%E3%80%8B/
+介绍了 MagicDot 这篇文章。
+MagicDot 是 SafeBreach Labs 的一位研究人员在 BlackHat Asia 2024 大会上以 “MagicDot: A Hacker’s Magic Show of Disappearing Dots and Spaces” 为题进行了展示，MagicDot 的核心目的是利用文件系统中的特殊命名规则，创建无法正常操作的文件或目录，甚至隐藏文件，以实现安全研究的目的。
+这里是大佬的文章地址：
+MagicDot：黑客魔术表演 | 安全突破
+这个漏洞的核心原理就是，当用户在 Windows 中执行带有路径参数的函数时，文件或文件夹所在的 DOS 路径会被转换为 NT 路径。在此转换过程中，存在一个已知问题：函数会移除任意路径元素的尾部点和最后一个路径元素的尾部空格。并且 Windows 中的大多数用户空间 API 都有这个问题。
+DOS 路径：
+C:\example\example
+NT 路径：
+\??\C:\example\example
+比如：当调用
+像 CreateFile 这样的 win32api
+函数时，它实际上调用了另一个底层函数——
+NtCreateFile
+函数——来执行打开文件的操作。由于
+NtCreateFile
+要求的是 NT 路径而非 DOS 路径，因此在调用
+NtCreateFile
+之前，DOS 路径会被转换为 NT 路径，NT 路径与 DOS 路径不同（例如
+\??\C:\Users\User\Documents\example.txt
+）。一组转换函数，大多数（如果不是全部）转换都会经过
+RtlpDosPathNameToRelativeNtPathName
+，负责这次转换。在转换过程中，存在一个已知问题，函数会移除任意路径元素的尾部点和最后一个路径元素的尾部空格，这就称之为“MagicDot”路径。
+以下是转换的示例：
+但是但是，如果我们再把时间线往前翻一下呢？
+https://googleprojectzero.blogspot.com/2016/02/the-definitive-guide-on-win32-to-nt.html
+我们会发现，我去原来 James Forshaw 这个老资历早就讲过啊？
+在文中 James Forshaw 讲的很清楚这个规范化规则，并且举了处理路径的七种情况：
+具体内容目录大概如下：
+在这之间了，他也列举很有意思的东西。
+具体细节呢，需要大家去慢慢地品味了，在这之中了相信大家肯定会学到很多有用的东西。
+铺垫了这么多，终于该请出今天的主角了——NUL。
+2. NUL 文件名的介绍
+当我们阅读关于路径格式的页面，就会发现下面这条说明，尽管它并未解释为什么会有这样的限制：
+原因在于对旧版 DOS 的支持。
+具体转换规则，示例如下：
+DOS Path
+Full Path
+NT Path
+COM1
+\\.\COM1
+\??\COM1
+X:\COM1
+\\.\COM1
+\??\COM1
+X:COM1
+\\.\COM1
+\??\COM1
+valid\COM1
+\\.\COM1
+\??\COM1
+X:\notvalid\COM1
+\\.\COM1
+Error in Conversion
+X:\COM1.blah
+\\.\COM1
+\??\COM1
+X:\COM1:blah
+\\.\COM1
+\??\COM1
+X:\COM1&lt;SP&gt;&lt;SP&gt;.blah
+\\.\COM1
+\??\COM1
+\\.\X:\COM1
+\\.\X:\COM1
+\??\X:\COM1
+\\abc\xyz\COM1
+\\abc\xyz\COM1
+\??\UNC\abc\xyz\COM1
+其中 blah 代表任意扩展名，
+&lt;SP&gt;
+代表空格。
+那么我们怎么直观地来感受呢？
+当我们想创建文件名如下的文件：
+我们会发现创建失败：
+大家更熟悉的是创建 NUL 文件会失败：
+创建目录也不行：
+当然现在这种情况也有了一些细微的差别，当时老资历研究的是 win8 和 win10，没有涉及 win11 呢。
+如今的话，在 win11 上我们能发现，可以创建任意带扩展名的文件。
+比如，我们在 win11 上创建 COM1.exe 能够成功创建：
+但是如果我们在 win10 上会创建失败：
+当然 win11 还是不能创建不带扩展名的这种的文件：
+那有什么用呢？聪明的小伙伴可能一下就能想到，我在 win11 上写一个木马，命名为 COM1.exe，你沙箱环境是 win10，那么这个程序肯定上传不上去啊。我这么搞不随随便便打掉沙箱吗？
+沙箱环境没有 win11：
+但是当我们测试时会发现：
+文件会重命名为 _COM2.exe。
+当我在 win11 开启一个 http 服务，然后在 win10 尝试访问下载：
+我们会发现，这种名字也会带一个 _ 前缀，这是为什么呢？
+因为浏览器已经知道了这种情况会做防护。
+出师未捷身先死了属于是。
+看到这里大家肯定在想，不对啊，你这扎啤吧，别人 MagicDot 怎么绕过规范化，他怎么能那么创建文件和目录，他开挂了？
+3. 绕过规范化：根本地设备
+答案就在根本地设备：
+这是任何以字符
+\\?\
+开头的路径，它充当进入对象管理器的转义入口。它与本地设备路径类型几乎完全相同，但有一个关键区别：不会对路径进行规范化。这意味着正斜杠不会转换为反斜杠，相对路径不会被折叠，末尾的空格和点也不会被移除。当你能够将这种路径传递给试图保护路径安全的应用程序时，这种缺少规范化的特性会带来许多有用的性质。
+他不会进行规范化操作。
+所有规范化操作都被跳过了，包括转换 CON 等设备名以及将驱动器号替换为其当前目录。
+如果路径以
+\\?\
+前缀
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>

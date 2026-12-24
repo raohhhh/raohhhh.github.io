@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ctfSolver源码解析：多智能体协同的AI驱动CTF自动化攻防系统 - 安全知识库</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --primary-dark: #1976d2;
+            --accent: #00bcd4;
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #333;
+            --text-light: #666;
+            --border: #e0e0e0;
+            --tag-bg: #e3f2fd;
+            --tag-text: #1565c0;
+            --danger: #f44336;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+        /* 顶部横幅 */
+        .hero {
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #fff;
+            padding: 60px 20px 40px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+        }
+        .hero h1 { font-size: 2.4em; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: .9; }
+        .hero .stats { margin-top: 20px; display: flex; justify-content: center; gap: 30px; flex-wrap: wrap; }
+        .hero .stat { text-align: center; }
+        .hero .stat .num { font-size: 2em; font-weight: 700; }
+        .hero .stat .label { font-size: .85em; opacity: .85; }
+        /* 导航/筛选 */
+        .toolbar {
+            background: var(--card-bg);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,.06);
+        }
+        .toolbar-inner {
+            max-width: 1200px; margin: 0 auto;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .toolbar input[type="text"] {
+            flex: 1; min-width: 200px;
+            padding: 8px 14px; border: 1px solid var(--border);
+            border-radius: 20px; font-size: .95em; outline: none;
+        }
+        .toolbar input[type="text"]:focus { border-color: var(--primary); }
+        .toolbar select {
+            padding: 8px 12px; border: 1px solid var(--border);
+            border-radius: 20px; background: #fff; cursor: pointer; font-size: .9em;
+        }
+        /* 标签云 */
+        .tag-cloud {
+            max-width: 1200px; margin: 20px auto; padding: 0 20px;
+            display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+        }
+        .tag-cloud a {
+            padding: 5px 14px; background: var(--tag-bg); color: var(--tag-text);
+            border-radius: 15px; text-decoration: none; font-size: .85em;
+            transition: .2s;
+        }
+        .tag-cloud a:hover { background: var(--primary); color: #fff; }
+        .tag-cloud a .count { opacity: .6; font-size: .85em; }
+        /* 文章列表 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .article-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: .25s;
+            display: flex; flex-direction: column;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+        .card-banner { width: 100%; height: 170px; object-fit: cover; background: linear-gradient(135deg,#eceff1,#cfd8dc); }
+        .card-body { padding: 16px 18px; flex: 1; display: flex; flex-direction: column; }
+        .card-meta { font-size: .8em; color: var(--text-light); margin-bottom: 8px; }
+        .card-meta .site-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            background: var(--tag-bg); color: var(--tag-text); margin-right: 8px; font-weight: 600;
+        }
+        .card-title { font-size: 1.05em; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+        .card-title a { color: var(--text); text-decoration: none; }
+        .card-title a:hover { color: var(--primary); }
+        .card-summary { font-size: .88em; color: var(--text-light); flex: 1; }
+        .card-tags { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+        .card-tag {
+            padding: 2px 10px; border-radius: 12px; font-size: .75em;
+            background: var(--tag-bg); color: var(--tag-text);
+        }
+        .card-tag.unmatched { background: #fff3e0; color: #e65100; }
+        .card-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .card-footer a.read { color: var(--primary); text-decoration: none; font-size: .85em; font-weight: 600; }
+        .card-footer a.read:hover { text-decoration: underline; }
+        /* 单文章详情 */
+        .detail { max-width: 860px; margin: 0 auto; padding: 30px 20px 60px; }
+        .detail h1 { margin-bottom: 12px; line-height: 1.3; }
+        .detail .meta { color: var(--text-light); margin-bottom: 24px; font-size: .9em; }
+        .detail .analysis {
+            background: var(--card-bg); border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 12px rgba(0,0,0,.06); white-space: pre-wrap;
+            line-height: 1.8; font-size: .95em;
+        }
+        .detail .section-title { margin: 20px 0 10px; font-size: 1.1em; color: var(--primary-dark); }
+        .back-link { color: var(--primary); text-decoration: none; margin-bottom: 20px; display: inline-block; }
+        .back-link:hover { text-decoration: underline; }
+        .empty { text-align: center; padding: 60px 20px; color: var(--text-light); }
+        footer { text-align: center; padding: 30px; color: var(--text-light); font-size: .85em; }
+        @media (max-width: 600px) {
+            .hero h1 { font-size: 1.6em; }
+            .article-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>📡 安全知识库</h1>
+        <p>技术博客文章 AI 分析与可视化收集</p>
+    </div>
+<div class="detail">
+    <a class="back-link" href="../index.html">← 返回列表</a>
+    <h1>ctfSolver源码解析：多智能体协同的AI驱动CTF自动化攻防系统</h1>
+    <div class="meta">
+        <span class="site-badge" style="display:inline-block;padding:2px 8px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;">xz</span>
+        发布日期：2026-01-21
+ · 作者：抚顺 · <a href="https://xz.aliyun.com/news/91342" target="_blank" rel="noopener" style="color:#2196f3;">查看原文 ↗</a>    </div>
+
+    <div style="margin-bottom:16px;">
+        <strong>原始标签：</strong>
+        <span style="padding:2px 8px;background:#f5f5f5;border-radius:8px;font-size:.8em;margin:2px;">AI专栏</span>
+    </div>
+
+    <div style="margin-bottom:20px;">
+        <strong>AI 匹配标签：</strong>
+        <div class="tag-group" style="margin-top:8px;">
+            <span class="card-tag" style="display:inline-block;padding:4px 12px;border-radius:12px;font-size:.9em;background:#e3f2fd;color:#1565c0;">AI安全</span>：AI攻击        </div>
+    </div>
+
+    <h2 class="section-title">📋 AI 分析报告</h2>
+    <div class="analysis">本文并非真实攻击事件分析，而是对开源AI驱动自动化攻防系统ctfSolver的源码深度解析。该系统曾在腾讯智能渗透比赛中表现优异，代表了当前大语言模型与多智能体技术在自动化渗透攻击领域的前沿应用，属于典型的AI驱动攻击技术内容。
+
+【攻击事件背景】作者因学校AI+渗透测试课程项目需求，寻找现成工具进行二次开发而深入阅读ctfSolver源码。该系统面向CTF（夺旗赛）场景，但其页面爬取、漏洞检测、Payload执行、后利用的完整攻击链技术同样适用于真实渗透测试场景，体现了AI大模型对传统人工渗透测试工作流的自动化替代能力。
+
+【攻击原理】系统采用Client-Server架构：Server端负责任务分发、状态监控与结果展示；Agent端引入Multi-Agent多智能体协作模式，由五个分工明确的智能体构成自动化攻击链：FlagHunter统筹全局并管理任务生命周期（维护explorer_page页面探索循环与detect_page漏洞检测循环）；Explorer负责目标网站爬取、JS分析与API接口提取；Scanner调度漏洞检测任务；Solutioner通过Prompt与大语言模型交互生成漏洞检测思路；Actioner执行具体攻击Payload并通过XML协议与大模型配合进行后利用。
+
+【攻击详情】
+1. 生产者-消费者模型：explorer_page作为生产者持续发现新页面，将攻击线索（key）写入key.txt/key-simple.txt并上报Server；detect_page作为消费者对新发现页面执行poc_scan（POC规则扫描）与llm_scan（LLM智能扫描）双重漏洞检测，发现漏洞后触发new_vuln标志；
+2. 任务数据管理：每个任务创建唯一UUID目录，持久化维护线索库（key.txt）、漏洞记录（vuln.txt）、xray扫描结果（result.json）及页面父子关系数据；
+3. Agent通信机制：AgentManager封装与Server的全部HTTP API交互，涵盖Agent注册（上报主机名、平台信息、Python版本、Agent能力等元数据）、心跳维持、5秒间隔任务轮询监控及消息状态流转（running→finish）；
+4. 完整攻击执行链：Explorer爬取目标→收集线索→Scanner调度双重检测→Solutioner借助LLM生成攻击思路→Actioner执行Payload并协同LLM完成后利用→flagUtil自动提交Flag。
+
+【攻击特征】
+1. AI深度驱动：大模型贯穿攻击全流程，Solutioner通过Prompt生成漏洞检测思路，Actioner以XML协议协同LLM执行攻击与后利用，形成思路生成+动作执行的AI攻击闭环；
+2. 多智能体协同作战：五类Agent模拟红队侦察、扫描、参谋、执行、指挥的角色分工，经FlagHunter统一调度实现协作；
+3. 全链路自动化：覆盖页面探索→线索收集→双重漏洞检测→Payload执行→后利用→Flag提交的完整攻击生命周期，无需人工干预；
+4. 异步并发架构：基于asyncio的生产者-消费者模型，支持漏洞检测任务并发执行，提升攻击效率；
+5. 实时状态可观测：通过消息机制向Server上报页面探索进度与漏洞发现数量，具备任务级可观测性。
+
+综上，文章核心内容为AI驱动的自动化攻击系统架构与实现剖析，与AI攻击（利用AI技术实施/自动化网络攻击）标签高度匹配；文章未涉及提示词注入、AI Agent自身安全风险防护等主题，亦不涉及信令安全、通信安全、主机安全检测及后量子密码内容，故仅匹配AI攻击标签。</div>
+    <p style="margin-top:10px;color:#999;font-size:.8em;">分析时间：2026-12-23T09:19:00</p>
+
+    <h2 class="section-title">📄 文章正文</h2>
+    <div class="analysis" style="white-space:pre-wrap;">ctfSolver 源码阅读
+1. 前言：为什么读这个项目
+因为学校的课程需要做一个AI+渗透的项目，感觉从头做不太现实，所以要找一些现成的工具去二次开发。当时看到了这个项目在腾讯智能渗透中成绩比较好，所以起初选择了这个项目。虽然最后没有用到，但是这里也记录一下对这个项目源码的阅读和分析过程。
+2. 系统架构概览
+ctfSolver 还是用了经典的 Client-Server 架构，不过它在 Client 端引入了一套复杂的 Multi-Agent 协作模式。
+2.1 整体拓扑
+这套系统主要就分两块。一块是 Server 端，负责分发任务、监控状态和展示结果。另一块是 Agent 端，负责执行具体任务并与目标靶机进行交互。
+2.2 Agent 内部架构
+Agent 端是一个分工明确的系统。FlagHunter 负责统筹全局，管理任务的生命周期。Explorer 负责爬取网站、分析 JS 和提取 API。Scanner 是扫描器，负责调度漏洞检测任务。Solutioner 利用大模型生成漏洞检测的思路。最后 Actioner 负责执行具体的攻击 Payload，与大模型配合进行后利用。
+graph TD
+    Server[后端服务] &lt;--&gt;|HTTP API| AgentManager
+    subgraph Agent System
+        AgentManager[Agent管理器] &lt;--&gt; FlagHunter[FlagHunter]
+        FlagHunter --&gt;|调度| Explorer[Explorer]
+        FlagHunter --&gt;|调度| Scanner[Scanner 扫描器]
+        Scanner --&gt;|获取思路| Solutioner[Solutioner]
+        Solutioner &lt;--&gt;|Prompt| LLM[大语言模型]
+        Scanner --&gt;|并发执行| Actioner[Actioner]
+        Actioner &lt;--&gt;|XML协议| LLM
+        Actioner --&gt;|执行工具| Executor[Executor 执行器]
+        Explorer --&gt;|爬取| Target[目标靶机]
+        Actioner --&gt;|攻击| Target
+    end
+3. 核心模块源码深度解析
+接下来分析这些模块的实现细节。以下是核心代码块。
+3.1 FlagHunter (
+agent/flaghunter.py
+)
+FlagHunter
+是整个 Agent 的核心组件。它负责初始化任务环境，并且维护着两个核心循环：
+explorer_page
+用于探索，
+detect_page
+用于检测。
+3.1.1 初始化与环境准备
+在初始化阶段，
+FlagHunter
+会为每个任务创建一个唯一的 UUID 目录，用来存放过程中产生的各种数据。
+class FlagHunter():
+    def __init__(self, url, description):
+        self.url = url
+        self.description = description
+        config.CTF_URL = self.url
+        config.CTF_DESC = f&#34;目标URL：{self.url}\n目标描述：{self.description}&#34;
+        self.tasks = {}  # 所有action
+        self.current_tasks = []  # 当前深度的action
+        self.depth = 0
+        self.task_id = str(uuid.uuid4())
+        config.TASK_ID = self.task_id
+        self.task_path = str(os.path.join(os.path.dirname(os.path.abspath(__file__)), f&#34;tasks/{self.task_id}&#34;))
+        self.task_page_path = f&#34;{self.task_path}/pages/&#34;
+        if not os.path.exists(self.task_page_path):
+            os.makedirs(self.task_page_path)
+        self.key_file = f&#34;{self.task_path}/key.txt&#34;
+        self.key_simple_file = f&#34;{self.task_path}/key-simple.txt&#34;
+        self.vuln_file = f&#34;{self.task_path}/vuln.txt&#34;
+        self.xray_result_file = f&#34;{self.task_path}/result.json&#34;
+
+        self.explorer_pages = []
+        self.detect_pages = []
+        self.vuln_pages = []
+        if not os.path.exists(self.key_file):
+            open(self.key_file, &#34;w&#34;).close()
+        if not os.path.exists(self.key_simple_file):
+            open(self.key_simple_file, &#34;w&#34;).close()
+        if not os.path.exists(self.vuln_file):
+            with open(self.vuln_file, &#34;w&#34;) as f:
+                f.write(&#39;&#39;)
+3.1.2 生产者模型：explorer_page
+FlagHunter
+采用了异步的生产者-消费者模型。
+explorer_page
+方法作为生产者，持续发现新页面。
+async def explorer_page(self):
+        try:
+            # 发送开始探索页面的消息（running状态）
+            explore_message = None
+
+
+            pages = [{&#39;name&#39;:&#39;初始页面&#39;}]
+            discovered_pages = []  # 用于收集发现的页面
+
+            while pages:
+                new_pages = []
+
+                # if self.vuln_pages and self.explorer
+...(正文已截断，完整内容请查看原文)</div>
+</div>
+    <footer>
+        由知识收集程序自动生成 · 数据来源：xz    </footer>
+</body>
+</html>
